@@ -1,0 +1,653 @@
+import { useState, useEffect } from 'react';
+import { MockDatafeed } from '../../data/mockDatafeed';
+import type { Orderbook } from '../../data/marketTypes';
+import TablePanel, { TabConfig } from '../common/TablePanel';
+
+// Inline Type Definitions
+interface Position {
+    id: string;
+    market: string;
+    size: { token: string; symbol: string; usd: string };
+    entryPrice: string;
+    oraclePrice: string;
+    pnl: { value: string; percent: string; isPositive: boolean };
+    liqPrice: string;
+    funding: string;
+    mm: string;
+    tpSl: { tp: string; sl: string } | null;
+}
+
+interface OpenOrder {
+    id: string;
+    market: string;
+    type: string;
+    direction: string;
+    directionType: 'long' | 'short';
+    filled: { token: string; symbol: string; usd: string };
+    total: { token: string; symbol: string; usd: string };
+    price: string;
+    reduceOnly: string;
+    trigger: string;
+    time: string;
+    expires: string;
+}
+
+interface OrderHistory {
+    id: string;
+    market: string;
+    type: string;
+    direction: string;
+    filled: { token: string; symbol: string; usd: string | null };
+    total: { token: string; symbol: string; usd: string | null };
+    price: string;
+    reduceOnly: string;
+    status: string;
+    time: string;
+}
+
+interface TradeHistory {
+    id: string;
+    market: string;
+    type: string;
+    direction: string;
+    filledSize: { token: string; symbol: string; usd: string };
+    filledPrice: string;
+    fees: string;
+    time: string;
+}
+
+interface PnL {
+    id: string;
+    market: string;
+    direction: string;
+    size: { token: string; symbol: string; usd: string };
+    avgEntry: string;
+    avgExit: string;
+    closedPnl: { value: string; percent: string; isPositive: boolean };
+    fees: string;
+    funding: string;
+    duration: string;
+    openTime: string;
+    closeTime: string;
+}
+
+interface Strategy {
+    id: string;
+    name: string;
+    market: string;
+    status: 'Running' | 'Paused' | 'Stopped';
+    inventory: { token: string; symbol: string; usd: string };
+    hedgeTolerance: string;
+    currentDeviation: string;
+    pnl: { value: string; percent: string; isPositive: boolean };
+    uptime: string;
+}
+
+interface TradeBottomPanelProps {
+    activeExchange: any;
+}
+
+const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
+    const [activePanel, setActivePanel] = useState('positions');
+    const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
+    const [prices, setPrices] = useState<{ [key: string]: number }>({});
+
+    // Inline Mock Data
+    const MOCK_DATA_EXTENDED = {
+        strategies: [
+            {
+                id: 'strat-1',
+                name: 'Delta Neutral MM',
+                market: 'BTC/USD',
+                status: 'Running' as const,
+                inventory: { token: '12.4500', symbol: 'BTC', usd: '1,076,820.50' },
+                hedgeTolerance: '1.00%',
+                currentDeviation: '0.42%',
+                pnl: { value: '+$4,250.80', percent: '+1.25%', isPositive: true },
+                uptime: '4d 12h 15m'
+            }
+        ],
+        positions: [
+            {
+                id: 'pos-1',
+                market: 'ETH-USD',
+                size: { token: '3.6030', symbol: 'ETH', usd: '10,509.04' },
+                entryPrice: '2,837.8',
+                oraclePrice: '2,916.7',
+                pnl: { value: '+284.37', percent: '+2.78%', isPositive: true },
+                liqPrice: '1,962.8',
+                funding: '-16.28',
+                mm: '265.88',
+                tpSl: null,
+            },
+            {
+                id: 'pos-2',
+                market: 'BTC-USD',
+                size: { token: '0.17893', symbol: 'BTC', usd: '15,623.38' },
+                entryPrice: '86,269',
+                oraclePrice: '87,316',
+                pnl: { value: '-187.27', percent: '-1.21%', isPositive: false },
+                liqPrice: '104,871',
+                funding: '29.71',
+                mm: '395.27',
+                tpSl: null,
+            },
+        ],
+        openOrders: [
+            {
+                id: 'ord-1',
+                market: 'BTC-USD',
+                type: 'Limit',
+                direction: 'Open Long',
+                directionType: 'long' as const,
+                filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
+                total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
+                price: '87,267',
+                reduceOnly: 'No',
+                trigger: '-',
+                time: '2025-12-25 13:16:20',
+                expires: 'Expires in 30 days',
+            },
+        ],
+        orderHistory: [
+            {
+                id: 'hist-1',
+                market: 'BTC-USD',
+                type: 'Limit',
+                direction: 'Open Long',
+                filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
+                total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
+                price: '87,267',
+                reduceOnly: 'No',
+                status: 'Open',
+                time: '2025-12-25 13:16:20',
+            },
+            {
+                id: 'hist-2',
+                market: 'ETH-USD',
+                type: 'Market',
+                direction: 'Close Long',
+                filled: { token: '1.9800', symbol: 'ETH', usd: null },
+                total: { token: '1.9800', symbol: 'ETH', usd: null },
+                price: 'Market',
+                reduceOnly: 'Yes',
+                status: 'Filled',
+                time: '2025-12-19 07:58:53',
+            },
+        ],
+        tradeHistory: [
+            {
+                id: 'trade-1',
+                market: 'ETH-USD',
+                type: 'Market',
+                direction: 'Close Long',
+                filledSize: { token: '1.9800', symbol: 'ETH', usd: '5,780.02' },
+                filledPrice: '2,919.2',
+                fees: '$1.73',
+                time: '2025-12-19 07:58:53',
+            },
+        ],
+        pnl: [
+            {
+                id: 'pnl-1',
+                market: 'SOL-USD',
+                direction: 'Long',
+                size: { token: '152.500', symbol: 'SOL', usd: '19,619.39' },
+                avgEntry: '127.68',
+                avgExit: '128.65',
+                closedPnl: { value: '+$143.53', percent: '+0.74%', isPositive: true },
+                fees: '$6.79',
+                funding: '$2.25',
+                duration: '17h 54m',
+                openTime: '2025-12-16 22:58:37',
+                closeTime: '2025-12-17 16:53:08',
+            },
+        ],
+    };
+
+    const MOCK_DATA_VARIATIONAL = {
+        strategies: [],
+        positions: [
+            {
+                id: 'pos-variational-1',
+                market: 'Variational Omni Exchange:BTC-USD',
+                size: { token: '0.5000', symbol: 'BTC', usd: '43,500.00' },
+                entryPrice: '87,000',
+                oraclePrice: '87,000',
+                pnl: { value: '0.00', percent: '0.00%', isPositive: true },
+                liqPrice: '75,000',
+                funding: '12.50',
+                mm: '1000.00',
+                tpSl: { tp: '90,000', sl: '85,000' },
+            }
+        ],
+        openOrders: [],
+        orderHistory: [],
+        tradeHistory: [],
+        pnl: []
+    };
+
+    // 1. Select Data Source
+    const isVariational = activeExchange?.id === 'variational-omni';
+    const currentMockData = isVariational ? MOCK_DATA_VARIATIONAL : MOCK_DATA_EXTENDED;
+
+    // 2. Real-time Price Subscription for Positions - USE ORDERBOOK LIKE TradeOrderbook.tsx
+    useEffect(() => {
+        const subs: { exchange: string; uid: string }[] = [];
+        const positions = currentMockData.positions;
+
+        console.log(`[TradeBottomPanel] Subscribing to ORDERBOOK for ${activeExchange.name} with ${positions.length} positions`);
+
+        positions.forEach(pos => {
+            // Parse symbol (e.g., "Extended Exchange:BTC-USD" -> "BTC-USD")
+            let symbol = pos.market;
+            if (symbol.includes(':')) symbol = symbol.split(':')[1];
+
+            console.log(`[TradeBottomPanel] Subscribing to orderbook ${symbol} on ${activeExchange.name}`);
+
+            // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
+            const uid = MockDatafeed.subscribeOrderbook(activeExchange.name, symbol, (orderbook: Orderbook) => {
+                // Calculate mid price from best bid and ask
+                const bestBid = orderbook.bids?.[0]?.price || 0;
+                const bestAsk = orderbook.asks?.[0]?.price || 0;
+                const midPrice = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
+
+                console.log(`[TradeBottomPanel] Orderbook update for ${pos.market}: bid=${bestBid}, ask=${bestAsk}, mid=${midPrice}`);
+                setPrices(prev => ({ ...prev, [pos.market]: midPrice }));
+            });
+            subs.push({ exchange: activeExchange.name, uid });
+        });
+
+        return () => {
+            subs.forEach(s => MockDatafeed.unsubscribe(s.exchange, s.uid));
+        };
+    }, [activeExchange.id]); // re-sub if exchange changes
+
+    // Helper to render dual-row cells (Value + SubValue)
+    const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-text-muted") => (
+        <div className="flex flex-col  ">
+            <span className="text-text-primary font-bold">{top}</span>
+            <span className={` text-2xs ${bottomClass}`}>{bottom}</span>
+        </div>
+    );
+
+    // Direction Badge
+    const renderDirection = (direction: string, type: 'long' | 'short' | string) => {
+        const isLong = type.toLowerCase().includes('long') || direction.toLowerCase().includes('buy');
+        const isShort = type.toLowerCase().includes('short') || direction.toLowerCase().includes('sell');
+
+        let colorClass = "text-text-muted bg-bg-primary";
+        if (isLong) colorClass = "text-long bg-long/20";
+        if (isShort) colorClass = "text-short bg-short/20";
+
+        return (
+            <span className={`${colorClass} px-1.5 py-0.5 rounded-xl  text-2xs font-bold`}>
+                {direction}
+            </span>
+        );
+    };
+
+    // Columns Configuration
+    const columns = {
+        strategies: [
+            { header: 'Strategy Name', accessor: 'name', className: 'text-text-primary font-bold' },
+            {
+                header: 'Status',
+                accessor: 'status',
+                render: (row: Strategy) => (
+                    <span className="text-long bg-long/20 px-1.5 py-0.5 rounded-xl  text-2xs font-bold flex items-center gap-1 w-fit">
+                        <div className="w-1.5 h-1.5 rounded-full bg-long animate-pulse"></div>
+                        {row.status}
+                    </span>
+                )
+            },
+            { header: 'Market', accessor: 'market', className: 'text-text-secondary' },
+            {
+                header: 'Inventory (OI)',
+                accessor: 'inventory',
+                render: (row: Strategy) => renderDualRow(`${row.inventory.token} ${row.inventory.symbol}`, `$${row.inventory.usd}`)
+            },
+            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-text-primary   font-bold' },
+            {
+                header: 'Current Deviation',
+                accessor: 'currentDeviation',
+                render: (row: Strategy) => {
+                    const deviation = parseFloat(row.currentDeviation);
+                    const tolerance = parseFloat(row.hedgeTolerance);
+                    const isDanger = deviation >= tolerance;
+                    return (
+                        <div className="flex items-center gap-2   font-bold">
+                            <div className="w-16 h-1.5 bg-bg-primary rounded-full overflow-hidden">
+                                <div
+                                    className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-brand-500'}`}
+                                    style={{ width: `${(deviation / tolerance) * 100}%` }}
+                                ></div>
+                            </div>
+                            <span className={`${isDanger ? 'text-short' : 'text-text-secondary'}`}>{row.currentDeviation}</span>
+                        </div>
+                    );
+                }
+            },
+            {
+                header: 'Total P&L',
+                accessor: 'pnl',
+                render: (row: Strategy) => (
+                    <div className="flex flex-col   font-bold">
+                        <span className={`font-medium ${row.pnl.isPositive ? 'text-long' : 'text-short'}`}>
+                            {row.pnl.value}
+                        </span>
+                        <span className={` text-2xs px-1 rounded-xl w-fit mt-0.5 ${row.pnl.isPositive ? 'text-long bg-long/10' : 'text-short bg-short/10'}`}>
+                            {row.pnl.percent}
+                        </span>
+                    </div>
+                )
+            },
+            { header: 'Uptime', accessor: 'uptime', className: 'text-text-muted  ' },
+            {
+                header: 'Actions',
+                accessor: 'actions',
+                render: () => (
+                    <div className="flex space-x-2">
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Config</button>
+                        <button className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl  text-2xs transition-colors">Stop</button>
+                    </div>
+                )
+            }
+        ],
+        positions: [
+            {
+                header: 'Market',
+                accessor: 'market',
+                className: 'text-text-primary font-bold',
+                render: (row: Position) => {
+                    // Strip exchange prefix like "Variational Omni Exchange:" or "Extended Exchange:"
+                    const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
+                    return market;
+                }
+            },
+            {
+                header: 'Size',
+                accessor: 'size',
+                render: (row: Position) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
+            },
+            { header: 'Entry Price', accessor: 'entryPrice', className: 'text-text-secondary  ' },
+            {
+                header: 'Mid Price',
+                accessor: 'midPrice',
+                className: 'text-text-primary font-bold',
+                render: (row: Position) => {
+                    const price = prices[row.market];
+                    return price ? price.toFixed(2) : <span className="animate-pulse">Loading...</span>;
+                }
+            },
+            {
+                header: 'P&L',
+                accessor: 'pnl',
+                render: (row: Position) => {
+                    // DYNAMIC PNL CALCULATION
+                    const currentPrice = prices[row.market];
+                    const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
+                    const size = parseFloat(row.size.token.replace(/,/g, ''));
+
+                    if (!currentPrice || isNaN(entryPrice) || isNaN(size)) {
+                        return <span className="text-text-muted text-xs">...</span>;
+                    }
+
+                    // Simple Long Logic for now (assuming all are longs for demo or check side)
+                    // For short we'd invert. Let's assume Long.
+                    const pnlValue = (currentPrice - entryPrice) * size;
+                    const invested = entryPrice * size;
+                    const pnlPercent = (pnlValue / invested) * 100;
+
+                    const isPositive = pnlValue >= 0;
+                    const color = isPositive ? 'text-long' : 'text-short';
+                    const bgColor = isPositive ? 'bg-long/10' : 'bg-short/10';
+
+                    return (
+                        <div className="flex flex-col font-bold">
+                            <span className={`font-medium ${color}`}>
+                                {pnlValue >= 0 ? '+' : ''}{pnlValue.toFixed(2)}
+                            </span>
+                            <span className={`text-2xs px-1 rounded-xl w-fit mt-0.5 ${color} ${bgColor}`}>
+                                {pnlPercent >= 0 ? '+' : ''}{pnlPercent.toFixed(2)}%
+                            </span>
+                        </div>
+                    );
+                }
+            },
+            { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow  ' },
+            { header: 'Funding', accessor: 'funding', className: 'text-text-muted  ' },
+            { header: 'MM', accessor: 'mm', className: 'text-text-muted  ' },
+            {
+                header: 'TP/SL',
+                accessor: 'tpSl',
+                render: (row: Position) => row.tpSl ? (
+                    <div className="flex flex-col  text-2xs   font-bold">
+                        <span className="text-long">TP: {row.tpSl.tp}</span>
+                        <span className="text-short">SL: {row.tpSl.sl}</span>
+                    </div>
+                ) : <span className="text-text-muted">-</span>
+            },
+            {
+                header: 'Close By',
+                accessor: 'actions',
+                render: () => (
+                    <div className="flex space-x-2">
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Limit</button>
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Market</button>
+                    </div>
+                )
+            }
+        ],
+        'open-orders': [
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            {
+                header: 'Direction',
+                accessor: 'direction',
+                render: (row: OpenOrder) => renderDirection(row.direction, row.directionType)
+            },
+            {
+                header: 'Filled Size',
+                accessor: 'filled',
+                render: (row: OpenOrder) => renderDualRow(`${row.filled.token} ${row.filled.symbol}`, `$${row.filled.usd}`)
+            },
+            {
+                header: 'Total Size',
+                accessor: 'total',
+                render: (row: OpenOrder) => renderDualRow(`${row.total.token} ${row.total.symbol}`, `$${row.total.usd}`)
+            },
+            { header: 'Order Price', accessor: 'price', className: 'text-text-primary   font-bold' },
+            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
+            { header: 'Trigger Condition', accessor: 'trigger', className: 'text-text-muted text-center' },
+            {
+                header: 'Time',
+                accessor: 'time',
+                render: (row: OpenOrder) => renderDualRow(row.time.split(' ')[0], row.time.split(' ')[1] || '')
+            },
+            {
+                header: 'Action',
+                accessor: 'action',
+                render: () => (
+                    <button className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl  text-2xs transition-colors">Cancel</button>
+                )
+            }
+        ],
+        'order-history': [
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            {
+                header: 'Direction',
+                accessor: 'direction',
+                render: (row: OrderHistory) => renderDirection(row.direction, row.direction)
+            },
+            {
+                header: 'Filled Size',
+                accessor: 'filled',
+                render: (row: OrderHistory) => renderDualRow(`${row.filled.token} ${row.filled.symbol}`, row.filled.usd ? `$${row.filled.usd}` : '')
+            },
+            {
+                header: 'Total Size',
+                accessor: 'total',
+                render: (row: OrderHistory) => renderDualRow(`${row.total.token} ${row.total.symbol}`, row.total.usd ? `$${row.total.usd}` : '')
+            },
+            { header: 'Order Price', accessor: 'price', className: 'text-text-primary   font-bold' },
+            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
+            {
+                header: 'Status',
+                accessor: 'status',
+                render: (row: OrderHistory) => {
+                    let color = "text-text-muted";
+                    if (row.status === 'Filled') color = "text-long";
+                    if (row.status === 'Cancelled') color = "text-short";
+                    return <span className={color}>{row.status}</span>;
+                }
+            },
+            {
+                header: 'Time',
+                accessor: 'time',
+                render: (row: OrderHistory) => renderDualRow(row.time.split(' ')[0], row.time.split(' ')[1] || '')
+            },
+        ],
+        'trade-history': [
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            {
+                header: 'Direction',
+                accessor: 'direction',
+                render: (row: TradeHistory) => renderDirection(row.direction, row.direction)
+            },
+            {
+                header: 'Filled Size',
+                accessor: 'filledSize',
+                render: (row: TradeHistory) => renderDualRow(`${row.filledSize.token} ${row.filledSize.symbol}`, `$${row.filledSize.usd}`)
+            },
+            { header: 'Filled Price', accessor: 'filledPrice', className: 'text-text-primary   font-bold' },
+            { header: 'Fees', accessor: 'fees', className: 'text-short  ' },
+            {
+                header: 'Time',
+                accessor: 'time',
+                render: (row: TradeHistory) => renderDualRow(row.time.split(' ')[0], row.time.split(' ')[1] || '')
+            },
+        ],
+        'pnl': [
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            {
+                header: 'Direction',
+                accessor: 'direction',
+                render: (row: PnL) => renderDirection(row.direction, row.direction)
+            },
+            {
+                header: 'Size',
+                accessor: 'size',
+                render: (row: PnL) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
+            },
+            { header: 'Avg. Entry', accessor: 'avgEntry', className: 'text-text-secondary  ' },
+            { header: 'Avg. Exit', accessor: 'avgExit', className: 'text-text-secondary  ' },
+            {
+                header: 'Closed P&L',
+                accessor: 'closedPnl',
+                render: (row: PnL) => (
+                    <div className="flex flex-col   font-bold">
+                        <span className={`font-medium ${row.closedPnl.isPositive ? 'text-long' : 'text-short'}`}>
+                            {row.closedPnl.value}
+                        </span>
+                        <span className={` text-2xs ${row.closedPnl.isPositive ? 'text-long' : 'text-short'}`}>
+                            {row.closedPnl.percent}
+                        </span>
+                    </div>
+                )
+            },
+            { header: 'Fees', accessor: 'fees', className: 'text-short  ' },
+            { header: 'Funding', accessor: 'funding', className: 'text-accent-yellow  ' },
+            { header: 'Duration', accessor: 'duration', className: 'text-text-muted  ' },
+            {
+                header: 'Open Time',
+                accessor: 'openTime',
+                render: (row: PnL) => renderDualRow(row.openTime.split(' ')[0], row.openTime.split(' ')[1] || '')
+            },
+            {
+                header: 'Close Time',
+                accessor: 'closeTime',
+                render: (row: PnL) => renderDualRow(row.closeTime.split(' ')[0], row.closeTime.split(' ')[1] || '')
+            },
+            {
+                header: 'Action',
+                accessor: 'action',
+                render: () => (
+                    <button className="text-brand-400 hover:text-brand-300  text-2xs underline">Details</button>
+                )
+            }
+        ]
+    };
+
+    const getActiveData = () => {
+        switch (activePanel) {
+            case 'strategies': return currentMockData.strategies;
+            case 'positions': return currentMockData.positions;
+            case 'open-orders': return currentMockData.openOrders;
+            // For now share history or split it too if needed
+            case 'order-history': return currentMockData.orderHistory;
+            case 'trade-history': return currentMockData.tradeHistory;
+            case 'pnl': return currentMockData.pnl;
+            default: return [];
+        }
+    };
+
+    const activeColumns = columns[activePanel as keyof typeof columns] || [];
+    const activeData = getActiveData();
+
+    // Tab configuration for TablePanel
+    const tabs: TabConfig[] = [
+        { id: 'strategies', label: 'Strategies', count: currentMockData.strategies.length },
+        { id: 'positions', label: 'Positions', count: currentMockData.positions.length },
+        { id: 'open-orders', label: 'Open Orders', count: currentMockData.openOrders.length },
+        { id: 'order-history', label: 'Order History' },
+        { id: 'trade-history', label: 'Trade History' },
+        { id: 'pnl', label: 'PnL' }
+    ];
+
+    return (
+        <TablePanel
+            tabs={tabs}
+            activeTab={activePanel}
+            onTabChange={setActivePanel}
+            activeView={activeView}
+            onViewChange={setActiveView}
+            showViewToggle={true}
+            className="h-full"
+        >
+            <div className="flex-1 overflow-auto p-0">
+                <table className="w-full text-left text-xs  ">
+                    <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted  text-2xs font-bold ">
+                        <tr>
+                            {activeColumns.map((col: any, index: number) => (
+                                <th key={index} className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}>
+                                    {col.header}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-bg-border">
+                        {activeData.map((row: any) => (
+                            <tr key={row.id} className="hover:bg-bg-hover transition-colors">
+                                {activeColumns.map((col: any, index: number) => (
+                                    <td key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
+                                        {col.render ? col.render(row) : row[col.accessor]}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+                {activeData.length === 0 && (
+                    <div className="flex items-center justify-center h-20 text-text-muted text-2xs  ">
+                        No data available
+                    </div>
+                )}
+            </div>
+        </TablePanel>
+    );
+};
+
+export default TradeBottomPanel;

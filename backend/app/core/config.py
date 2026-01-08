@@ -50,6 +50,11 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
+    EXTENDED_EXCHANGE_ENV: Literal["testnet", "mainnet"] | None = "testnet"
+    EXTENDED_EXCHANGE_API_KEY: str | None = None
+    EXTENDED_EXCHANGE_PUBLIC_KEY: str | None = None
+    EXTENDED_EXCHANGE_PRIVATE_KEY: str | None = None
+    EXTENDED_EXCHANGE_VAULT: int | None = None
     POSTGRES_SERVER: str
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str

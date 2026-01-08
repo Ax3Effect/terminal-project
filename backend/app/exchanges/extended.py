@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterable
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any, Literal
+
+from app.core.config import settings
+from app.exchanges.base import ExchangeConnector
+from app.exchanges.exceptions import ExchangeError
+from app.exchanges.types import (
+    Balance,
+    ExchangeCapabilities,
+    ExtendedExchangeCredentials,
+    FeeSchedule,
+    Market,
+    Order,
+    OrderAmend,
+    OrderBook,
+    OrderBookLevel,
+    OrderFill,
+    OrderRequest,
+    OrderStatus,
+    OrderSide,
+    OrderType,
+    Position,
+    RateLimit,
+    Ticker,
+    TimeInForce,
+    Trade,
+)
+
+
+class ExtendedExchangeConnector(ExchangeConnector):
+    def __init__(
+        self,
+        credentials: ExtendedExchangeCredentials,
+        environment: Literal["testnet", "mainnet"] = "testnet",
+    ) -> None:
+        super().__init__(name="extended", credentials=credentials)
+        self.environment = environment
+        self._client: Any | None = None
+        self._config: Any | None = None
+
+    @classmethod
+    def from_settings(cls) -> "ExtendedExchangeConnector":
+        credentials = ExtendedExchangeCredentials(
+            api_key=settings.EXTENDED_EXCHANGE_API_KEY or "",
+            api_secret=None,
+            public_key=settings.EXTENDED_EXCHANGE_PUBLIC_KEY or "",
+            private_key=settings.EXTENDED_EXCHANGE_PRIVATE_KEY or "",
+            vault=settings.EXTENDED_EXCHANGE_VAULT or 0,
+        )
+        environment = settings.EXTENDED_EXCHANGE_ENV or "testnet"
+        return cls(credentials=credentials, environment=environment)
+
+    async def connect(self) -> None:
+        from x10.perpetual.accounts import StarkPerpetualAccount
+        from x10.perpetual.configuration import MAINNET_CONFIG, TESTNET_CONFIG
+        from x10.perpetual.trading_client import PerpetualTradingClient
+
+        config = TESTNET_CONFIG if self.environment == "testnet" else MAINNET_CONFIG
+        account = StarkPerpetualAccount(
+            vault=self.credentials.vault,
+            private_key=self.credentials.private_key,
+            public_key=self.credentials.public_key,
+            api_key=self.credentials.api_key,
+        )
+        self._client = PerpetualTradingClient(config, account)
+        self._config = config
+
+    async def close(self) -> None:
+        if self._client is None:
+            return
+        close_method = getattr(self._client, "close", None)
+        if close_method is not None:
+            result = close_method()
+            if hasattr(result, "__await__"):
+                await result
+        self._client = None
+
+    async def healthcheck(self) -> bool:
+        return self._client is not None
+
+    def get_capabilities(self) -> ExchangeCapabilities:
+        return ExchangeCapabilities(
+            supports_batch=False,
+            supports_amend=False,
+            supports_ws=False,
+            supports_subaccounts=False,
+            supports_activity_points=False,
+        )
+
+    async def list_markets(self) -> list[Market]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        response = await self._client.markets_info.get_markets()
+        markets: list[Market] = []
+        for market in response.data or []:
+            markets.append(
+                Market(
+                    symbol=market.name,
+                    base_asset=market.asset_name,
+                    quote_asset=market.collateral_asset_name,
+                    tick_size=market.trading_config.min_price_change,
+                    lot_size=market.trading_config.min_order_size_change,
+                    min_notional=None,
+                    raw=market.model_dump(),
+                )
+            )
+        return markets
+
+    async def get_ticker(self, market: str) -> Ticker:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        stats = await self._client.markets_info.get_market_statistics(market_name=market)
+        data = stats.data
+        if data is None:
+            raise ExchangeError(f"No market stats for {market}")
+        return Ticker(
+            market=market,
+            last_price=data.last_price,
+            bid=data.bid_price,
+            ask=data.ask_price,
+            volume_24h=data.daily_volume,
+            raw=data.model_dump(),
+        )
+
+    async def get_orderbook(self, market: str, depth: int = 20) -> OrderBook:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        snapshot = await self._client.markets_info.get_orderbook_snapshot(
+            market_name=market
+        )
+        data = snapshot.data
+        if data is None:
+            raise ExchangeError(f"No orderbook snapshot for {market}")
+        bids = [
+            OrderBookLevel(price=level.price, size=level.qty)
+            for level in data.bid[:depth]
+        ]
+        asks = [
+            OrderBookLevel(price=level.price, size=level.qty)
+            for level in data.ask[:depth]
+        ]
+        return OrderBook(
+            market=market,
+            bids=bids,
+            asks=asks,
+            timestamp=datetime.now(timezone.utc),
+            raw=data.model_dump(),
+        )
+
+    async def subscribe_tickers(self, markets: Iterable[str]) -> AsyncIterator[Ticker]:
+        market_list = list(markets)
+        if not market_list:
+            return
+        async for book in self.subscribe_orderbook(market_list[0]):
+            best_bid = book.bids[0] if book.bids else None
+            best_ask = book.asks[0] if book.asks else None
+            if best_bid is None and best_ask is None:
+                continue
+            yield Ticker(
+                market=book.market,
+                last_price=(best_bid.price if best_bid else best_ask.price),
+                bid=best_bid.price if best_bid else None,
+                ask=best_ask.price if best_ask else None,
+                timestamp=book.timestamp,
+            )
+
+    async def subscribe_orderbook(
+        self, market: str, depth: int = 20
+    ) -> AsyncIterator[OrderBook]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        import asyncio
+
+        from x10.perpetual.orderbook import OrderBook as X10OrderBook
+
+        queue: "asyncio.Queue[OrderBook]" = asyncio.Queue()
+
+        def snapshot_from_book(orderbook: X10OrderBook) -> OrderBook:
+            bids = list(orderbook._bid_prices.items())  # type: ignore[attr-defined]
+            asks = list(orderbook._ask_prices.items())  # type: ignore[attr-defined]
+            bids = list(reversed(bids))[:depth]
+            asks = asks[:depth]
+            return OrderBook(
+                market=market,
+                bids=[
+                    OrderBookLevel(price=price, size=entry.amount)
+                    for price, entry in bids
+                ],
+                asks=[
+                    OrderBookLevel(price=price, size=entry.amount)
+                    for price, entry in asks
+                ],
+                timestamp=datetime.now(timezone.utc),
+            )
+
+        async def on_best_ask(_: Any) -> None:
+            await queue.put(snapshot_from_book(orderbook))
+
+        async def on_best_bid(_: Any) -> None:
+            await queue.put(snapshot_from_book(orderbook))
+
+        orderbook = await X10OrderBook.create(
+            self._config,
+            market_name=market,
+            best_ask_change_callback=on_best_ask,
+            best_bid_change_callback=on_best_bid,
+            start=True,
+            depth=depth,
+        )
+
+        try:
+            while True:
+                yield await queue.get()
+        finally:
+            await orderbook.close()
+
+    async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
+        raise NotImplementedError
+
+    async def get_balances(self) -> list[Balance]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        response = await self._client.account.get_balance()
+        balance = response.data
+        if balance is None:
+            return []
+        return [
+            Balance(
+                asset=balance.collateral_name,
+                total=balance.balance,
+                available=balance.available_for_trade,
+                raw=balance.model_dump(),
+            )
+        ]
+
+    async def get_positions(self) -> list[Position]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        response = await self._client.account.get_positions()
+        positions: list[Position] = []
+        for position in response.data or []:
+            side = OrderSide.BUY if position.side.value == "LONG" else OrderSide.SELL
+            positions.append(
+                Position(
+                    market=position.market,
+                    side=side,
+                    size=position.size,
+                    entry_price=position.open_price,
+                    mark_price=position.mark_price,
+                    unrealized_pnl=position.unrealised_pnl,
+                    raw=position.model_dump(),
+                )
+            )
+        return positions
+
+    async def get_open_orders(self, market: str | None = None) -> list[Order]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        market_names = [market] if market else None
+        response = await self._client.account.get_open_orders(market_names=market_names)
+        orders: list[Order] = []
+        for order in response.data or []:
+            status_map = {
+                "NEW": OrderStatus.OPEN,
+                "PARTIALLY_FILLED": OrderStatus.PARTIAL,
+                "FILLED": OrderStatus.FILLED,
+                "CANCELLED": OrderStatus.CANCELED,
+                "EXPIRED": OrderStatus.CANCELED,
+                "REJECTED": OrderStatus.REJECTED,
+            }
+            status = status_map.get(order.status.value, OrderStatus.OPEN)
+            orders.append(
+                Order(
+                    id=str(order.id),
+                    client_order_id=order.external_id,
+                    market=order.market,
+                    side=OrderSide.BUY
+                    if order.side.value == "BUY"
+                    else OrderSide.SELL,
+                    order_type=OrderType.LIMIT
+                    if order.type.value == "LIMIT"
+                    else OrderType.MARKET,
+                    status=status,
+                    price=order.price,
+                    size=order.qty,
+                    filled_size=order.filled_qty,
+                    time_in_force=TimeInForce.GTC,
+                    raw=order.model_dump(),
+                )
+            )
+        return orders
+
+    async def get_fills(
+        self, market: str | None = None, since: str | None = None
+    ) -> list[OrderFill]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        if market is None:
+            return []
+        response = await self._client.account.get_trades(market_names=[market])
+        fills: list[OrderFill] = []
+        for trade in response.data or []:
+            fills.append(
+                OrderFill(
+                    id=str(trade.id),
+                    order_id=str(trade.order_id),
+                    market=trade.market,
+                    side=OrderSide.BUY
+                    if trade.side.value == "BUY"
+                    else OrderSide.SELL,
+                    price=trade.price,
+                    size=trade.qty,
+                    fee_paid=trade.fee,
+                    timestamp=datetime.fromtimestamp(
+                        trade.created_time / 1000, tz=timezone.utc
+                    ),
+                    raw=trade.model_dump(),
+                )
+            )
+        return fills
+
+    async def place_order(self, order: OrderRequest) -> Order:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        if order.size is None or order.price is None:
+            raise ValueError("Order size and price are required.")
+        from x10.perpetual.orders import OrderSide as X10OrderSide
+
+        side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
+        external_id = order.client_order_id
+        placed_order = await self._client.place_order(
+            market_name=order.market,
+            amount_of_synthetic=Decimal(order.size),
+            price=Decimal(order.price),
+            side=side,
+            post_only=order.post_only,
+            reduce_only=order.reduce_only,
+            external_id=external_id,
+        )
+        placed_data = placed_order.data if hasattr(placed_order, "data") else None
+        if placed_data is None:
+            raise ExchangeError("Extended order placement returned no data.")
+        return Order(
+            id=str(placed_data.id),
+            client_order_id=external_id,
+            market=order.market,
+            side=order.side,
+            order_type=order.order_type,
+            status=OrderStatus.SUBMITTED,
+            price=order.price,
+            size=order.size,
+            raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
+        )
+
+    async def cancel_order(self, order_id: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        await self._client.orders.cancel_order(order_id=int(order_id))
+
+    async def cancel_all(self, market: str | None = None) -> None:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        markets = [market] if market else None
+        await self._client.orders.mass_cancel(markets=markets, cancel_all=True)
+
+    async def amend_order(self, order_id: str, changes: OrderAmend) -> Order:
+        raise NotImplementedError
+
+    async def batch_place(self, orders: list[OrderRequest]) -> list[Order]:
+        placed: list[Order] = []
+        for order in orders:
+            placed.append(await self.place_order(order))
+        return placed
+
+    async def batch_cancel(self, order_ids: list[str]) -> None:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        await self._client.orders.mass_cancel(order_ids=[int(oid) for oid in order_ids])
+
+    async def get_fees(self, market: str) -> FeeSchedule:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        response = await self._client.account.get_fees(market_names=[market])
+        data = response.data or []
+        if not data:
+            raise ExchangeError(f"No fee data for {market}")
+        fee = data[0]
+        return FeeSchedule(
+            maker_fee_bps=fee.maker_fee_rate * Decimal("10000"),
+            taker_fee_bps=fee.taker_fee_rate * Decimal("10000"),
+            raw=fee.model_dump(),
+        )
+
+    async def get_rate_limits(self) -> list[RateLimit]:
+        return []
+
+    async def estimate_activity_points(self, order_or_fill: Order | OrderFill) -> int:
+        raise NotImplementedError

@@ -1,4 +1,4 @@
-# FastAPI Project - Backend
+# terminal - Backend
 
 ## Requirements
 

@@ -1,0 +1,480 @@
+import { useState, useMemo, useEffect } from 'react';
+import {
+    ChevronDown,
+    Search,
+    Check,
+    Settings,
+    Command
+} from 'lucide-react';
+import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
+import { MockDatafeed } from '../../data/mockDatafeed';
+import type { Ticker } from '../../data/marketTypes';
+
+interface TradeHeaderProps {
+    activeExchange: typeof EXCHANGE_ACCOUNTS[0];
+    setActiveExchange: (exchange: typeof EXCHANGE_ACCOUNTS[0]) => void;
+    activeTicker: typeof TICKER_DATA[0];
+    setActiveTicker: (ticker: typeof TICKER_DATA[0]) => void;
+}
+
+const TradeHeader = ({
+    activeExchange,
+    setActiveExchange,
+    activeTicker,
+    setActiveTicker
+}: TradeHeaderProps) => {
+    // Dropdown states
+    const [exchangeDropdownOpen, setExchangeDropdownOpen] = useState(false);
+    const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [fundingPeriod, setFundingPeriod] = useState<'1h' | '1y'>('1h');
+
+    // Sorting state
+    const [sortBy, setSortBy] = useState<'volume' | 'change' | 'funding' | 'oi' | 'pair' | 'price'>('volume');
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+    // Real-time Market Data State
+    const [tickerData, setTickerData] = useState<Ticker | null>(null);
+    const [extraStats, setExtraStats] = useState<any>(null);
+
+    // --- Subscription & Polling ---
+    useEffect(() => {
+        // Reset State on Ticker Change
+        setTickerData(null);
+        setExtraStats(null);
+
+        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
+        const exchange = activeExchange.name;
+
+        // 1. Subscribe Ticker (Price, 24h Stats)
+        const subId = MockDatafeed.subscribeTicker(exchange, symbol, (data: Ticker) => {
+            setTickerData(data);
+        });
+
+        // 2. Poll Extra Stats (Funding, OI, Oracle)
+        const fetchStats = async () => {
+            try {
+                const stats = await MockDatafeed.getMarketStats(exchange, symbol);
+                setExtraStats(stats);
+            } catch (e) {
+                console.error("Failed to fetch market stats", e);
+            }
+        };
+
+        fetchStats(); // Initial
+        const interval = setInterval(fetchStats, 10000); // Every 10s
+
+        return () => {
+            MockDatafeed.unsubscribe(exchange, subId);
+            clearInterval(interval);
+        };
+    }, [activeExchange.name, activeTicker.pair]);
+
+
+    // Filter and Sort ticker data (Static list for dropdown logic)
+    const sortedTickers = useMemo(() => {
+        let data = [...TICKER_DATA];
+
+        if (searchQuery) {
+            data = data.filter(t => t.pair.toLowerCase().includes(searchQuery.toLowerCase()));
+        }
+
+        return data.sort((a, b) => {
+            let aVal: number | string = 0, bVal: number | string = 0;
+            switch (sortBy) {
+                case 'pair': return sortDir === 'asc' ? a.pair.localeCompare(b.pair) : b.pair.localeCompare(a.pair);
+                case 'price':
+                    aVal = parseFloat(a.price.replace(/[$,]/g, ''));
+                    bVal = parseFloat(b.price.replace(/[$,]/g, ''));
+                    break;
+                case 'change':
+                    aVal = a.change;
+                    bVal = b.change;
+                    break;
+                case 'volume':
+                    aVal = parseFloat((a.volume || '0').replace(/[BM]/g, '')) * ((a.volume || '').includes('B') ? 1000 : 1);
+                    bVal = parseFloat((b.volume || '0').replace(/[BM]/g, '')) * ((b.volume || '').includes('B') ? 1000 : 1);
+                    break;
+                case 'funding':
+                    aVal = parseFloat((a.funding || '0').replace('%', ''));
+                    bVal = parseFloat((b.funding || '0').replace('%', ''));
+                    break;
+                case 'oi':
+                    aVal = parseFloat((a.oi || '0').replace('M', ''));
+                    bVal = parseFloat((b.oi || '0').replace('M', ''));
+                    break;
+            }
+            return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
+        });
+    }, [sortBy, sortDir, searchQuery]);
+
+    const handleSort = (column: typeof sortBy) => {
+        if (sortBy === column) {
+            setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+        } else {
+            setSortBy(column);
+            setSortDir('desc');
+        }
+    };
+
+    // Helper for coloring logic
+    const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
+
+    // Derived Display Values (Prefer Real Data > extraStats > Static Props)
+    const displayPrice = tickerData?.lastPrice ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
+    const displayChangePercent = extraStats?.marketStats?.dailyPriceChangePercentage
+        ? parseFloat(extraStats.marketStats.dailyPriceChangePercentage)
+        : activeTicker.change;
+
+    const displayVol = extraStats?.marketStats?.dailyVolume
+        ? (parseFloat(extraStats.marketStats.dailyVolume) / 1000000).toFixed(2) + 'M'
+        : activeTicker.volume;
+
+    // Oracle Price -> 'indexPrice' from stats, or markPrice
+    const displayOracle = extraStats?.marketStats?.indexPrice
+        ? parseFloat(extraStats.marketStats.indexPrice).toFixed(2)
+        : (parseFloat(activeTicker.price.replace(/,/g, '')) * 1.0003).toFixed(2);
+
+    const displayOI = extraStats?.marketStats?.openInterest
+        ? (parseFloat(extraStats.marketStats.openInterest) / 1000000).toFixed(2) + 'M'
+        : activeTicker.oi;
+
+    const displayFunding = extraStats?.marketStats?.fundingRate
+        ? (parseFloat(extraStats.marketStats.fundingRate) * 100).toFixed(4) + '%' // Usually rate is 0.0001 -> 0.01%
+        : activeTicker.funding;
+
+    // State for Quick Access Bar
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(EXCHANGE_ACCOUNTS.map(e => e.id));
+
+    const toggleExchangeVisibility = (id: string) => {
+        if (visibleExchangeIds.includes(id)) {
+            setVisibleExchangeIds(visibleExchangeIds.filter(e => e !== id));
+        } else {
+            setVisibleExchangeIds([...visibleExchangeIds, id]);
+        }
+    };
+
+    // Keyboard Shortcuts for Exchange Selection
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            // Check for Cmd (Meta) key + Number (1-9)
+            if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+                const key = parseInt(e.key);
+                if (!isNaN(key) && key > 0 && key <= 9) {
+                    const visibleExchanges = EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id));
+                    const targetIndex = key - 1;
+
+                    if (visibleExchanges[targetIndex]) {
+                        e.preventDefault(); // Prevent default browser behavior (e.g. switching tabs)
+                        setActiveExchange(visibleExchanges[targetIndex]);
+                    }
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [visibleExchangeIds, setActiveExchange]);
+
+    return (
+        <div className="flex flex-col gap-1 w-full">
+            {/* Global Backdrop for Dropdowns */}
+            {(exchangeDropdownOpen || tickerDropdownOpen || settingsOpen) && (
+                <div
+                    className="fixed inset-0 z-[40]"
+                    onClick={() => {
+                        setExchangeDropdownOpen(false);
+                        setTickerDropdownOpen(false);
+                        setSettingsOpen(false);
+                    }}
+                />
+            )}
+
+            {/* --- NEW: Quick Exchange Choice Bar --- */}
+            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between px-2 select-none relative z-[50]">
+                {/* Horizontal List of Visible Exchanges */}
+                <div className="flex items-center gap-1 h-full overflow-x-auto no-scrollbar mask-gradient-right">
+                    {EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id)).map((ex, index) => (
+                        <button
+                            key={ex.id}
+                            onClick={() => setActiveExchange(ex)}
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl transition-all duration-200 border border-transparent group/btn ${activeExchange.id === ex.id
+                                ? 'bg-bg-hoverAlt border-border text-text-primary shadow-sm'
+                                : 'hover:bg-bg-hover text-text-muted hover:text-text-secondary'
+                                }`}
+                        >
+                            <img
+                                src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
+                                alt={ex.name}
+                                className={`w-4 h-4 object-contain transition-opacity ${activeExchange.id === ex.id ? 'opacity-100' : 'opacity-60 group-hover/btn:opacity-100'}`}
+                            />
+                            <span className="text-2xs font-bold tracking-wide">{ex.name}</span>
+
+                            {/* Shortcut Hint */}
+                            {index < 9 && (
+                                <div className={`flex items-center gap-0.5 ml-1.5 px-1 py-0.5 rounded-xl text-3xs   leading-none transition-opacity ${activeExchange.id === ex.id
+                                    ? 'bg-white/10 text-text-secondary opacity-100'
+                                    : 'bg-bg-input text-text-muted opacity-0 group-hover/btn:opacity-100'
+                                    }`}>
+                                    <Command className="w-2.5 h-2.5" />
+                                    <span>{index + 1}</span>
+                                </div>
+                            )}
+                        </button>
+                    ))}
+                </div>
+
+                {/* Settings Gear */}
+                <div className="relative border-l border-border pl-2 ml-2">
+                    <button
+                        onClick={() => setSettingsOpen(!settingsOpen)}
+                        className={`p-1.5 rounded-xl hover:bg-bg-hover transition-colors ${settingsOpen ? 'text-text-primary' : 'text-text-muted'}`}
+                    >
+                        <Settings className="w-4 h-4" />
+                    </button>
+
+                    {/* Settings Dropdown */}
+                    {settingsOpen && (
+                        <div className="absolute top-[35px] right-0 w-[240px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                            <div className="px-3 py-2 border-b border-border flex justify-between items-center">
+                                <span className=" text-2xs font-bold text-text-muted uppercase ">Quick Access</span>
+                            </div>
+                            <div className="py-1 max-h-[300px] overflow-y-auto">
+                                {EXCHANGE_ACCOUNTS.map((ex) => (
+                                    <button
+                                        key={ex.id}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleExchangeVisibility(ex.id);
+                                        }}
+                                        className="w-full px-4 py-2 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors group"
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <div className={`w-4 h-4 flex items-center justify-center border rounded-xl border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-brand-500 border-border-500' : 'group-hover:border-text-secondary'}`}>
+                                                {visibleExchangeIds.includes(ex.id) && <Check className="w-3 h-3 text-black" />}
+                                            </div>
+                                            <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-text-primary' : 'text-text-muted'}`}>
+                                                {ex.name}
+                                            </span>
+                                        </div>
+                                        {ex.status === 'connected' && (
+                                            <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)]" />
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* --- Existing Info Header --- */}
+            <div className="w-full  bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-4 select-none relative z-[45]  ">
+
+                {/* --- 1. Navigation Section (Left) --- */}
+                <div className="flex items-center h-full mr-6 border-r border-border pr-6">
+
+                    {/* Exchange Selector (Legacy Dropdown - kept for completeness or can be hidden) */}
+                    <div className="relative flex items-center mr-4">
+                        <button
+                            onClick={() => {
+                                setExchangeDropdownOpen(!exchangeDropdownOpen);
+                                setTickerDropdownOpen(false);
+                            }}
+                            className="flex items-center gap-2 hover:bg-bg-hover px-2 py-1.5 rounded-xl transition-colors group"
+                        >
+                            <img
+                                src={activeExchange.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
+                                alt={activeExchange.name}
+                                className="w-5 h-5 object-contain opacity-80 group-hover:opacity-100"
+                            />
+                            <ChevronDown className={`w-3 h-3 text-text-muted transition-transform duration-200 ${exchangeDropdownOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {/* Exchange Dropdown - UNTOUCHED INTERIOR */}
+                        {exchangeDropdownOpen && (
+                            <div className="absolute top-[45px] left-0 w-[320px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                                <div className="px-3 py-2 border-b border-border  text-2xs font-bold text-text-muted uppercase ">
+                                    Connected Accounts
+                                </div>
+                                <div className="py-1">
+                                    {EXCHANGE_ACCOUNTS.map((ex) => (
+                                        <button
+                                            key={ex.id}
+                                            onClick={() => {
+                                                setActiveExchange(ex);
+                                                setExchangeDropdownOpen(false);
+                                            }}
+                                            className="w-full px-4 py-3 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors border-l-2 border-transparent hover:border-l-brand-500 group"
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <img
+                                                    src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
+                                                    className="w-5 h-5 opacity-70 group-hover:opacity-100"
+                                                />
+                                                <div className="flex flex-col items-start">
+                                                    <span className={`text-sm font-bold ${ex.id === activeExchange.id ? 'text-brand-400' : 'text-text-secondary'}`}>
+                                                        {ex.name}
+                                                    </span>
+                                                    <span className=" text-2xs   text-text-muted">${ex.equity.toLocaleString()}</span>
+                                                </div>
+                                            </div>
+                                            {ex.id === activeExchange.id && <Check className="w-4 h-4 text-brand-500" />}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Ticker Selector */}
+                    <div className="relative flex items-center">
+                        <button
+                            onClick={() => {
+                                setTickerDropdownOpen(!tickerDropdownOpen);
+                                setExchangeDropdownOpen(false);
+                            }}
+                            className="flex items-center gap-2 hover:bg-bg-hover px-3 py-1.5 rounded-xl transition-colors group"
+                        >
+                            <span className="text-xl font-bold text-text-primary tracking-tight group-hover:text-brand-400 transition-colors">
+                                {activeTicker.pair.replace('-PERP', '')}
+                            </span>
+
+                            <ChevronDown className={`w-3 h-3 text-text-muted transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {/* Ticker Dropdown - UNTOUCHED INTERIOR */}
+                        {tickerDropdownOpen && (
+                            <div className="absolute top-[45px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                                {/* Search Bar */}
+                                <div className="p-3 border-b border-border">
+                                    <div className="relative">
+                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
+                                        <input
+                                            autoFocus
+                                            type="text"
+                                            placeholder="Search market..."
+                                            value={searchQuery}
+                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            className="w-full bg-bg-input border border-border rounded-md pl-9 pr-4 py-2 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all  "
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Header */}
+                                <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border  text-2xs   text-text-muted uppercase">
+                                    <div className="col-span-2 cursor-pointer hover:text-text-primary" onClick={() => handleSort('pair')}>Market</div>
+                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('price')}>Price</div>
+                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('change')}>24h %</div>
+                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('volume')}>Vol</div>
+                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => setFundingPeriod(prev => prev === '1h' ? '1y' : '1h')}>
+                                        {fundingPeriod === '1h' ? '1h Funding' : '1y Funding'}
+                                    </div>
+                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('oi')}>OI</div>
+                                </div>
+
+                                {/* List */}
+                                <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
+                                    {sortedTickers.map((t) => {
+                                        const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
+                                        const displayFunding = fundingPeriod === '1h' ? rawFunding : rawFunding * 24 * 365;
+
+                                        return (
+                                            <div
+                                                key={t.pair}
+                                                onClick={() => {
+                                                    setActiveTicker(t);
+                                                    setTickerDropdownOpen(false);
+                                                }}
+                                                className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-b border-bg-hover transition-colors items-center group"
+                                            >
+                                                <div className="col-span-2 flex items-center gap-2">
+                                                    <span className={`text-sm font-bold ${t.pair === activeTicker.pair ? 'text-brand-400' : 'text-text-secondary group-hover:text-text-primary'}`}>
+                                                        {t.pair.replace('-PERP', '')}
+                                                    </span>
+                                                </div>
+                                                <div className="text-right   text-sm text-text-primary group-hover:text-brand-200">{t.price}</div>
+                                                <div className={`text-right   text-sm ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
+                                                    {t.change > 0 ? '+' : ''}{t.change}%
+                                                </div>
+                                                <div className="text-right   text-sm text-text-muted">{t.volume}</div>
+                                                <div className={`text-right   text-sm ${displayFunding >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
+                                                    {displayFunding.toFixed(4)}%
+                                                </div>
+                                                <div className="text-right   text-sm text-text-muted">{t.oi || '-'}</div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* --- 2. Data Strip Section (Matches Image Layout) --- */}
+                <div className="flex items-center gap-4 overflow-x-auto no-scrollbar ml-1">
+
+                    {/* Main Big Price */}
+                    <div className={`text-2xl font-bold tracking-tight   ${getChangeColor(displayChangePercent)}`}>
+                        {displayPrice}
+                    </div>
+
+                    {/* Separator */}
+                    <div className="h-8 w-px bg-bg-border"></div>
+
+                    {/* 1. Oracle Price */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Oracle Price</span>
+                        <div className="flex items-center gap-1">
+                            <span className="text-[13px] font-medium text-text-tertiary  ">{displayOracle}</span>
+                        </div>
+                    </div>
+
+                    {/* 2. 24h Change */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Change</span>
+                        <span className={`text-[13px] font-medium   ${getChangeColor(displayChangePercent)}`}>
+                            {displayChangePercent > 0 ? '+' : ''}{displayChangePercent}%
+                        </span>
+                    </div>
+
+                    {/* 3. 24h Volume */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Volume</span>
+                        <span className="text-[13px] font-medium text-text-tertiary  ">
+                            ${displayVol}
+                        </span>
+                    </div>
+
+                    {/* 4. Open Interest */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Open Interest</span>
+                        <span className="text-[13px] font-medium text-text-tertiary  ">
+                            ${displayOI}
+                        </span>
+                    </div>
+
+                    {/* 5. Funding Rate */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Funding Rate</span>
+                        <span className="text-[13px] font-medium text-long  ">
+                            {displayFunding}
+                        </span>
+                    </div>
+
+                    {/* 6. Next Funding */}
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Next Funding</span>
+                        <span className="text-[13px] font-medium text-text-tertiary  ">
+                            01m 27s
+                        </span>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default TradeHeader;

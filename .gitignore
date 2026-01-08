@@ -4,3 +4,16 @@ node_modules/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+.env
+backend/.venv/
+frontend/dist/
+backend/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+.coverage
+htmlcov/
+.DS_Store
+legacy/cent-dashboard/
