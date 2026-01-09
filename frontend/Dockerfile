@@ -4,6 +4,7 @@ FROM node:24 AS build-stage
 WORKDIR /app
 
 COPY package*.json /app/
+COPY vendor/charting_library /app/vendor/charting_library
 
 RUN npm install
 
