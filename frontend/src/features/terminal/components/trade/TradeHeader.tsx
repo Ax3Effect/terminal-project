@@ -3,8 +3,7 @@ import {
     ChevronDown,
     Search,
     Check,
-    Settings,
-    Command
+    Settings
 } from 'lucide-react';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -236,18 +235,21 @@ const TradeHeader = ({
         }
     };
 
-    // Keyboard Shortcuts for Exchange Selection (Cmd/Ctrl + Number)
+    // Keyboard Shortcuts for Exchange Selection (⌘ + Number on Mac, Alt + Number on Windows/Linux)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Check for Cmd (Meta) OR Ctrl key + Number (1-9)
-            if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+            // Check for modifier key + Number (1-9)
+            // Mac: ⌘ (metaKey), Windows/Linux: Alt (altKey)
+            const modifierPressed = isMac ? (e.metaKey && !e.altKey) : (e.altKey && !e.metaKey);
+
+            if (modifierPressed && !e.ctrlKey && !e.shiftKey) {
                 const key = parseInt(e.key);
                 if (!isNaN(key) && key > 0 && key <= 9) {
                     const visibleExchanges = EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id));
                     const targetIndex = key - 1;
 
                     if (visibleExchanges[targetIndex]) {
-                        e.preventDefault(); // Prevent default browser behavior (e.g. switching tabs)
+                        e.preventDefault(); // Prevent default browser behavior
                         setActiveExchange(visibleExchanges[targetIndex]);
                     }
                 }
@@ -272,16 +274,28 @@ const TradeHeader = ({
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between px-0 relative z-[50]">
-                {/* Horizontal List of Visible Exchanges */}
-                <div className="flex items-center gap-0 h-full overflow-x-auto no-scrollbar">
+            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[50]">
+                {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
+                <div className="flex items-center h-full overflow-x-auto no-scrollbar">
+                    {/* Keyboard Shortcut Prefix - simple title tooltip */}
+                    <div className="flex items-center h-full px-3 border-r border-border shrink-0">
+                        <kbd
+                            className="px-1.5 py-0.5 border border-border-subtle rounded text-2xs font-medium cursor-help"
+                            style={{ backgroundColor: '#2e2e2e38', color: '#3d3d3d' }}
+                            title={`Fast Access to Active Exchanges\n${isMac ? '⌘' : 'Alt'} + number to switch`}
+                        >
+                            {isMac ? '⌘' : 'Alt+'}
+                        </kbd>
+                    </div>
+
+                    {/* Exchange Buttons */}
                     {EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id)).map((ex, index) => (
                         <button
                             key={ex.id}
                             onClick={() => setActiveExchange(ex)}
-                            className={`flex items-center gap-2 px-3 py-3.5 rounded-xl transition-all duration-200 group/btn ${activeExchange.id === ex.id
+                            className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn border-r border-border ${activeExchange.id === ex.id
                                 ? 'bg-bg-input text-text-primary'
-                                : 'bg-transparent border-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
+                                : 'bg-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
                                 }`}
                         >
                             <img
@@ -289,38 +303,39 @@ const TradeHeader = ({
                                 alt={ex.name}
                                 className={`w-4 h-4 object-contain transition-opacity ${activeExchange.id === ex.id ? 'opacity-100' : 'opacity-60 group-hover/btn:opacity-100'}`}
                             />
-                            <span className="text-2xs font-semibold tracking-wide">{ex.name}</span>
+                            <span className="text-2xs font-semibold tracking-wide whitespace-nowrap">{ex.name}</span>
 
-                            {/* Shortcut Hint */}
+                            {/* Keyboard Number Badge - always visible, muted */}
                             {index < 9 && (
-                                <div className={`flex items-center gap-0.5 ml-1.5 px-1 py-0.5 rounded-xl text-3xs leading-none transition-opacity ${activeExchange.id === ex.id
-                                    ? 'bg-white/10 text-text-secondary opacity-100'
-                                    : 'bg-bg-input text-text-muted opacity-0 group-hover/btn:opacity-100'
-                                    }`}>
-                                    {isMac ? (
-                                        <Command className="w-2.5 h-2.5" />
-                                    ) : (
-                                        <span className="text-3xs font-medium">Ctrl+</span>
-                                    )}
-                                    <span>{index + 1}</span>
-                                </div>
+                                <kbd
+                                    className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${activeExchange.id === ex.id
+                                        ? 'bg-bg-tertiary border-border-subtle'
+                                        : 'border-transparent group-hover/btn:border-border-subtle'
+                                        }`}
+                                    style={activeExchange.id === ex.id
+                                        ? { color: '#9d9d9d' }
+                                        : { backgroundColor: '#2e2e2e38', color: '#3d3d3d' }
+                                    }
+                                >
+                                    {index + 1}
+                                </kbd>
                             )}
                         </button>
                     ))}
                 </div>
 
                 {/* Settings Gear */}
-                <div className="relative border-l border-border pl-2 ml-2">
+                <div className="flex items-center h-full border-l border-border px-2">
                     <button
                         onClick={() => setSettingsOpen(!settingsOpen)}
-                        className={`p-1.5 rounded-xl hover:bg-bg-hover transition-colors ${settingsOpen ? 'text-text-primary' : 'text-text-muted'}`}
+                        className={`p-1.5 rounded-lg hover:bg-bg-hover transition-colors ${settingsOpen ? 'text-text-primary' : 'text-text-muted'}`}
                     >
                         <Settings className="w-4 h-4" />
                     </button>
 
                     {/* Settings Dropdown */}
                     {settingsOpen && (
-                        <div className="absolute top-[35px] right-0 w-[240px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                        <div className="absolute top-[44px] right-0 w-[240px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                             <div className="px-3 py-2 border-b border-border flex justify-between items-center">
                                 <span className=" text-2xs font-bold text-text-muted uppercase ">Quick Access</span>
                             </div>
@@ -335,7 +350,7 @@ const TradeHeader = ({
                                         className="w-full px-4 py-2 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors group"
                                     >
                                         <div className="flex items-center gap-3">
-                                            <div className={`w-4 h-4 flex items-center justify-center border rounded-xl border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-brand-500 border-border-500' : 'group-hover:border-text-secondary'}`}>
+                                            <div className={`w-4 h-4 flex items-center justify-center border rounded border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-brand-500 border-border-500' : 'group-hover:border-text-secondary'}`}>
                                                 {visibleExchangeIds.includes(ex.id) && <Check className="w-3 h-3 text-black" />}
                                             </div>
                                             <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-text-primary' : 'text-text-muted'}`}>
@@ -354,18 +369,18 @@ const TradeHeader = ({
             </div>
 
             {/* --- Info Header --- */}
-            <div className="w-full bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-4 relative z-[45]">
+            <div className="w-full bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
 
                 {/* --- 1. Navigation Section (Left) --- */}
-                <div className="flex items-center h-full mr-6 border-r border-border pr-6">
+                <div className="flex items-center h-full border-r border-border group/ticker hover:bg-bg-hover transition-colors">
 
                     {/* Ticker Selector */}
-                    <div className="relative flex items-center">
+                    <div className="relative flex items-center h-full">
                         <button
                             onClick={() => {
                                 setTickerDropdownOpen(!tickerDropdownOpen);
                             }}
-                            className="flex items-center gap-3 hover:bg-bg-hover px-3 py-1.5 rounded-xl transition-colors group"
+                            className="flex items-center gap-3 h-full px-4 transition-colors"
                         >
                             {/* Crypto Icon */}
                             <img
@@ -375,7 +390,7 @@ const TradeHeader = ({
                             />
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-2">
-                                    <span className="text-xl font-bold text-text-primary tracking-tight group-hover:text-brand-400 transition-colors">
+                                    <span className="text-xl font-bold text-text-primary tracking-tight group-hover/ticker:text-brand-400 transition-colors">
                                         {activeTicker.pair.replace('-PERP', '')}
                                     </span>
                                     <ChevronDown className={`w-3 h-3 text-text-muted transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
@@ -386,7 +401,7 @@ const TradeHeader = ({
 
                         {/* Ticker Dropdown */}
                         {tickerDropdownOpen && (
-                            <div className="absolute top-[45px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                            <div className="absolute top-[64px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                                 {/* Search Bar */}
                                 <div className="p-3 border-b border-border">
                                     <div className="relative">
@@ -453,10 +468,10 @@ const TradeHeader = ({
                 </div>
 
                 {/* --- 2. Data Strip Section --- */}
-                <div className="flex items-center gap-4 overflow-x-auto no-scrollbar ml-1 flex-1">
+                <div className="flex items-center gap-6 overflow-x-auto no-scrollbar ml-6 flex-1">
 
-                    {/* Main Big Price with flash effect */}
-                    <div className="min-w-[140px]">
+                    {/* Main Big Price */}
+                    <div className="">
                         {isLoading ? (
                             <div className="skeleton h-7 w-28" />
                         ) : (

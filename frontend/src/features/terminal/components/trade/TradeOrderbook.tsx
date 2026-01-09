@@ -42,9 +42,9 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
 
 
     // Process Data for Display
-    const { asks, bids, maxVol, spreadPercent } = useMemo(() => {
+    const { asks, bids, maxVol, spreadPercent, longRatio } = useMemo(() => {
         if (!orderbookData) {
-            return { asks: [], bids: [], maxVol: 1, spreadPercent: 0 };
+            return { asks: [], bids: [], maxVol: 1, spreadPercent: 0, longRatio: 50 };
         }
 
         const step = parseFloat(precision);
@@ -107,12 +107,19 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
         const spread = lowestAsk - highestBid;
         const spreadPercent = lowestAsk > 0 ? (spread / lowestAsk) * 100 : 0;
 
+        // Calculate Long/Short ratio based on total volume
+        const totalBidVol = bidCum;
+        const totalAskVol = askCum;
+        const totalVol = totalBidVol + totalAskVol;
+        const longRatio = totalVol > 0 ? (totalBidVol / totalVol) * 100 : 50;
+
         // Reverse asks for display (Highest Price at Top)
         return {
             asks: [...asksWithCum].reverse(),
             bids: bidsWithCum,
             maxVol,
-            spreadPercent
+            spreadPercent,
+            longRatio
         };
     }, [orderbookData, precision]);
 
@@ -300,17 +307,30 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
 
             {/* 7. Footer: Long/Short Ratio (Thick Bar with Internal Text) */}
             <div className="p-4 border-t border-border bg-bg-primary">
-                <div className="h-6 w-full flex rounded-md overflow-hidden    text-2xs font-bold relative select-none">
-                    <div className="h-full bg-long flex items-center pl-2 text-black" style={{ width: '62.5%' }}>
-                        62.5%
-                    </div>
-                    <div className="h-full bg-short flex items-center justify-end pr-2 text-black" style={{ width: '37.5%' }}>
-                        37.5%
+                <div className="h-6 w-full flex rounded-md overflow-hidden text-2xs font-bold relative select-none">
+                    {/* Green bar (Longs) */}
+                    <div
+                        className="h-full bg-long transition-all duration-500"
+                        style={{ width: `${longRatio}%` }}
+                    />
+                    {/* Red bar (Shorts) */}
+                    <div
+                        className="h-full bg-short transition-all duration-500"
+                        style={{ width: `${100 - longRatio}%` }}
+                    />
+                    {/* Overlay text - always visible */}
+                    <div className="absolute inset-0 flex items-center justify-between px-2 pointer-events-none">
+                        <span className="text-black font-bold text-2xs drop-shadow-sm">
+                            {longRatio.toFixed(1)}%
+                        </span>
+                        <span className="text-black font-bold text-2xs drop-shadow-sm">
+                            {(100 - longRatio).toFixed(1)}%
+                        </span>
                     </div>
                 </div>
-                <div className="flex justify-between  text-2xs mt-2 px-1 font-bold">
-                    <span className="text-text-muted">Longs</span>
-                    <span className="text-text-muted">Shorts</span>
+                <div className="flex justify-between text-2xs mt-2 px-1 font-bold">
+                    <span className="text-long">Longs</span>
+                    <span className="text-short">Shorts</span>
                 </div>
             </div>
         </div>
