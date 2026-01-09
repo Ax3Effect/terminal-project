@@ -37,7 +37,7 @@ export const TVChartContainer = ({
         --tv-color-toolbar-button-text: ${colors.text.muted};
         --tv-color-toolbar-button-text-hover: ${colors.text.primary};
         --tv-color-toolbar-button-background-hover: rgba(255, 255, 255, 0.1);
-        --tv-color-toolbar-button-background-active: ${colors.brand[500]};
+        --tv-color-toolbar-button-background-active: rgba(0,0,0,0);
         --tv-color-toolbar-button-text-active: ${colors.text.primary};
         --tv-color-item-active-text: #050807;
         --tv-color-toolbar-toggle-button-background-active: ${colors.brand[500]};
@@ -67,7 +67,6 @@ export const TVChartContainer = ({
       "control_bar",
       "header_saveload",
       "study_templates",
-      "create_volume_indicators_on_load" as ChartingLibraryFeatureset,
       "volume_force_overlay",
     ];
 
@@ -76,7 +75,7 @@ export const TVChartContainer = ({
       datafeed: ExtendedDatafeed,
       interval: toResolution("60"),
       container: chartContainerRef.current,
-      library_path: "/static/charting_library/charting_library/",
+      library_path: "/static/charting_library/",
       locale: "en" as LanguageCode,
       disabled_features: disabledFeatures,
       enabled_features: ["items_favoriting", "header_resolutions"],
@@ -122,22 +121,7 @@ export const TVChartContainer = ({
     tvWidgetRef.current = tvWidget;
 
     tvWidget.onChartReady(() => {
-      const chart = tvWidget.activeChart();
-      void chart.createStudy("Volume", false, false).then(() => {
-        setTimeout(() => {
-          try {
-            const paneHeights = chart.getAllPanesHeight();
-            if (paneHeights.length === 2) {
-              const total = paneHeights.reduce((acc, val) => acc + val, 0);
-              const mainHeight = Math.round(total * 0.6);
-              const volumeHeight = total - mainHeight;
-              chart.setAllPanesHeight([mainHeight, volumeHeight]);
-            }
-          } catch (error) {
-            console.warn("Chart panes not ready yet", error);
-          }
-        }, 100);
-      });
+      // Chart is ready, volume indicator will be created automatically
     });
 
     return () => {

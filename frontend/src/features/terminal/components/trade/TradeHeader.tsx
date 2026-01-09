@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
     ChevronDown,
     Search,
@@ -9,6 +9,58 @@ import {
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker } from '../../datafeed/types';
+
+// Detect if user is on Mac
+const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+
+// Map symbol to CryptoLogos.cc slug
+const COIN_SLUGS: Record<string, string> = {
+    'BTC': 'bitcoin-btc',
+    'ETH': 'ethereum-eth',
+    'SOL': 'solana-sol',
+    'SUI': 'sui-sui',
+    'AVAX': 'avalanche-avax',
+    'DOGE': 'dogecoin-doge',
+    'XRP': 'xrp-xrp',
+    'ADA': 'cardano-ada',
+    'DOT': 'polkadot-new-dot',
+    'LINK': 'chainlink-link',
+    'UNI': 'uniswap-uni',
+    'MATIC': 'polygon-matic',
+    'ARB': 'arbitrum-arb',
+    'OP': 'optimism-ethereum-op',
+    'ATOM': 'cosmos-atom',
+    'APT': 'aptos-apt',
+    'NEAR': 'near-protocol-near',
+    'FTM': 'fantom-ftm',
+    'INJ': 'injective-inj',
+    'TIA': 'celestia-tia',
+    'SEI': 'sei-sei',
+    'PEPE': 'pepe-pepe',
+    'WIF': 'dogwifhat-wif',
+    'BONK': 'bonk-bonk',
+    'JUP': 'jupiter-ag-jup',
+    'ONDO': 'ondo-ondo',
+    'RENDER': 'render-token-rndr',
+    'FET': 'fetch-ai-fet',
+    'AAVE': 'aave-aave',
+    'MKR': 'maker-mkr',
+    'LDO': 'lido-dao-ldo',
+    'CRV': 'curve-dao-token-crv',
+    'RUNE': 'thorchain-rune',
+    'JTO': 'jito-jto',
+    'PYTH': 'pyth-network-pyth',
+    'STX': 'stacks-stx',
+    'IMX': 'immutable-x-imx',
+    'BLUR': 'blur-blur',
+    'W': 'wormhole-w',
+    'ENA': 'ethena-ena',
+    'PENDLE': 'pendle-pendle',
+};
+
+const getCoinSlug = (symbol: string): string => {
+    return COIN_SLUGS[symbol.toUpperCase()] || `${symbol.toLowerCase()}-${symbol.toLowerCase()}`;
+};
 
 interface TradeHeaderProps {
     activeExchange: typeof EXCHANGE_ACCOUNTS[0];
@@ -24,7 +76,6 @@ const TradeHeader = ({
     setActiveTicker
 }: TradeHeaderProps) => {
     // Dropdown states
-    const [exchangeDropdownOpen, setExchangeDropdownOpen] = useState(false);
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [fundingPeriod, setFundingPeriod] = useState<'1h' | '1y'>('1h');
@@ -37,11 +88,36 @@ const TradeHeader = ({
     const [tickerData, setTickerData] = useState<Ticker | null>(null);
     const [extraStats, setExtraStats] = useState<any>(null);
 
+    // Funding countdown state
+    const [fundingCountdown, setFundingCountdown] = useState<string>('--:--');
+
+    // Ref to track previous price (for flash effect)
+    const prevPriceRef = useRef<number | null>(null);
+
+    // --- Funding Countdown (Mock: countdown to next hour) ---
+    useEffect(() => {
+        const calculateCountdown = () => {
+            const now = new Date();
+            const nextHour = new Date(now);
+            nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+
+            const diff = nextHour.getTime() - now.getTime();
+            const mins = Math.floor(diff / 60000);
+            const secs = Math.floor((diff % 60000) / 1000);
+            setFundingCountdown(`${mins.toString().padStart(2, '0')}m ${secs.toString().padStart(2, '0')}s`);
+        };
+
+        calculateCountdown();
+        const interval = setInterval(calculateCountdown, 1000);
+        return () => clearInterval(interval);
+    }, []);
+
     // --- Subscription & Polling ---
     useEffect(() => {
         // Reset State on Ticker Change
         setTickerData(null);
         setExtraStats(null);
+        prevPriceRef.current = null;
 
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
         const exchange = activeExchange.name;
@@ -69,6 +145,8 @@ const TradeHeader = ({
             clearInterval(interval);
         };
     }, [activeExchange.name, activeTicker.pair]);
+
+
 
 
     // Filter and Sort ticker data (Static list for dropdown logic)
@@ -120,6 +198,9 @@ const TradeHeader = ({
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
 
+    // Loading state
+    const isLoading = tickerData === null;
+
     // Derived Display Values (Prefer Real Data > extraStats > Static Props)
     const displayPrice = tickerData?.lastPrice ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
     const marketStats = extraStats?.marketStats ?? extraStats;
@@ -155,11 +236,11 @@ const TradeHeader = ({
         }
     };
 
-    // Keyboard Shortcuts for Exchange Selection
+    // Keyboard Shortcuts for Exchange Selection (Cmd/Ctrl + Number)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Check for Cmd (Meta) key + Number (1-9)
-            if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+            // Check for Cmd (Meta) OR Ctrl key + Number (1-9)
+            if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
                 const key = parseInt(e.key);
                 if (!isNaN(key) && key > 0 && key <= 9) {
                     const visibleExchanges = EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id));
@@ -180,28 +261,27 @@ const TradeHeader = ({
     return (
         <div className="flex flex-col gap-1 w-full">
             {/* Global Backdrop for Dropdowns */}
-            {(exchangeDropdownOpen || tickerDropdownOpen || settingsOpen) && (
+            {(tickerDropdownOpen || settingsOpen) && (
                 <div
                     className="fixed inset-0 z-[40]"
                     onClick={() => {
-                        setExchangeDropdownOpen(false);
                         setTickerDropdownOpen(false);
                         setSettingsOpen(false);
                     }}
                 />
             )}
 
-            {/* --- NEW: Quick Exchange Choice Bar --- */}
-            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between px-2 select-none relative z-[50]">
+            {/* --- Quick Exchange Choice Bar --- */}
+            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between px-0 relative z-[50]">
                 {/* Horizontal List of Visible Exchanges */}
-                <div className="flex items-center gap-1 h-full overflow-x-auto no-scrollbar mask-gradient-right">
+                <div className="flex items-center gap-0 h-full overflow-x-auto no-scrollbar">
                     {EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id)).map((ex, index) => (
                         <button
                             key={ex.id}
                             onClick={() => setActiveExchange(ex)}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl transition-all duration-200 border border-transparent group/btn ${activeExchange.id === ex.id
-                                ? 'bg-bg-hoverAlt border-border text-text-primary shadow-sm'
-                                : 'hover:bg-bg-hover text-text-muted hover:text-text-secondary'
+                            className={`flex items-center gap-2 px-3 py-3.5 rounded-xl transition-all duration-200 group/btn ${activeExchange.id === ex.id
+                                ? 'bg-bg-input text-text-primary'
+                                : 'bg-transparent border-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
                                 }`}
                         >
                             <img
@@ -209,15 +289,19 @@ const TradeHeader = ({
                                 alt={ex.name}
                                 className={`w-4 h-4 object-contain transition-opacity ${activeExchange.id === ex.id ? 'opacity-100' : 'opacity-60 group-hover/btn:opacity-100'}`}
                             />
-                            <span className="text-2xs font-bold tracking-wide">{ex.name}</span>
+                            <span className="text-2xs font-semibold tracking-wide">{ex.name}</span>
 
                             {/* Shortcut Hint */}
                             {index < 9 && (
-                                <div className={`flex items-center gap-0.5 ml-1.5 px-1 py-0.5 rounded-xl text-3xs   leading-none transition-opacity ${activeExchange.id === ex.id
+                                <div className={`flex items-center gap-0.5 ml-1.5 px-1 py-0.5 rounded-xl text-3xs leading-none transition-opacity ${activeExchange.id === ex.id
                                     ? 'bg-white/10 text-text-secondary opacity-100'
                                     : 'bg-bg-input text-text-muted opacity-0 group-hover/btn:opacity-100'
                                     }`}>
-                                    <Command className="w-2.5 h-2.5" />
+                                    {isMac ? (
+                                        <Command className="w-2.5 h-2.5" />
+                                    ) : (
+                                        <span className="text-3xs font-medium">Ctrl+</span>
+                                    )}
                                     <span>{index + 1}</span>
                                 </div>
                             )}
@@ -269,82 +353,38 @@ const TradeHeader = ({
                 </div>
             </div>
 
-            {/* --- Existing Info Header --- */}
-            <div className="w-full  bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-4 select-none relative z-[45]  ">
+            {/* --- Info Header --- */}
+            <div className="w-full bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-4 relative z-[45]">
 
                 {/* --- 1. Navigation Section (Left) --- */}
                 <div className="flex items-center h-full mr-6 border-r border-border pr-6">
-
-                    {/* Exchange Selector (Legacy Dropdown - kept for completeness or can be hidden) */}
-                    <div className="relative flex items-center mr-4">
-                        <button
-                            onClick={() => {
-                                setExchangeDropdownOpen(!exchangeDropdownOpen);
-                                setTickerDropdownOpen(false);
-                            }}
-                            className="flex items-center gap-2 hover:bg-bg-hover px-2 py-1.5 rounded-xl transition-colors group"
-                        >
-                            <img
-                                src={activeExchange.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
-                                alt={activeExchange.name}
-                                className="w-5 h-5 object-contain opacity-80 group-hover:opacity-100"
-                            />
-                            <ChevronDown className={`w-3 h-3 text-text-muted transition-transform duration-200 ${exchangeDropdownOpen ? 'rotate-180' : ''}`} />
-                        </button>
-
-                        {/* Exchange Dropdown - UNTOUCHED INTERIOR */}
-                        {exchangeDropdownOpen && (
-                            <div className="absolute top-[45px] left-0 w-[320px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-                                <div className="px-3 py-2 border-b border-border  text-2xs font-bold text-text-muted uppercase ">
-                                    Connected Accounts
-                                </div>
-                                <div className="py-1">
-                                    {EXCHANGE_ACCOUNTS.map((ex) => (
-                                        <button
-                                            key={ex.id}
-                                            onClick={() => {
-                                                setActiveExchange(ex);
-                                                setExchangeDropdownOpen(false);
-                                            }}
-                                            className="w-full px-4 py-3 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors border-l-2 border-transparent hover:border-l-brand-500 group"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <img
-                                                    src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
-                                                    className="w-5 h-5 opacity-70 group-hover:opacity-100"
-                                                />
-                                                <div className="flex flex-col items-start">
-                                                    <span className={`text-sm font-bold ${ex.id === activeExchange.id ? 'text-brand-400' : 'text-text-secondary'}`}>
-                                                        {ex.name}
-                                                    </span>
-                                                    <span className=" text-2xs   text-text-muted">${ex.equity.toLocaleString()}</span>
-                                                </div>
-                                            </div>
-                                            {ex.id === activeExchange.id && <Check className="w-4 h-4 text-brand-500" />}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
 
                     {/* Ticker Selector */}
                     <div className="relative flex items-center">
                         <button
                             onClick={() => {
                                 setTickerDropdownOpen(!tickerDropdownOpen);
-                                setExchangeDropdownOpen(false);
                             }}
-                            className="flex items-center gap-2 hover:bg-bg-hover px-3 py-1.5 rounded-xl transition-colors group"
+                            className="flex items-center gap-3 hover:bg-bg-hover px-3 py-1.5 rounded-xl transition-colors group"
                         >
-                            <span className="text-xl font-bold text-text-primary tracking-tight group-hover:text-brand-400 transition-colors">
-                                {activeTicker.pair.replace('-PERP', '')}
-                            </span>
-
-                            <ChevronDown className={`w-3 h-3 text-text-muted transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
+                            {/* Crypto Icon */}
+                            <img
+                                src={`https://cryptologos.cc/logos/${getCoinSlug(activeTicker.pair.split('/')[0])}-logo.svg`}
+                                alt={activeTicker.pair.split('/')[0]}
+                                className="w-7 h-7"
+                            />
+                            <div className="flex flex-col">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-xl font-bold text-text-primary tracking-tight group-hover:text-brand-400 transition-colors">
+                                        {activeTicker.pair.replace('-PERP', '')}
+                                    </span>
+                                    <ChevronDown className={`w-3 h-3 text-text-muted transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
+                                </div>
+                                <span className="text-2xs text-text-muted font-medium text-left">Perpetuals</span>
+                            </div>
                         </button>
 
-                        {/* Ticker Dropdown - UNTOUCHED INTERIOR */}
+                        {/* Ticker Dropdown */}
                         {tickerDropdownOpen && (
                             <div className="absolute top-[45px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                                 {/* Search Bar */}
@@ -378,7 +418,7 @@ const TradeHeader = ({
                                 <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
                                     {sortedTickers.map((t) => {
                                         const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
-                                        const displayFunding = fundingPeriod === '1h' ? rawFunding : rawFunding * 24 * 365;
+                                        const displayFundingVal = fundingPeriod === '1h' ? rawFunding : rawFunding * 24 * 365;
 
                                         return (
                                             <div
@@ -399,8 +439,8 @@ const TradeHeader = ({
                                                     {t.change > 0 ? '+' : ''}{t.change}%
                                                 </div>
                                                 <div className="text-right   text-sm text-text-muted">{t.volume}</div>
-                                                <div className={`text-right   text-sm ${displayFunding >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
-                                                    {displayFunding.toFixed(4)}%
+                                                <div className={`text-right   text-sm ${displayFundingVal >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
+                                                    {displayFundingVal.toFixed(4)}%
                                                 </div>
                                                 <div className="text-right   text-sm text-text-muted">{t.oi || '-'}</div>
                                             </div>
@@ -412,63 +452,103 @@ const TradeHeader = ({
                     </div>
                 </div>
 
-                {/* --- 2. Data Strip Section (Matches Image Layout) --- */}
-                <div className="flex items-center gap-4 overflow-x-auto no-scrollbar ml-1">
+                {/* --- 2. Data Strip Section --- */}
+                <div className="flex items-center gap-4 overflow-x-auto no-scrollbar ml-1 flex-1">
 
-                    {/* Main Big Price */}
-                    <div className={`text-2xl font-bold tracking-tight   ${getChangeColor(displayChangePercent)}`}>
-                        {displayPrice}
+                    {/* Main Big Price with flash effect */}
+                    <div className="min-w-[140px]">
+                        {isLoading ? (
+                            <div className="skeleton h-7 w-28" />
+                        ) : (
+                            <div className={`text-2xl font-bold tracking-tight tabular-nums ${getChangeColor(displayChangePercent)}`}>
+                                {displayPrice}
+                            </div>
+                        )}
                     </div>
 
                     {/* Separator */}
-                    <div className="h-8 w-px bg-bg-border"></div>
+                    <div className="h-8 w-px bg-bg-border shrink-0"></div>
 
-                    {/* 1. Oracle Price */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Oracle Price</span>
-                        <div className="flex items-center gap-1">
-                            <span className="text-[13px] font-medium text-text-tertiary  ">{displayOracle}</span>
+                    {/* Stats Grid - fixed width columns to prevent jumping */}
+                    <div className="flex items-center gap-4">
+
+                        {/* 1. Oracle Price */}
+                        <div className="flex flex-col gap-0.5 min-w-[80px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Oracle Price</span>
+                            <div className="flex items-center gap-1">
+                                {isLoading ? (
+                                    <div className="skeleton h-4 w-16" />
+                                ) : (
+                                    <span className="text-[13px] font-medium text-text-tertiary tabular-nums">{displayOracle}</span>
+                                )}
+                            </div>
                         </div>
-                    </div>
 
-                    {/* 2. 24h Change */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Change</span>
-                        <span className={`text-[13px] font-medium   ${getChangeColor(displayChangePercent)}`}>
-                            {displayChangePercent > 0 ? '+' : ''}{displayChangePercent}%
-                        </span>
-                    </div>
+                        {/* 2. 24h Change */}
+                        <div className="flex flex-col gap-0.5 min-w-[70px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Change</span>
+                            {isLoading ? (
+                                <div className="skeleton h-4 w-14" />
+                            ) : (
+                                <span className={`text-[13px] font-medium tabular-nums ${getChangeColor(displayChangePercent)}`}>
+                                    {displayChangePercent > 0 ? '+' : ''}{displayChangePercent}%
+                                </span>
+                            )}
+                        </div>
 
-                    {/* 3. 24h Volume */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Volume</span>
-                        <span className="text-[13px] font-medium text-text-tertiary  ">
-                            ${displayVol}
-                        </span>
-                    </div>
+                        {/* 3. 24h Volume */}
+                        <div className="flex flex-col gap-0.5 min-w-[70px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Volume</span>
+                            {isLoading ? (
+                                <div className="skeleton h-4 w-16" />
+                            ) : (
+                                <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                                    ${displayVol}
+                                </span>
+                            )}
+                        </div>
 
-                    {/* 4. Open Interest */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Open Interest</span>
-                        <span className="text-[13px] font-medium text-text-tertiary  ">
-                            ${displayOI}
-                        </span>
-                    </div>
+                        {/* 4. Open Interest */}
+                        <div className="flex flex-col gap-0.5 min-w-[80px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Open Interest</span>
+                            {isLoading ? (
+                                <div className="skeleton h-4 w-14" />
+                            ) : (
+                                <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                                    ${displayOI}
+                                </span>
+                            )}
+                        </div>
 
-                    {/* 5. Funding Rate */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Funding Rate</span>
-                        <span className="text-[13px] font-medium text-long  ">
-                            {displayFunding}
-                        </span>
-                    </div>
+                        {/* 5. Funding Rate */}
+                        <div className="flex flex-col gap-0.5 min-w-[70px] group/funding relative">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Funding Rate</span>
+                            {isLoading ? (
+                                <div className="skeleton h-4 w-14" />
+                            ) : (
+                                <span className="text-[13px] font-medium text-long tabular-nums cursor-help">
+                                    {displayFunding}
+                                </span>
+                            )}
+                            {/* Tooltip */}
+                            <div className="absolute bottom-full left-0 mb-2 px-2 py-1 bg-bg-dropdown border border-border rounded-md shadow-lg opacity-0 group-hover/funding:opacity-100 transition-opacity pointer-events-none z-50 whitespace-nowrap">
+                                <span className="text-2xs text-text-secondary">Annualized: </span>
+                                <span className="text-2xs text-accent-yellow font-medium tabular-nums">
+                                    {marketStats?.fundingRate
+                                        ? (parseFloat(marketStats.fundingRate) * 100 * 24 * 365).toFixed(2) + '%'
+                                        : (parseFloat((activeTicker.funding || '0').replace('%', '')) * 24 * 365).toFixed(2) + '%'
+                                    }
+                                </span>
+                            </div>
+                        </div>
 
-                    {/* 6. Next Funding */}
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Next Funding</span>
-                        <span className="text-[13px] font-medium text-text-tertiary  ">
-                            01m 27s
-                        </span>
+                        {/* 6. Next Funding (with live countdown) */}
+                        <div className="flex flex-col gap-0.5 min-w-[70px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Next Funding</span>
+                            <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                                {fundingCountdown}
+                            </span>
+                        </div>
                     </div>
 
                 </div>

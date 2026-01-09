@@ -36,7 +36,7 @@ export const INFRA_NODES: InfraNode[] = [
 export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
   {
     id: 'extended',
-    name: 'Extended Exchange',
+    name: 'Extended',
     status: 'connected',
     equity: 54200.5,
     uPnl: 1850.25,
@@ -51,7 +51,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
   },
   {
     id: 'variational-omni',
-    name: 'Variational Omni Exchange',
+    name: 'Variational',
     status: 'connected',
     equity: 31850.75,
     uPnl: 640.1,

@@ -252,7 +252,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 const bestAsk = orderbook.asks?.[0]?.price || 0;
                 const midPrice = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
 
-                console.log(`[TradeBottomPanel] Orderbook update for ${pos.market}: bid=${bestBid}, ask=${bestAsk}, mid=${midPrice}`);
+
                 setPrices(prev => ({ ...prev, [pos.market]: midPrice }));
             });
             subs.push({ exchange: activeExchange.name, uid });

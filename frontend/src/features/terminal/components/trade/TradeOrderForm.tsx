@@ -199,7 +199,7 @@ const TradeOrderForm = ({
                                         type="text"
                                         value={price}
                                         onChange={e => handlePriceChange(e.target.value)}
-                                        className="w-full bg-bg-primary border border-border group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                        className="w-full  border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
                                         placeholder="0.00"
                                     />
                                     <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">USD</span>
@@ -231,7 +231,7 @@ const TradeOrderForm = ({
                                     type="text"
                                     value={amount}
                                     onChange={e => handleAmountChange(e.target.value)}
-                                    className="w-full bg-bg-primary border border-border group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
                                     placeholder="0.00"
                                 />
                                 <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">
@@ -281,7 +281,7 @@ const TradeOrderForm = ({
                                         type="text"
                                         value={tpPrice}
                                         onChange={e => setTpPrice(e.target.value)}
-                                        className="w-full bg-bg-primary border border-border rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-long placeholder-gray-700"
+                                        className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-long placeholder-gray-700"
                                         placeholder="Price"
                                     />
                                 </div>
@@ -293,7 +293,7 @@ const TradeOrderForm = ({
                                         type="text"
                                         value={slPrice}
                                         onChange={e => setSlPrice(e.target.value)}
-                                        className="w-full bg-bg-primary border border-border rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-short placeholder-gray-700"
+                                        className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-short placeholder-gray-700"
                                         placeholder="Price"
                                     />
                                 </div>
@@ -411,8 +411,6 @@ const TradeOrderForm = ({
                     </button>
                 </div>
             </Modal >
-            )
-
         </>
     )
 }

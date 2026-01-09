@@ -1,24 +1,46 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap");
+/* ========================================
+   terminal DESIGN SYSTEM
+   ========================================
+   Single source of truth for all styles.
+   Organized into logical sections.
+   ======================================== */
+
+/* ========================================
+   1. IMPORTS & FONTS
+   ======================================== */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* ========================================
+   2. TAILWIND VARIANTS
+   ======================================== */
 @custom-variant dark (&:is(.dark *));
 
+/* ========================================
+   3. THEME CONFIGURATION (@theme inline)
+   Tailwind v4 design tokens
+   ======================================== */
 @theme inline {
-  --font-sans: "Space Grotesk", "Inter", system-ui, -apple-system, "Segoe UI",
-    sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
-    Consolas, "Liberation Mono", "Courier New", monospace;
-  --font-display: "Space Grotesk", "Inter", system-ui, -apple-system,
-    "Segoe UI", sans-serif;
+  /* --- Typography --- */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* --- Font Sizes (Custom) --- */
+  --text-xs: 0.9rem;
   --text-2xs: 0.75rem;
   --text-2xs--letter-spacing: -0.02em;
   --text-3xs: 0.625rem;
   --text-3xs--letter-spacing: -0.02em;
+
+  /* --- Border Radius --- */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* --- Semantic Colors (mapped from CSS vars) --- */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -37,11 +59,15 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  /* --- Chart Colors --- */
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+
+  /* --- Sidebar Colors --- */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -50,40 +76,74 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* --- Brand Colors (Green Accent) --- */
   --color-brand-50: #f0fdf4;
   --color-brand-100: #dcfce7;
+  --color-brand-200: #bbf7d0;
+  --color-brand-300: #86efac;
   --color-brand-400: #4ade80;
   --color-brand-500: #22c55e;
   --color-brand-600: #16a34a;
+  --color-brand-700: #15803d;
+  --color-brand-800: #166534;
   --color-brand-900: #14532d;
   --color-brand-950: #2cd071;
+
+  /* --- Dark Theme Background Palette --- */
   --color-dark-700: #0b0c10;
   --color-dark-800: #17201b;
   --color-dark-900: #0f1412;
   --color-dark-950: #181010;
+
+  /* --- Background Colors --- */
   --color-bg-primary: #101010;
   --color-bg-secondary: #0c0c0c;
   --color-bg-tertiary: #2a2a2a;
-  --color-bg-dropdown: #252525;
+  --color-bg-dropdown: #1a1a1a;
   --color-bg-input: #181818;
   --color-bg-hover: #1a1a1a;
   --color-bg-hover-alt: #1e1e1e;
   --color-bg-border: #2525256d;
   --color-bg-dark: #0e0e0e;
+  --color-bg-elevated: #1f1f1f;
+
+  /* --- Text Colors --- */
   --color-text-primary: #ffffff;
   --color-text-secondary: #e5e5e5;
-  --color-text-tertiary: #f0f0f0;
+  --color-text-tertiary: #a3a3a3;
   --color-text-muted: #6b7280;
+  --color-text-disabled: #4b5563;
+
+  /* --- Border Colors --- */
   --color-border-500: #22c55e;
   --color-border-subtle: #222222;
   --color-border-dark: #1a1a1a;
+  --color-border-focus: #22c55e80;
+
+  /* --- Trading Colors --- */
   --color-long: #2ebd85;
+  --color-long-light: #3dd996;
+  --color-long-dark: #1a9e6a;
   --color-short: #f6465d;
+  --color-short-light: #ff6b7d;
+  --color-short-dark: #d93651;
+
+  /* --- Accent Colors --- */
   --color-accent-yellow: #eab308;
+  --color-accent-blue: #3b82f6;
+  --color-accent-purple: #8b5cf6;
+  --color-accent-orange: #f97316;
 }
 
+/* ========================================
+   4. CSS CUSTOM PROPERTIES
+   Light & Dark mode variables
+   ======================================== */
 :root {
-  --radius: 0.625rem;
+  --radius: 0rem;
+
+  /* Light Mode (default) */
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -98,15 +158,19 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: #1b1b1b;
+  --destructive: oklch(58.305% 0.23863 28.392);
+  --border: #1a1a1a;
   --input: #252525;
   --ring: oklch(0.708 0 0);
+
+  /* Chart Colors - Light */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
+
+  /* Sidebar - Light */
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.5982 0.10687 182.4689);
@@ -118,6 +182,7 @@
 }
 
 .dark {
+  /* Dark Mode */
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -133,14 +198,18 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
+  --border: #1a1a1a;
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+
+  /* Chart Colors - Dark */
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
+
+  /* Sidebar - Dark */
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.65 0.10687 182.4689);
@@ -151,28 +220,52 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* ========================================
+   5. BASE STYLES
+   Global resets and defaults
+   ======================================== */
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
-    @apply bg-background text-foreground font-sans;
+    @apply bg-background text-foreground font-sans antialiased;
   }
+
   button,
   [role="button"] {
     cursor: pointer;
   }
+
+  /* Improved focus states for accessibility */
+  *:focus-visible {
+    @apply outline-none ring-2 ring-brand-500/50 ring-offset-1 ring-offset-bg-primary;
+  }
+
+  /* Remove focus outline for mouse users */
+  *:focus:not(:focus-visible) {
+    @apply outline-none ring-0;
+  }
 }
 
+/* Full height app container */
 html,
 body,
 #root {
   height: 100%;
 }
 
+/* ========================================
+   6. COMPONENT STYLES
+   Reusable component classes
+   ======================================== */
+
+/* --- Glass Effects --- */
 .glass-card {
   background: rgba(255, 255, 255, 0.03);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -183,6 +276,126 @@ body,
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.glass-button {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.2s ease;
+}
+
+.glass-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+/* --- Cards --- */
+.terminal-card {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.terminal-card-elevated {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+}
+
+/* --- Input Styles --- */
+.terminal-input {
+  background: var(--color-bg-input);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  color: var(--color-text-primary);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.terminal-input:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.terminal-input:focus {
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+  outline: none;
+}
+
+/* --- Button Variants --- */
+.btn-primary {
+  background: var(--color-brand-500);
+  color: #000;
+  font-weight: 700;
+  border-radius: 0.75rem;
+  transition: all 0.2s ease;
+}
+
+.btn-primary:hover {
+  background: var(--color-brand-400);
+  transform: translateY(-1px);
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}
+
+.btn-secondary {
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  transition: all 0.2s ease;
+}
+
+.btn-secondary:hover {
+  background: var(--color-bg-hover);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.btn-long {
+  background: var(--color-long);
+  color: #000;
+  font-weight: 700;
+}
+
+.btn-long:hover {
+  background: var(--color-long-light);
+}
+
+.btn-short {
+  background: var(--color-short);
+  color: #000;
+  font-weight: 700;
+}
+
+.btn-short:hover {
+  background: var(--color-short-light);
+}
+
+/* ========================================
+   7. UTILITY CLASSES
+   Helper classes for common patterns
+   ======================================== */
+
+/* --- Text Effects --- */
+.text-glow {
+  text-shadow: 0 0 20px rgba(34, 197, 94, 0.5);
+}
+
+.text-glow-strong {
+  text-shadow: 0 0 10px rgba(34, 197, 94, 0.4), 0 0 30px rgba(34, 197, 94, 0.3);
+}
+
+/* --- Gradient Text --- */
+.text-gradient-brand {
+  background: linear-gradient(135deg, #22c55e 0%, #4ade80 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* --- Background Patterns --- */
 .noise-bg {
   position: absolute;
   inset: 0;
@@ -191,10 +404,24 @@ body,
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E");
 }
 
-.text-glow {
-  text-shadow: 0 0 20px rgba(34, 197, 94, 0.5);
+.gradient-mesh {
+  background: radial-gradient(at 40% 20%, rgba(34, 197, 94, 0.1) 0px, transparent 50%),
+    radial-gradient(at 80% 0%, rgba(74, 222, 128, 0.08) 0px, transparent 50%),
+    radial-gradient(at 0% 50%, rgba(34, 197, 94, 0.05) 0px, transparent 50%);
 }
 
+/* --- Masks --- */
+.mask-gradient-right {
+  -webkit-mask-image: linear-gradient(to right, #000 70%, transparent);
+  mask-image: linear-gradient(to right, #000 70%, transparent);
+}
+
+.mask-gradient-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent);
+}
+
+/* --- Scrollbar Hiding --- */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -204,13 +431,10 @@ body,
   scrollbar-width: none;
 }
 
-.mask-gradient-right {
-  -webkit-mask-image: linear-gradient(to right, #000 70%, transparent);
-  mask-image: linear-gradient(to right, #000 70%, transparent);
-}
-
+/* --- Custom Scrollbar --- */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
@@ -220,4 +444,342 @@ body,
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 999px;
+  transition: background 0.2s ease;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.custom-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Thin scrollbar variant */
+.custom-scrollbar-thin::-webkit-scrollbar {
+  width: 4px;
+}
+
+/* ========================================
+   8. SKELETON LOADING
+   Loading placeholder animations
+   ======================================== */
+.skeleton {
+  background: linear-gradient(90deg,
+      var(--color-bg-input) 25%,
+      var(--color-bg-tertiary) 50%,
+      var(--color-bg-input) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite ease-in-out;
+  border-radius: 4px;
+}
+
+.skeleton-text {
+  height: 1em;
+  width: 100%;
+}
+
+.skeleton-circle {
+  border-radius: 50%;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* ========================================
+   9. TRADING ANIMATIONS
+   Price updates, orderbook effects
+   ======================================== */
+
+/* --- Price Flash (Green/Long) --- */
+@keyframes flash-long {
+  0% {
+    background-color: rgba(46, 189, 133, 0.3);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-long {
+  animation: flash-long 0.5s ease-out;
+}
+
+/* --- Price Flash (Red/Short) --- */
+@keyframes flash-short {
+  0% {
+    background-color: rgba(246, 70, 93, 0.3);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-short {
+  animation: flash-short 0.5s ease-out;
+}
+
+/* --- Subtle Pulse (for live indicators) --- */
+@keyframes pulse-subtle {
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s ease-in-out infinite;
+}
+
+/* --- Live Dot (WebSocket connected indicator) --- */
+@keyframes live-pulse {
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0);
+  }
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--color-brand-500);
+  border-radius: 50%;
+  animation: live-pulse 2s ease-in-out infinite;
+}
+
+/* --- Number Ticker (smooth count animation) --- */
+@keyframes number-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes number-down {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-number-up {
+  animation: number-up 0.3s ease-out;
+}
+
+.animate-number-down {
+  animation: number-down 0.3s ease-out;
+}
+
+/* ========================================
+   10. UI ANIMATIONS
+   General interface animations
+   ======================================== */
+
+/* --- Fade In --- */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease-out;
+}
+
+/* --- Slide In from Top --- */
+@keyframes slide-in-top {
+  from {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in-top {
+  animation: slide-in-top 0.2s ease-out;
+}
+
+/* --- Slide In from Bottom --- */
+@keyframes slide-in-bottom {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in-bottom {
+  animation: slide-in-bottom 0.2s ease-out;
+}
+
+/* --- Scale In (for modals/dropdowns) --- */
+@keyframes scale-in {
+  from {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-scale-in {
+  animation: scale-in 0.15s ease-out;
+}
+
+/* --- Spin (for loading) --- */
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin 2s linear infinite;
+}
+
+/* --- Bounce (subtle) --- */
+@keyframes bounce-subtle {
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.animate-bounce-subtle {
+  animation: bounce-subtle 1s ease-in-out infinite;
+}
+
+/* ========================================
+   11. ORDERBOOK SPECIFIC
+   Depth bars and orderbook styling
+   ======================================== */
+
+/* Depth bar base styles */
+.orderbook-depth-bar {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  border-radius: 2px 0 0 2px;
+  transition: width 0.3s ease;
+}
+
+.orderbook-depth-bar-ask {
+  background: rgba(246, 70, 93, 0.15);
+}
+
+.orderbook-depth-bar-bid {
+  background: rgba(46, 189, 133, 0.15);
+}
+
+/* Orderbook row hover */
+.orderbook-row:hover .orderbook-depth-bar-ask {
+  background: rgba(246, 70, 93, 0.25);
+}
+
+.orderbook-row:hover .orderbook-depth-bar-bid {
+  background: rgba(46, 189, 133, 0.25);
+}
+
+/* ========================================
+   12. CHART OVERRIDES
+   TradingView customizations
+   ======================================== */
+
+/* Hide unwanted TradingView elements */
+.chart-container iframe {
+  border: none !important;
+}
+
+/* ========================================
+   13. RESPONSIVE UTILITIES
+   Mobile-first adjustments
+   ======================================== */
+
+/* Touch-friendly tap targets */
+@media (pointer: coarse) {
+  .tap-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ========================================
+   14. PRINT STYLES
+   ======================================== */
+@media print {
+  body {
+    background: white;
+    color: black;
+  }
+
+  .no-print {
+    display: none !important;
+  }
 }

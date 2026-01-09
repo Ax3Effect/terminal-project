@@ -39,7 +39,7 @@ const TradeBalance = ({ activeExchange }: TradeBalanceProps) => {
     return (<div className="h-full  bg-bg-primary border border-border rounded-xl flex flex-col   p-3">
         {/* Header Row with Selector */}
         <div className="flex justify-between items-center mb-4">
-                <span className=" text-2xs uppercase font-bold text-text-muted ">Account</span>
+            <span className=" text-2xs uppercase font-bold text-text-muted ">Account</span>
             <button className="flex items-center gap-1.5 bg-bg-hover hover:bg-bg-hoverAlt border border-border rounded-xl px-2 py-1 transition-colors group">
                 <span className=" text-2xs font-medium text-long group-hover:text-brand-400 transition-colors">
                     {accountLabel}

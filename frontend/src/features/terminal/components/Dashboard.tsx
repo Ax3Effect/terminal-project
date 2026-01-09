@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import Portfolio from './portfolio/Portfolio';
 import Header from './Header';
+import { StatusBar } from './StatusBar';
 import { STRATEGIES, ACTIVE_POSITIONS, EXCHANGE_ACCOUNTS } from '../data/constants';
 import ReferralDashboard from './ReferralDashboard';
 import TradeDashboard from './TradeDashboard';
@@ -290,6 +291,9 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                     </div>
                 </div>
             )}
+
+            {/* Status Bar */}
+            <StatusBar />
         </div>
     );
 };
