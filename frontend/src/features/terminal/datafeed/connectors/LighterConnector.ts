@@ -7,6 +7,12 @@ interface LighterStreamState {
   state?: any;
 }
 
+type LighterOrderbookState = {
+  bids: Map<number, number>;
+  asks: Map<number, number>;
+  isSynced: boolean;
+};
+
 export class LighterConnector extends BaseExchange {
   private readonly WS_BASE = "wss://mainnet.zklighter.elliot.ai/stream";
 
@@ -259,8 +265,9 @@ export class LighterConnector extends BaseExchange {
       const channelName = `orderbook/${symbol}`;
 
       const processMsg = (msg: any) => {
-        const s = stream?.state;
-        if (!s) return;
+        const streamRef = stream;
+        if (!streamRef?.state) return;
+        const s = streamRef.state as LighterOrderbookState;
 
         if (msg.type === "update/orderbook_snapshot") {
           s.bids.clear();
@@ -289,11 +296,13 @@ export class LighterConnector extends BaseExchange {
           });
         }
 
-        const sortedBids = Array.from(s.bids.entries())
+        const bidEntries = Array.from(s.bids.entries()) as Array<[number, number]>;
+        const sortedBids = bidEntries
           .sort((a, b) => b[0] - a[0])
           .map(([price, size]) => ({ price, size }));
 
-        const sortedAsks = Array.from(s.asks.entries())
+        const askEntries = Array.from(s.asks.entries()) as Array<[number, number]>;
+        const sortedAsks = askEntries
           .sort((a, b) => a[0] - b[0])
           .map(([price, size]) => ({ price, size }));
 
@@ -304,8 +313,8 @@ export class LighterConnector extends BaseExchange {
           asks: sortedAsks,
         };
 
-        stream!.data = result;
-        stream!.callbacks.forEach((cb) => cb(result));
+        streamRef.data = result;
+        streamRef.callbacks.forEach((cb) => cb(result));
       };
 
       this.connect(channelName, processMsg);

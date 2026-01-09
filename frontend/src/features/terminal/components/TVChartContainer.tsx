@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChartingLibraryWidgetOptions, LanguageCode } from "charting_library";
+import type {
+  ChartingLibraryFeatureset,
+  ChartingLibraryWidgetOptions,
+  LanguageCode,
+  ResolutionString,
+} from "charting_library";
 import { widget } from "charting_library";
 import { ExtendedDatafeed } from "../datafeed/Datafeed";
 import { colors } from "../styles/theme";
@@ -13,6 +18,8 @@ const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) =
   const pair = ticker.pair.replace("/", "-").replace("-PERP", "");
   return `${exchange.name}:${pair}`;
 };
+
+const toResolution = (value: string) => value as ResolutionString;
 
 export const TVChartContainer = ({
   activeExchange,
@@ -50,30 +57,32 @@ export const TVChartContainer = ({
     if (!chartContainerRef.current || !cssUrl) return;
     if (tvWidgetRef.current) return;
 
+    const disabledFeatures: ChartingLibraryFeatureset[] = [
+      "use_localstorage_for_settings",
+      "header_symbol_search",
+      "header_compare",
+      "header_settings",
+      "header_screenshot",
+      "header_undo_redo",
+      "control_bar",
+      "header_saveload",
+      "study_templates",
+      "create_volume_indicators_on_load" as ChartingLibraryFeatureset,
+      "volume_force_overlay",
+    ];
+
     const widgetOptions: ChartingLibraryWidgetOptions = {
       symbol: getSymbolString(activeExchange, activeTicker),
       datafeed: ExtendedDatafeed,
-      interval: "60",
+      interval: toResolution("60"),
       container: chartContainerRef.current,
       library_path: "/static/charting_library/charting_library/",
       locale: "en" as LanguageCode,
-      disabled_features: [
-        "use_localstorage_for_settings",
-        "header_symbol_search",
-        "header_compare",
-        "header_settings",
-        "header_screenshot",
-        "header_undo_redo",
-        "control_bar",
-        "header_saveload",
-        "study_templates",
-        "create_volume_indicators_on_load",
-        "volume_force_overlay",
-      ],
+      disabled_features: disabledFeatures,
       enabled_features: ["items_favoriting", "header_resolutions"],
       fullscreen: false,
       autosize: true,
-      theme: "Dark",
+      theme: "dark",
       custom_font_family: "Inter, sans-serif",
       loading_screen: {
         backgroundColor: colors.bg.primary,
@@ -96,7 +105,7 @@ export const TVChartContainer = ({
         "mainSeriesProperties.candleStyle.wickDownColor": colors.short.DEFAULT,
       },
       favorites: {
-        intervals: ["15", "60", "240", "1D"],
+        intervals: ["15", "60", "240", "1D"].map(toResolution),
       },
       studies_overrides: {
         "volume.volume.color.0": colors.short.DEFAULT,
@@ -114,15 +123,15 @@ export const TVChartContainer = ({
 
     tvWidget.onChartReady(() => {
       const chart = tvWidget.activeChart();
-      chart.createStudy("Volume", false, false, undefined, () => {
+      void chart.createStudy("Volume", false, false).then(() => {
         setTimeout(() => {
           try {
-            const panes = chart.getPanes();
-            if (panes.length > 1) {
-              chart.setPaneHeights([
-                { paneIndex: 0, height: 50 },
-                { paneIndex: 1, height: 50 },
-              ]);
+            const paneHeights = chart.getAllPanesHeight();
+            if (paneHeights.length === 2) {
+              const total = paneHeights.reduce((acc, val) => acc + val, 0);
+              const mainHeight = Math.round(total * 0.6);
+              const volumeHeight = total - mainHeight;
+              chart.setAllPanesHeight([mainHeight, volumeHeight]);
             }
           } catch (error) {
             console.warn("Chart panes not ready yet", error);

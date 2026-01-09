@@ -86,7 +86,13 @@ const SUPPORTED_RESOLUTIONS = [
   "1M",
 ];
 
-const config = {
+type DatafeedConfig = {
+  supported_resolutions: string[];
+  exchanges: { value: string; name: string; desc: string }[];
+  symbols_types: { name: string; value: string }[];
+};
+
+const config: DatafeedConfig = {
   supported_resolutions: SUPPORTED_RESOLUTIONS,
   exchanges: EXCHANGES.map((e) => ({ value: e.value, name: e.name, desc: e.desc })),
   symbols_types: [{ name: "Crypto", value: "crypto" }],
@@ -124,7 +130,7 @@ const getConnector = (exchangeName: string): BaseExchange => {
 };
 
 export const ExtendedDatafeed = {
-  onReady: (callback: (config: typeof config) => void) => {
+  onReady: (callback: (config: DatafeedConfig) => void) => {
     setTimeout(() => callback(config), 0);
   },
 

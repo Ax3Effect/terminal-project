@@ -1,6 +1,14 @@
 import { BaseExchange, type SubscriptionCallback } from "../BaseExchange";
 import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 
+type OrderbookStreamState = {
+  bids: Map<number, number>;
+  asks: Map<number, number>;
+  lastSeq: number;
+  isSynced: boolean;
+  symbol: string;
+};
+
 export class ExtendedConnector extends BaseExchange {
   private readonly WS_BASE = "wss://api.starknet.extended.exchange";
   private activeSockets: Map<string, WebSocket> = new Map();
@@ -262,16 +270,19 @@ export class ExtendedConnector extends BaseExchange {
       const path = `/stream.extended.exchange/v1/orderbooks/${symbol}`;
 
       const processMsg = (msg: any) => {
-        const s = stream?.state;
-        if (!s) return;
+        const streamRef = stream;
+        if (!streamRef?.state) return;
+        const s = streamRef.state as OrderbookStreamState;
         const { type, seq, ts, data } = msg;
 
         const emit = () => {
-          const sortedBids = Array.from(s.bids.entries())
+          const bidEntries = Array.from(s.bids.entries()) as Array<[number, number]>;
+          const sortedBids = bidEntries
             .sort((a, b) => b[0] - a[0])
             .map(([price, size]) => ({ price, size }));
 
-          const sortedAsks = Array.from(s.asks.entries())
+          const askEntries = Array.from(s.asks.entries()) as Array<[number, number]>;
+          const sortedAsks = askEntries
             .sort((a, b) => a[0] - b[0])
             .map(([price, size]) => ({ price, size }));
 
@@ -282,8 +293,8 @@ export class ExtendedConnector extends BaseExchange {
             asks: sortedAsks,
           };
 
-          stream.data = result;
-          stream.callbacks.forEach((cb) => cb(result));
+          streamRef.data = result;
+          streamRef.callbacks.forEach((cb) => cb(result));
         };
 
         const applyUpdate = (content: any, isDelta: boolean) => {
