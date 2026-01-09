@@ -1,83 +1,158 @@
-import { useMemo } from "react"
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { useEffect, useRef, useState } from "react";
+import type { ChartingLibraryWidgetOptions, LanguageCode } from "charting_library";
+import { widget } from "charting_library";
+import { ExtendedDatafeed } from "../datafeed/Datafeed";
+import { colors } from "../styles/theme";
 
 interface TVChartContainerProps {
-  activeExchange: { name: string }
-  activeTicker: { pair: string; price: string }
+  activeExchange: { name: string };
+  activeTicker: { pair: string };
 }
 
-const buildSeries = (price: number) => {
-  const base = price || 1000
-  return Array.from({ length: 48 }, (_, i) => {
-    const drift = Math.sin(i / 4) * base * 0.002
-    const noise = (Math.random() - 0.5) * base * 0.004
-    return {
-      time: `${String(i).padStart(2, "0")}:00`,
-      price: base + drift + noise,
+const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) => {
+  const pair = ticker.pair.replace("/", "-").replace("-PERP", "");
+  return `${exchange.name}:${pair}`;
+};
+
+export const TVChartContainer = ({
+  activeExchange,
+  activeTicker,
+}: TVChartContainerProps) => {
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+  const tvWidgetRef = useRef<any>(null);
+  const [cssUrl, setCssUrl] = useState<string>("");
+
+  useEffect(() => {
+    const cssContent = `
+      .theme-dark:root {
+        --tv-color-platform-background: ${colors.bg.primary};
+        --tv-color-pane-background: ${colors.bg.primary};
+        --tv-color-toolbar-button-text: ${colors.text.muted};
+        --tv-color-toolbar-button-text-hover: ${colors.text.primary};
+        --tv-color-toolbar-button-background-hover: rgba(255, 255, 255, 0.1);
+        --tv-color-toolbar-button-background-active: ${colors.brand[500]};
+        --tv-color-toolbar-button-text-active: ${colors.text.primary};
+        --tv-color-item-active-text: #050807;
+        --tv-color-toolbar-toggle-button-background-active: ${colors.brand[500]};
+        --tv-color-toolbar-divider-background: rgba(255, 255, 255, 0.05);
+      }
+    `;
+    const blob = new Blob([cssContent], { type: "text/css" });
+    const url = URL.createObjectURL(blob);
+    setCssUrl(url);
+
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!chartContainerRef.current || !cssUrl) return;
+    if (tvWidgetRef.current) return;
+
+    const widgetOptions: ChartingLibraryWidgetOptions = {
+      symbol: getSymbolString(activeExchange, activeTicker),
+      datafeed: ExtendedDatafeed,
+      interval: "60",
+      container: chartContainerRef.current,
+      library_path: "/static/charting_library/charting_library/",
+      locale: "en" as LanguageCode,
+      disabled_features: [
+        "use_localstorage_for_settings",
+        "header_symbol_search",
+        "header_compare",
+        "header_settings",
+        "header_screenshot",
+        "header_undo_redo",
+        "control_bar",
+        "header_saveload",
+        "study_templates",
+        "create_volume_indicators_on_load",
+        "volume_force_overlay",
+      ],
+      enabled_features: ["items_favoriting", "header_resolutions"],
+      fullscreen: false,
+      autosize: true,
+      theme: "Dark",
+      custom_font_family: "Inter, sans-serif",
+      loading_screen: {
+        backgroundColor: colors.bg.primary,
+        foregroundColor: colors.brand[500],
+      },
+      custom_css_url: cssUrl,
+      overrides: {
+        "paneProperties.background": colors.bg.primary,
+        "paneProperties.backgroundType": "solid",
+        "paneProperties.vertGridProperties.color": "rgba(255, 255, 255, 0.05)",
+        "paneProperties.horzGridProperties.color": "rgba(255, 255, 255, 0.05)",
+        "paneProperties.crossHairProperties.color": `${colors.brand[500]}73`,
+        "scalesProperties.backgroundColor": colors.bg.primary,
+        "scalesProperties.textColor": colors.text.muted,
+        "mainSeriesProperties.candleStyle.upColor": colors.long.DEFAULT,
+        "mainSeriesProperties.candleStyle.downColor": colors.short.DEFAULT,
+        "mainSeriesProperties.candleStyle.borderUpColor": colors.long.DEFAULT,
+        "mainSeriesProperties.candleStyle.borderDownColor": colors.short.DEFAULT,
+        "mainSeriesProperties.candleStyle.wickUpColor": colors.long.DEFAULT,
+        "mainSeriesProperties.candleStyle.wickDownColor": colors.short.DEFAULT,
+      },
+      favorites: {
+        intervals: ["15", "60", "240", "1D"],
+      },
+      studies_overrides: {
+        "volume.volume.color.0": colors.short.DEFAULT,
+        "volume.volume.color.1": colors.long.DEFAULT,
+        "volume.volume.transparency": 80,
+        "volume.volume ma.transparency": 80,
+        "volume.volume ma.linewidth": 5,
+        "volume.show ma": false,
+        "bollinger bands.upper.linewidth": 7,
+      },
+    };
+
+    const tvWidget = new widget(widgetOptions);
+    tvWidgetRef.current = tvWidget;
+
+    tvWidget.onChartReady(() => {
+      const chart = tvWidget.activeChart();
+      chart.createStudy("Volume", false, false, undefined, () => {
+        setTimeout(() => {
+          try {
+            const panes = chart.getPanes();
+            if (panes.length > 1) {
+              chart.setPaneHeights([
+                { paneIndex: 0, height: 50 },
+                { paneIndex: 1, height: 50 },
+              ]);
+            }
+          } catch (error) {
+            console.warn("Chart panes not ready yet", error);
+          }
+        }, 100);
+      });
+    });
+
+    return () => {
+      if (tvWidgetRef.current) {
+        tvWidgetRef.current.remove();
+        tvWidgetRef.current = null;
+      }
+    };
+  }, [cssUrl]);
+
+  useEffect(() => {
+    if (!tvWidgetRef.current) return;
+
+    try {
+      const newSymbol = getSymbolString(activeExchange, activeTicker);
+      tvWidgetRef.current.onChartReady(() => {
+        tvWidgetRef.current.activeChart().setSymbol(newSymbol, () => {
+          console.log("Symbol switched to", newSymbol);
+        });
+      });
+    } catch (error) {
+      console.error("Failed to switch symbol", error);
     }
-  })
-}
+  }, [activeExchange.name, activeTicker.pair]);
 
-export const TVChartContainer = ({ activeExchange, activeTicker }: TVChartContainerProps) => {
-  const series = useMemo(() => {
-    const numericPrice = parseFloat(activeTicker.price.replace(/[$,]/g, ""))
-    return buildSeries(Number.isFinite(numericPrice) ? numericPrice : 1000)
-  }, [activeTicker.price, activeExchange.name])
-
-  return (
-    <div className="h-full w-full">
-      <div className="flex items-center justify-between border-b border-border px-4 py-2 text-xs text-text-muted">
-        <div className="font-mono">{activeExchange.name}</div>
-        <div className="font-mono">{activeTicker.pair} synthetic feed</div>
-      </div>
-      <div className="h-[calc(100%-40px)]">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={series} margin={{ left: 0, right: 12, top: 10, bottom: 0 }}>
-            <defs>
-              <linearGradient id="terminalPrice" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#22c55e" stopOpacity={0.35} />
-                <stop offset="100%" stopColor="#22c55e" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-            <XAxis
-              dataKey="time"
-              tick={{ fontSize: 10, fill: "#6b7280" }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fontSize: 10, fill: "#6b7280" }}
-              axisLine={false}
-              tickLine={false}
-              domain={[(min: number) => min * 0.995, (max: number) => max * 1.005]}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: "rgba(12,12,12,0.95)",
-                border: "1px solid rgba(255,255,255,0.1)",
-                fontSize: "12px",
-              }}
-              labelStyle={{ color: "#6b7280" }}
-            />
-            <Area
-              type="monotone"
-              dataKey="price"
-              stroke="#22c55e"
-              strokeWidth={2}
-              fill="url(#terminalPrice)"
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  )
-}
+  return <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />;
+};

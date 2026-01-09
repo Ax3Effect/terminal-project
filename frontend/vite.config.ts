@@ -11,6 +11,16 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  server: {
+    proxy: {
+      "/api/proxy/extended": {
+        target: "https://api.starknet.extended.exchange",
+        changeOrigin: true,
+        rewrite: (proxyPath) =>
+          proxyPath.replace(/^\/api\/proxy\/extended/, "/api/v1"),
+      },
+    },
+  },
   plugins: [
     tanstackRouter({
       target: "react",

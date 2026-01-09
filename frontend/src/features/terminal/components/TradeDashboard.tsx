@@ -6,7 +6,7 @@ import TradeBottomPanel from './trade/TradeBottomPanel';
 import TradeOrderbook from './trade/TradeOrderbook';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
-import { MockDatafeed } from '../data/mockDatafeed';
+import { ExtendedDatafeed } from '../datafeed/Datafeed';
 
 const TradeDashboard = () => {
     const [activeExchange, setActiveExchange] = useState(EXCHANGE_ACCOUNTS[0]);
@@ -41,12 +41,12 @@ const TradeDashboard = () => {
         EXCHANGE_ACCOUNTS.forEach(ex => {
             // We don't necessarily need to DO anything with the data here, 
             // just keeping the subscription active keeps the socket open.
-            const uid = MockDatafeed.subscribeTicker(ex.name, symbol, () => {});
+            const uid = ExtendedDatafeed.subscribeTicker(ex.name, symbol, () => {});
             subs.push({ exchange: ex.name, uid });
         });
 
         return () => {
-            subs.forEach(s => MockDatafeed.unsubscribe(s.exchange, s.uid));
+            subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
     }, [activeTicker.pair]);
 

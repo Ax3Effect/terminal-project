@@ -7,8 +7,8 @@ import {
     Command
 } from 'lucide-react';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
-import { MockDatafeed } from '../../data/mockDatafeed';
-import type { Ticker } from '../../data/marketTypes';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
+import type { Ticker } from '../../datafeed/types';
 
 interface TradeHeaderProps {
     activeExchange: typeof EXCHANGE_ACCOUNTS[0];
@@ -47,14 +47,14 @@ const TradeHeader = ({
         const exchange = activeExchange.name;
 
         // 1. Subscribe Ticker (Price, 24h Stats)
-        const subId = MockDatafeed.subscribeTicker(exchange, symbol, (data: Ticker) => {
+        const subId = ExtendedDatafeed.subscribeTicker(exchange, symbol, (data: Ticker) => {
             setTickerData(data);
         });
 
         // 2. Poll Extra Stats (Funding, OI, Oracle)
         const fetchStats = async () => {
             try {
-                const stats = await MockDatafeed.getMarketStats(exchange, symbol);
+                const stats = await ExtendedDatafeed.getMarketStats(exchange, symbol);
                 setExtraStats(stats);
             } catch (e) {
                 console.error("Failed to fetch market stats", e);
@@ -65,7 +65,7 @@ const TradeHeader = ({
         const interval = setInterval(fetchStats, 10000); // Every 10s
 
         return () => {
-            MockDatafeed.unsubscribe(exchange, subId);
+            ExtendedDatafeed.unsubscribe(exchange, subId);
             clearInterval(interval);
         };
     }, [activeExchange.name, activeTicker.pair]);
@@ -122,25 +122,25 @@ const TradeHeader = ({
 
     // Derived Display Values (Prefer Real Data > extraStats > Static Props)
     const displayPrice = tickerData?.lastPrice ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
-    const displayChangePercent = extraStats?.marketStats?.dailyPriceChangePercentage
-        ? parseFloat(extraStats.marketStats.dailyPriceChangePercentage)
+    const marketStats = extraStats?.marketStats ?? extraStats;
+    const displayChangePercent = marketStats?.dailyPriceChangePercentage
+        ? parseFloat(marketStats.dailyPriceChangePercentage)
         : activeTicker.change;
 
-    const displayVol = extraStats?.marketStats?.dailyVolume
-        ? (parseFloat(extraStats.marketStats.dailyVolume) / 1000000).toFixed(2) + 'M'
+    const displayVol = marketStats?.dailyVolume
+        ? (parseFloat(marketStats.dailyVolume) / 1000000).toFixed(2) + 'M'
         : activeTicker.volume;
 
-    // Oracle Price -> 'indexPrice' from stats, or markPrice
-    const displayOracle = extraStats?.marketStats?.indexPrice
-        ? parseFloat(extraStats.marketStats.indexPrice).toFixed(2)
+    const displayOracle = marketStats?.indexPrice
+        ? parseFloat(marketStats.indexPrice).toFixed(2)
         : (parseFloat(activeTicker.price.replace(/,/g, '')) * 1.0003).toFixed(2);
 
-    const displayOI = extraStats?.marketStats?.openInterest
-        ? (parseFloat(extraStats.marketStats.openInterest) / 1000000).toFixed(2) + 'M'
+    const displayOI = marketStats?.openInterest
+        ? (parseFloat(marketStats.openInterest) / 1000000).toFixed(2) + 'M'
         : activeTicker.oi;
 
-    const displayFunding = extraStats?.marketStats?.fundingRate
-        ? (parseFloat(extraStats.marketStats.fundingRate) * 100).toFixed(4) + '%' // Usually rate is 0.0001 -> 0.01%
+    const displayFunding = marketStats?.fundingRate
+        ? (parseFloat(marketStats.fundingRate) * 100).toFixed(4) + '%'
         : activeTicker.funding;
 
     // State for Quick Access Bar

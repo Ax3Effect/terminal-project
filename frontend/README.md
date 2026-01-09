@@ -122,6 +122,21 @@ The frontend code is structured as follows:
 * `frontend/src/hooks` - Custom hooks.
 * `frontend/src/routes` - The different routes of the frontend which include the pages.
 
+## TradingView Charting Library
+
+The terminal chart uses TradingView's `charting_library` package. This repo expects the library
+to be available locally at `frontend/vendor/charting_library`.
+
+If you don't have access to the private repo, place `charting_library-master.zip` at the repo
+root and run:
+
+```bash
+./scripts/setup-charting-library.sh
+```
+
+Then run `npm install` inside `frontend`. The `postinstall` script copies the library assets into
+`frontend/public/static/charting_library` so the widget can load them at runtime.
+
 ## End-to-End Testing with Playwright
 
 The frontend includes initial end-to-end tests using Playwright. To run the tests, you need to have the Docker Compose stack running. Start the stack with the following command:

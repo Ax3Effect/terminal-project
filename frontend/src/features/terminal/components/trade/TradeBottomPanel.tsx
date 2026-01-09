@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { MockDatafeed } from '../../data/mockDatafeed';
-import type { Orderbook } from '../../data/marketTypes';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
+import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 
 // Inline Type Definitions
@@ -246,7 +246,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
             console.log(`[TradeBottomPanel] Subscribing to orderbook ${symbol} on ${activeExchange.name}`);
 
             // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
-            const uid = MockDatafeed.subscribeOrderbook(activeExchange.name, symbol, (orderbook: Orderbook) => {
+            const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.name, symbol, (orderbook: Orderbook) => {
                 // Calculate mid price from best bid and ask
                 const bestBid = orderbook.bids?.[0]?.price || 0;
                 const bestAsk = orderbook.asks?.[0]?.price || 0;
@@ -259,9 +259,9 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
         });
 
         return () => {
-            subs.forEach(s => MockDatafeed.unsubscribe(s.exchange, s.uid));
+            subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
-    }, [activeExchange.id]); // re-sub if exchange changes
+    }, [activeExchange.id, activeExchange.name]); // re-sub if exchange changes
 
     // Helper to render dual-row cells (Value + SubValue)
     const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-text-muted") => (

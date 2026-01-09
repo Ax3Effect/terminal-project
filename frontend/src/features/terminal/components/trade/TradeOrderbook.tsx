@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { MockDatafeed } from '../../data/mockDatafeed';
-import type { Orderbook } from '../../data/marketTypes';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
+import type { Orderbook } from '../../datafeed/types';
 
 interface TradeOrderbookProps {
     activeExchange: { id: string; name: string; value?: string };
@@ -29,13 +29,13 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
         // Reset data on switch
         setOrderbookData(null);
 
-        subUid = MockDatafeed.subscribeOrderbook(exchange, symbol, (data: Orderbook) => {
+        subUid = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data: Orderbook) => {
             setOrderbookData(data);
         });
 
         return () => {
             if (subUid) {
-                MockDatafeed.unsubscribe(exchange, subUid);
+                ExtendedDatafeed.unsubscribe(exchange, subUid);
             }
         };
     }, [activeExchange.name, activeTicker.pair]);

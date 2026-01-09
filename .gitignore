@@ -17,3 +17,6 @@ coverage/
 htmlcov/
 .DS_Store
 legacy/cent-dashboard/
+charting_library-master.zip
+frontend/vendor/charting_library/
+frontend/public/static/charting_library/

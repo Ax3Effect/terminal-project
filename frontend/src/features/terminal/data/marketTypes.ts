@@ -35,6 +35,8 @@ export interface SymbolInfo {
     pricePrecision: number; // кол-во знаков (например, 2 для BTC, 4 для ETH)
     minMove: number;      // минимальный шаг цены
     volumePrecision: number;
+    exchange?: string;
+    type?: string;
 }
 export interface ExchangeConfig {
     name: string;

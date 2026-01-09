@@ -1,0 +1,55 @@
+import type { Bar, ExchangeConfig, Orderbook, SymbolInfo, Ticker } from "./types";
+
+export type SubscriptionCallback<T> = (data: T) => void;
+
+export abstract class BaseExchange {
+  protected config: ExchangeConfig;
+
+  constructor(config: ExchangeConfig) {
+    this.config = config;
+  }
+
+  public get name(): string {
+    return this.config.name;
+  }
+
+  abstract getSymbols(): Promise<SymbolInfo[]>;
+  abstract getBars(
+    symbol: string,
+    resolution: string,
+    from: number,
+    to: number,
+  ): Promise<Bar[]>;
+  abstract getOrderbook(symbol: string): Promise<Orderbook>;
+  abstract getTicker(symbol: string): Promise<Ticker>;
+
+  abstract subscribeCandles(
+    symbol: string,
+    resolution: string,
+    onTick: SubscriptionCallback<Bar>,
+  ): string;
+  abstract subscribeOrderbook(
+    symbol: string,
+    onUpdate: SubscriptionCallback<Orderbook>,
+  ): string;
+  abstract subscribeTicker(
+    symbol: string,
+    onUpdate: SubscriptionCallback<Ticker>,
+  ): string;
+  abstract unsubscribe(uid: string): void;
+
+  protected abstract mapResolutionToApi(resolution: string): string;
+
+  protected async fetchJson<T>(url: string): Promise<T> {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      console.error(`[${this.name}] Fetch Error:`, error);
+      throw error;
+    }
+  }
+}
