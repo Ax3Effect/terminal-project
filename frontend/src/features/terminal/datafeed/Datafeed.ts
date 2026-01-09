@@ -1,3 +1,16 @@
+import type {
+  DatafeedConfiguration,
+  DatafeedErrorCallback,
+  HistoryCallback,
+  IBasicDataFeed,
+  LibrarySymbolInfo,
+  OnReadyCallback,
+  PeriodParams,
+  ResolutionString,
+  ResolveCallback,
+  SearchSymbolsCallback,
+  SubscribeBarsCallback,
+} from "charting_library";
 import { EXCHANGE_ACCOUNTS } from "../data/constants";
 import type { ExchangeAccount } from "../types/types";
 import { BaseExchange } from "./BaseExchange";
@@ -73,7 +86,9 @@ const buildExchangeConfig = (acc: ExchangeAccount): ExchangeConfig => ({
 
 const EXCHANGES: ExchangeConfig[] = EXCHANGE_ACCOUNTS.map(buildExchangeConfig);
 
-const SUPPORTED_RESOLUTIONS = [
+const toResolution = (value: string) => value as ResolutionString;
+
+const SUPPORTED_RESOLUTIONS: ResolutionString[] = [
   "1",
   "5",
   "15",
@@ -84,15 +99,9 @@ const SUPPORTED_RESOLUTIONS = [
   "1D",
   "1W",
   "1M",
-];
+].map(toResolution);
 
-type DatafeedConfig = {
-  supported_resolutions: string[];
-  exchanges: { value: string; name: string; desc: string }[];
-  symbols_types: { name: string; value: string }[];
-};
-
-const config: DatafeedConfig = {
+const config: DatafeedConfiguration = {
   supported_resolutions: SUPPORTED_RESOLUTIONS,
   exchanges: EXCHANGES.map((e) => ({ value: e.value, name: e.name, desc: e.desc })),
   symbols_types: [{ name: "Crypto", value: "crypto" }],
@@ -129,16 +138,34 @@ const getConnector = (exchangeName: string): BaseExchange => {
   });
 };
 
-export const ExtendedDatafeed = {
-  onReady: (callback: (config: DatafeedConfig) => void) => {
+type ExtendedDatafeedType = IBasicDataFeed & {
+  getOrderbook: (exchange: string, symbol: string) => Promise<Orderbook>;
+  getTicker: (exchange: string, symbol: string) => Promise<Ticker>;
+  getMarketStats: (exchange: string, symbol: string) => Promise<unknown | null>;
+  getMidPrice: (exchange: string, symbol: string) => Promise<number | null>;
+  subscribeOrderbook: (
+    exchange: string,
+    symbol: string,
+    callback: (data: Orderbook) => void,
+  ) => string;
+  subscribeTicker: (
+    exchange: string,
+    symbol: string,
+    callback: (data: Ticker) => void,
+  ) => string;
+  unsubscribe: (exchange: string, uid: string) => void;
+};
+
+export const ExtendedDatafeed: ExtendedDatafeedType = {
+  onReady: (callback: OnReadyCallback) => {
     setTimeout(() => callback(config), 0);
   },
 
-  searchSymbols: async (
+  searchSymbols: (
     userInput: string,
     exchange: string,
     symbolType: string,
-    onResultReadyCallback: (results: any[]) => void,
+    onResultReadyCallback: SearchSymbolsCallback,
   ) => {
     void userInput;
     void symbolType;
@@ -148,25 +175,25 @@ export const ExtendedDatafeed = {
     onResultReadyCallback([
       {
         symbol: "BTC-USD",
-        full_name: `${prefix}:BTC-USD`,
         description: "Bitcoin / USD",
         exchange: prefix,
+        ticker: `${prefix}:BTC-USD`,
         type: "crypto",
       },
       {
         symbol: "ETH-USD",
-        full_name: `${prefix}:ETH-USD`,
         description: "Ethereum / USD",
         exchange: prefix,
+        ticker: `${prefix}:ETH-USD`,
         type: "crypto",
       },
     ]);
   },
 
-  resolveSymbol: async (
+  resolveSymbol: (
     symbolName: string,
-    onSymbolResolvedCallback: (info: any) => void,
-    onResolveErrorCallback: (error: string) => void,
+    onSymbolResolvedCallback: ResolveCallback,
+    onResolveErrorCallback: DatafeedErrorCallback,
   ) => {
     const defaultExchange = EXCHANGE_ACCOUNTS[0]?.name || "Extended Exchange";
     let exchange = defaultExchange;
@@ -183,47 +210,52 @@ export const ExtendedDatafeed = {
     let pricescale = 100;
     if (ticker.includes("BTC") || ticker.includes("ETH")) pricescale = 100;
 
-    try {
-      const symbols = await connector.getSymbols();
-      const found = symbols.find(
-        (s) => s.symbol === ticker || s.full_name === symbolName,
-      );
-      if (found) {
-        pricescale = Math.pow(10, found.pricePrecision || 2);
-      }
-    } catch (error) {
-      console.warn(`[Datafeed] Symbol lookup failed`, error);
-    }
-
-    const symbolInfo = {
+    const buildSymbolInfo = (
+      scale: number,
+    ): LibrarySymbolInfo & { full_name: string } => ({
       ticker: symbolName,
-      name: symbolName,
+      name: ticker,
       full_name: symbolName,
       description: ticker,
       type: "crypto",
       session: "24x7",
       timezone: "Etc/UTC",
       exchange,
+      listed_exchange: exchange,
+      format: "price",
       minmov: 1,
-      pricescale,
+      pricescale: scale,
       has_intraday: true,
       has_weekly_and_monthly: true,
       supported_resolutions: config.supported_resolutions,
       volume_precision: 2,
-      has_volume: true,
       data_status: "streaming",
-    };
+    });
 
-    setTimeout(() => onSymbolResolvedCallback(symbolInfo), 0);
+    void connector
+      .getSymbols()
+      .then((symbols) => {
+        const found = symbols.find(
+          (s) => s.symbol === ticker || s.full_name === symbolName,
+        );
+        if (found) {
+          pricescale = Math.pow(10, found.pricePrecision || 2);
+        }
+        setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
+      })
+      .catch((error) => {
+        console.warn(`[Datafeed] Symbol lookup failed`, error);
+        setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
+      });
     void onResolveErrorCallback;
   },
 
-  getBars: async (
-    symbolInfo: any,
-    resolution: string,
-    periodParams: any,
-    onHistoryCallback: (bars: Bar[], meta: { noData: boolean }) => void,
-    onErrorCallback: (error: any) => void,
+  getBars: (
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    periodParams: PeriodParams,
+    onHistoryCallback: HistoryCallback,
+    onErrorCallback: DatafeedErrorCallback,
   ) => {
     const { from, to } = periodParams;
     const exchange = symbolInfo.exchange || "Extended Exchange";
@@ -233,24 +265,25 @@ export const ExtendedDatafeed = {
       ? symbolInfo.name.split(":")[1]
       : symbolInfo.name;
 
-    try {
-      const bars = await connector.getBars(cleanSymbol, resolution, from, to);
-
-      if (bars.length === 0) {
-        onHistoryCallback([], { noData: true });
-      } else {
-        onHistoryCallback(bars, { noData: false });
-      }
-    } catch (error) {
-      console.error(`[Datafeed] Error fetching ${exchange}:`, error);
-      onErrorCallback(error);
-    }
+    void connector
+      .getBars(cleanSymbol, resolution, from, to)
+      .then((bars) => {
+        if (bars.length === 0) {
+          onHistoryCallback([], { noData: true });
+        } else {
+          onHistoryCallback(bars, { noData: false });
+        }
+      })
+      .catch((error) => {
+        console.error(`[Datafeed] Error fetching ${exchange}:`, error);
+        onErrorCallback(error instanceof Error ? error.message : String(error));
+      });
   },
 
   subscribeBars: (
-    symbolInfo: any,
-    resolution: string,
-    onRealtimeCallback: (bar: Bar) => void,
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    onRealtimeCallback: SubscribeBarsCallback,
     subscribeUID: string,
     onResetCacheNeededCallback: () => void,
   ) => {
