@@ -41,7 +41,7 @@ const TradeDashboard = () => {
         EXCHANGE_ACCOUNTS.forEach(ex => {
             // We don't necessarily need to DO anything with the data here, 
             // just keeping the subscription active keeps the socket open.
-            const uid = ExtendedDatafeed.subscribeTicker(ex.name, symbol, () => {});
+            const uid = ExtendedDatafeed.subscribeTicker(ex.name, symbol, () => { });
             subs.push({ exchange: ex.name, uid });
         });
 

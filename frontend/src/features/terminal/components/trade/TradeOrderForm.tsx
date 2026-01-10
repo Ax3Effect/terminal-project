@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
-import { Info } from 'lucide-react';
+import { Info, AlertTriangle } from 'lucide-react';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
 import Modal from '../ui/Modal';
 
@@ -33,7 +33,8 @@ const TradeOrderForm = ({
     const [slPrice, setSlPrice] = useState('');
 
     // Derived Data
-    const asset = activeTicker.pair.split('-')[0];
+    // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
+    const asset = activeTicker.pair.split('/')[0];
     const balance = parseFloat(
         (activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''),
     );
@@ -54,6 +55,17 @@ const TradeOrderForm = ({
     const marginRequired = orderValue / leverage;
     const estFees = orderValue * 0.0005;
 
+    // Validation
+    const isOverBalance = marginRequired + estFees > balance;
+    const availableAfter = balance - marginRequired - estFees;
+
+    // Liquidation Price Calculation (simplified)
+    // For LONG: Liq Price = Entry * (1 - 1/leverage + maintenance margin)
+    // For SHORT: Liq Price = Entry * (1 + 1/leverage - maintenance margin)
+    const maintenanceMargin = 0.005; // 0.5% maintenance margin
+    const liqPriceLong = executionPrice * (1 - (1 / leverage) + maintenanceMargin);
+    const liqPriceShort = executionPrice * (1 + (1 / leverage) - maintenanceMargin);
+
     // Slider Logic
     useEffect(() => {
         if (sliderVal === 0) return;
@@ -65,7 +77,7 @@ const TradeOrderForm = ({
         } else {
             setAmount(formatInput((targetOrderValue / executionPrice).toFixed(6)));
         }
-    }, [sliderVal, marginMode, leverage, balance, amountMode]);
+    }, [sliderVal, marginMode, leverage, balance, amountMode, executionPrice]);
 
     // Helper: Clean and format number with commas
     const formatInput = (val: string) => {
@@ -103,44 +115,66 @@ const TradeOrderForm = ({
             setSliderVal(Number(e.target.value));
         };
 
+        const ticks = [0, 25, 50, 75, 100];
+
         return (
-            <div className="relative h-6 flex items-center mb-4 mt-2">
-                {/* Track */}
-                <div className="absolute w-full h-1.5 bg-bg-border rounded-full overflow-hidden">
-                    <div
-                        className="h-full bg-brand-500/50"
-                        style={{ width: `${sliderVal}%` }}
+            <div className="mb-4 mt-2">
+                <div className="relative h-6 flex items-center">
+                    {/* Track */}
+                    <div className="absolute w-full h-1.5 bg-bg-border rounded-full overflow-hidden">
+                        <div
+                            className={`h-full transition-all duration-75 ${isOverBalance ? 'bg-short/70' : 'bg-brand-500/50'}`}
+                            style={{ width: `${sliderVal}%` }}
+                        />
+                    </div>
+
+                    {/* Ticks */}
+                    <div className="absolute w-full h-1.5 flex justify-between px-0.5 pointer-events-none">
+                        {ticks.map(tick => (
+                            <div key={tick} className={`w-[2px] h-full ${sliderVal >= tick ? 'bg-brand-500' : 'bg-black/50'}`} />
+                        ))}
+                    </div>
+
+                    {/* Input Range (Hidden default UI, used for interaction) */}
+                    <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value={sliderVal}
+                        onChange={handleSliderChange}
+                        className="absolute w-full h-full opacity-0 cursor-pointer z-20"
                     />
+
+                    {/* Custom Thumb */}
+                    <div
+                        className={`absolute h-4 w-4 rounded-full flex items-center justify-center shadow-lg pointer-events-none transition-all duration-75 z-10 ${isOverBalance ? 'bg-short' : 'bg-brand-500'}`}
+                        style={{ left: `calc(${sliderVal}% - 8px)` }}
+                    >
+                        <div className="w-1.5 h-1.5 bg-bg-primary rounded-full" />
+                    </div>
                 </div>
 
-                {/* Ticks */}
-                <div className="absolute w-full h-1.5 flex justify-between px-0.5 pointer-events-none">
-                    {[0, 25, 50, 75, 100].map(tick => (
-                        <div key={tick} className="w-[1px] h-full bg-black/50" />
+                {/* Percentage Labels */}
+                <div className="flex justify-between mt-1 px-0.5">
+                    {ticks.map(tick => (
+                        <button
+                            key={tick}
+                            onClick={() => setSliderVal(tick)}
+                            className={`text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
+                        >
+                            {tick}%
+                        </button>
                     ))}
-                </div>
-
-                {/* Input Range (Hidden default UI, used for interaction) */}
-                <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={sliderVal}
-                    onChange={handleSliderChange}
-                    className="absolute w-full h-full opacity-0 cursor-pointer z-20"
-                />
-
-                {/* Custom Thumb */}
-                <div
-                    className="absolute h-4 w-4 bg-brand-500 rounded-full flex items-center justify-center shadow-lg pointer-events-none transition-all duration-75 z-10"
-                    style={{ left: `calc(${sliderVal}% - 8px)` }}
-                >
-                    <div className="w-1.5 h-1.5  bg-bg-primary rounded-full" />
                 </div>
             </div>
         );
     };
+
+    // Set price to last traded price
+    const handleSetLastPrice = useCallback(() => {
+        setPrice(formatInput(activeTicker.price.replace(/,/g, '')));
+    }, [activeTicker.price]);
 
     return (
         <>
@@ -190,9 +224,14 @@ const TradeOrderForm = ({
                         {/* Price Input */}
                         {orderType !== 'MARKET' && (
                             <div className="space-y-1">
-                                <div className="flex justify-between  text-2xs text-text-muted px-1">
+                                <div className="flex justify-between text-2xs text-text-muted px-1">
                                     <span>Price</span>
-                                    <span className="cursor-pointer hover:text-brand-400 decoration-dotted underline">Last</span>
+                                    <span
+                                        className="cursor-pointer hover:text-brand-400 decoration-dotted underline"
+                                        onClick={handleSetLastPrice}
+                                    >
+                                        Last
+                                    </span>
                                 </div>
                                 <div className="relative group">
                                     <input
@@ -304,32 +343,63 @@ const TradeOrderForm = ({
 
                 {/* BOTTOM SECTION */}
                 <div className="flex flex-col gap-3 mt-4">
+                    {/* Warning if over balance */}
+                    {isOverBalance && orderValue > 0 && (
+                        <div className="flex items-center gap-2 px-3 py-2 bg-short/10 border border-short/30 rounded-xl animate-in fade-in duration-200">
+                            <AlertTriangle className="w-4 h-4 text-short shrink-0" />
+                            <span className="text-2xs text-short font-medium">Insufficient margin for this order</span>
+                        </div>
+                    )}
+
                     {/* Summary Stats */}
-                    <div className="bg-bg-input rounded-xl p-3 space-y-2 border border-border">
-                        <div className="flex justify-between  text-2xs">
+                    <div className={`bg-bg-input rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
+                        <div className="flex justify-between text-2xs">
                             <span className="text-text-muted">Order Value</span>
-                            <span className="text-white font-bold  ">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            <span className="text-white font-bold">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
-                        <div className="flex justify-between  text-2xs">
+                        <div className="flex justify-between text-2xs">
                             <span className="text-text-muted">Margin Required</span>
-                            <span className="text-white font-bold  ">${marginRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            <span className={`font-bold ${isOverBalance ? 'text-short' : 'text-white'}`}>
+                                ${marginRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
                         </div>
-                        <div className="flex justify-between  text-2xs">
+                        <div className="flex justify-between text-2xs">
+                            <span className="text-text-muted">Est. Fees (0.05%)</span>
+                            <span className="text-text-secondary font-medium">${estFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex justify-between text-2xs">
                             <span className="text-text-muted">Available After</span>
-                            <span className="text-white font-bold  ">${(balance - marginRequired - estFees).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            <span className={`font-bold ${availableAfter < 0 ? 'text-short' : 'text-white'}`}>
+                                ${availableAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
                         </div>
+
+                        {/* Liquidation Price */}
+                        {orderValue > 0 && (
+                            <div className="flex justify-between text-2xs pt-2 border-t border-border mt-2">
+                                <span className="text-text-muted">Est. Liq Price</span>
+                                <div className="flex gap-3">
+                                    <span className="text-long font-medium" title="Long position">
+                                        L: ${liqPriceLong.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                    <span className="text-short font-medium" title="Short position">
+                                        S: ${liqPriceShort.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Buy / Sell Buttons */}
                     <div className="grid grid-cols-2 gap-3">
                         <button
-                            disabled={orderValue === 0 || orderValue > balance * leverage}
+                            disabled={orderValue === 0 || isOverBalance}
                             className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
                         >
                             BUY / LONG
                         </button>
                         <button
-                            disabled={orderValue === 0 || orderValue > balance * leverage}
+                            disabled={orderValue === 0 || isOverBalance}
                             className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
                         >
                             SELL / SHORT
