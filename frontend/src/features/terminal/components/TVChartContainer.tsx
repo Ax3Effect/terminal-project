@@ -43,6 +43,51 @@ export const TVChartContainer = ({
         --tv-color-toolbar-toggle-button-background-active: ${colors.brand[500]};
         --tv-color-toolbar-divider-background: rgba(255, 255, 255, 0.05);
       }
+      
+      /* Apply Inter font to all TradingView elements */
+      .chart-container,
+      .chart-controls-bar,
+      .chart-page,
+      .chart-markup-table,
+      .pane-legend,
+      .pane-legend-line,
+      .study-legend,
+      .chart-gui-wrapper,
+      .price-axis,
+      .time-axis,
+      .apply-common-tooltip,
+      .tv-floating-toolbar,
+      .chart-controls-bar__btn,
+      .button-2ioYhFEY,
+      .inner-slot-W2PXlPI_,
+      [class*="apply-overflow-tooltip"],
+      [class*="highlight-"],
+      [class*="item-"],
+      [class*="title-"],
+      [class*="value-"],
+      [class*="container-"],
+      [class*="wrapper-"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+      }
+      
+      /* Price/Time axes - match orderbook font weight */
+      .price-axis__container,
+      .time-axis__container,
+      .pane-legend-line,
+      .pane-legend-item-value,
+      .pane-legend-title,
+      [class*="valueValue-"],
+      [class*="priceAxisContainer"] {
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 500 !important;
+        letter-spacing: -0.02em !important;
+      }
+      
+      /* Legend values - slightly bolder */
+      .pane-legend-item-value-highlighted,
+      [class*="mainValue-"] {
+        font-weight: 600 !important;
+      }
     `;
     const blob = new Blob([cssContent], { type: "text/css" });
     const url = URL.createObjectURL(blob);
@@ -68,6 +113,7 @@ export const TVChartContainer = ({
       "header_saveload",
       "study_templates",
       "volume_force_overlay",
+      "popup_hints",
     ];
 
     const widgetOptions: ChartingLibraryWidgetOptions = {
@@ -124,7 +170,27 @@ export const TVChartContainer = ({
       // Chart is ready, volume indicator will be created automatically
     });
 
+    // ResizeObserver to handle panel resizing
+    let resizeObserver: ResizeObserver | null = null;
+    if (chartContainerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        // Debounce resize calls
+        if (tvWidgetRef.current) {
+          try {
+            // Force TradingView to recalculate its size
+            window.dispatchEvent(new Event('resize'));
+          } catch (e) {
+            // Ignore errors during resize
+          }
+        }
+      });
+      resizeObserver.observe(chartContainerRef.current);
+    }
+
     return () => {
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
       if (tvWidgetRef.current) {
         tvWidgetRef.current.remove();
         tvWidgetRef.current = null;

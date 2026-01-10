@@ -29,7 +29,7 @@ const TablePanel = ({
     className = ''
 }: TablePanelProps) => {
     return (
-        <div className={`bg-bg-primary border border-border rounded-xl ${className}`}>
+        <div className={`bg-bg-primary border border-none rounded-xl ${className}`}>
             {/* Tabs & Controls */}
             {/* Убрали py-4, заменили на pt-4, чтобы снизу кнопки прижимались к границе */}
             <div className="px-6 pt-4 border-b border-border flex justify-between items-end">
@@ -44,8 +44,8 @@ const TablePanel = ({
                                 key={tab.id}
                                 onClick={() => onTabChange(tab.id)}
                                 // pb-4 задает высоту, -mb-[1px] идеально накладывает границу на бордер родителя
-                                className={`text-xs font-semibold pb-2 mb-[5px] border-b-2 transition-colors whitespace-nowrap  ${activeTab === tab.id
-                                    ? 'text-text-primary border-brand-500'
+                                className={`text-xs font-medium pb-2 mb-[5px] border-b-2 transition-colors whitespace-nowrap  ${activeTab === tab.id
+                                    ? 'text-text-primary border-text-muted'
                                     : 'text-text-muted border-transparent hover:text-text-secondary'
                                     }`}
                             >

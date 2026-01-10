@@ -178,232 +178,234 @@ const TradeOrderForm = ({
 
     return (
         <>
-            <div className="h-full bg-bg-primary border border-border rounded-xl flex flex-col justify-between overflow-hidden   p-3">
-                {/* TOP SECTION */}
-                <div className="flex flex-col gap-4">
-                    {/* 2. Margin Mode & Leverage */}
-                    <div className="flex items-center justify-between">
-                        <button
-                            onClick={toggleMarginMode}
-                            className="bg-bg-input hover:bg-white/10 text-white  text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
-                        >
-                            {marginMode}
-                        </button>
-
-                        <button
-                            onClick={() => setIsLeverageModalOpen(true)}
-                            className="bg-bg-input hover:bg-white/10 text-white text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
-                        >
-                            {leverage}x
-                        </button>
-                    </div>
-                    {/* 1. Order Type Selector (Top) */}
-                    <div className="flex bg-bg-primary border border-border rounded-xl p-1">
-                        {['LIMIT', 'MARKET', 'STOP'].map(type => (
+            <div className="h-full bg-bg-primary border border-none rounded-xl flex flex-col overflow-hidden">
+                {/* SCROLLABLE CONTENT */}
+                <div className="flex-1 overflow-auto p-3">
+                    <div className="flex flex-col gap-3">
+                        {/* Margin Mode & Leverage */}
+                        <div className="flex items-center justify-between">
                             <button
-                                key={type}
-                                onClick={() => setOrderType(type)}
-                                className={`flex-1 py-1.5 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
-                                    }`}
+                                onClick={toggleMarginMode}
+                                className="bg-bg-input hover:bg-white/10 text-white  text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
                             >
-                                {type}
+                                {marginMode}
                             </button>
-                        ))}
-                    </div>
-                    {/* 3. Available Balance */}
-                    <div className="flex justify-between items-center  text-2xs text-text-secondary px-1">
-                        <div className="flex items-center gap-1">
-                            <span>Available</span>
-                            <Info className="w-2.5 h-2.5 text-text-tertiary" />
-                        </div>
-                        <span className="text-white font-medium  ">{activeExchange.balance}</span>
-                    </div>
 
-                    {/* 4. Inputs */}
-                    <div className="space-y-3">
-                        {/* Price Input */}
-                        {orderType !== 'MARKET' && (
+                            <button
+                                onClick={() => setIsLeverageModalOpen(true)}
+                                className="bg-bg-input hover:bg-white/10 text-white text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
+                            >
+                                {leverage}x
+                            </button>
+                        </div>
+                        {/* 1. Order Type Selector (Top) */}
+                        <div className="flex bg-bg-primary border border-border rounded-xl p-1">
+                            {['LIMIT', 'MARKET', 'STOP'].map(type => (
+                                <button
+                                    key={type}
+                                    onClick={() => setOrderType(type)}
+                                    className={`flex-1 py-1.5 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
+                                        }`}
+                                >
+                                    {type}
+                                </button>
+                            ))}
+                        </div>
+                        {/* 3. Available Balance */}
+                        <div className="flex justify-between items-center  text-2xs text-text-secondary px-1">
+                            <div className="flex items-center gap-1">
+                                <span>Available</span>
+                                <Info className="w-2.5 h-2.5 text-text-tertiary" />
+                            </div>
+                            <span className="text-white font-medium  ">{activeExchange.balance}</span>
+                        </div>
+
+                        {/* 4. Inputs */}
+                        <div className="space-y-3">
+                            {/* Price Input */}
+                            {orderType !== 'MARKET' && (
+                                <div className="space-y-1">
+                                    <div className="flex justify-between text-2xs text-text-muted px-1">
+                                        <span>Price</span>
+                                        <span
+                                            className="cursor-pointer hover:text-brand-400 decoration-dotted underline"
+                                            onClick={handleSetLastPrice}
+                                        >
+                                            Last
+                                        </span>
+                                    </div>
+                                    <div className="relative group">
+                                        <input
+                                            type="text"
+                                            value={price}
+                                            onChange={e => handlePriceChange(e.target.value)}
+                                            className="w-full  border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                            placeholder="0.00"
+                                        />
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">USD</span>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Amount Input */}
                             <div className="space-y-1">
-                                <div className="flex justify-between text-2xs text-text-muted px-1">
-                                    <span>Price</span>
-                                    <span
-                                        className="cursor-pointer hover:text-brand-400 decoration-dotted underline"
-                                        onClick={handleSetLastPrice}
-                                    >
-                                        Last
-                                    </span>
+                                <div className="flex justify-between  text-2xs text-text-muted px-1">
+                                    <span>Amount</span>
+                                    <div className="flex gap-2">
+                                        <span
+                                            className={`cursor-pointer hover:text-white ${amountMode === 'ASSET' ? 'text-brand-400 font-bold' : ''}`}
+                                            onClick={() => setAmountMode('ASSET')}
+                                        >
+                                            {asset}
+                                        </span>
+                                        <span
+                                            className={`cursor-pointer hover:text-white ${amountMode === 'USD' ? 'text-brand-400 font-bold' : ''}`}
+                                            onClick={() => setAmountMode('USD')}
+                                        >
+                                            USD
+                                        </span>
+                                    </div>
                                 </div>
                                 <div className="relative group">
                                     <input
                                         type="text"
-                                        value={price}
-                                        onChange={e => handlePriceChange(e.target.value)}
-                                        className="w-full  border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                        value={amount}
+                                        onChange={e => handleAmountChange(e.target.value)}
+                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
                                         placeholder="0.00"
                                     />
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">USD</span>
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">
+                                        {amountMode === 'USD' ? 'USD' : asset}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 5. Custom Slider */}
+                        {renderSlider()}
+
+                        {/* 6. Additional Options (Checkboxes) */}
+                        <div className="flex items-center justify-between py-1 border-t border-border border-b">
+                            <div className="flex items-center gap-4">
+                                <label className="flex items-center gap-2 cursor-pointer group select-none relative">
+                                    <input type="checkbox" checked={reduceOnly} onChange={() => setReduceOnly(!reduceOnly)} className="peer sr-only" />
+                                    <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
+                                        <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
+                                    </div>
+                                    <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Reduce Only</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer group select-none relative">
+                                    <input type="checkbox" checked={postOnly} onChange={() => setPostOnly(!postOnly)} className="peer sr-only" />
+                                    <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
+                                        <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
+                                    </div>
+                                    <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Post Only</span>
+                                </label>
+                            </div>
+                            <label className="flex items-center gap-2 cursor-pointer group select-none relative">
+                                <input type="checkbox" checked={tpSl} onChange={() => setTpSl(!tpSl)} className="peer sr-only" />
+                                <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
+                                    <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
+                                </div>
+                                <span className=" text-2xs text-text-secondary group-hover:text-gray-300">TP/SL</span>
+                            </label>
+                        </div>
+
+                        {/* TP/SL Inputs (Conditional) */}
+                        {tpSl && (
+                            <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                                <div className="space-y-1">
+                                    <span className=" text-2xs text-long font-bold px-1">Take Profit</span>
+                                    <div className="relative">
+                                        <input
+                                            type="text"
+                                            value={tpPrice}
+                                            onChange={e => setTpPrice(e.target.value)}
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-long placeholder-gray-700"
+                                            placeholder="Price"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="space-y-1">
+                                    <span className=" text-2xs text-short font-bold px-1">Stop Loss</span>
+                                    <div className="relative">
+                                        <input
+                                            type="text"
+                                            value={slPrice}
+                                            onChange={e => setSlPrice(e.target.value)}
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-short placeholder-gray-700"
+                                            placeholder="Price"
+                                        />
+                                    </div>
                                 </div>
                             </div>
                         )}
+                    </div>
 
-                        {/* Amount Input */}
-                        <div className="space-y-1">
-                            <div className="flex justify-between  text-2xs text-text-muted px-1">
-                                <span>Amount</span>
-                                <div className="flex gap-2">
-                                    <span
-                                        className={`cursor-pointer hover:text-white ${amountMode === 'ASSET' ? 'text-brand-400 font-bold' : ''}`}
-                                        onClick={() => setAmountMode('ASSET')}
-                                    >
-                                        {asset}
-                                    </span>
-                                    <span
-                                        className={`cursor-pointer hover:text-white ${amountMode === 'USD' ? 'text-brand-400 font-bold' : ''}`}
-                                        onClick={() => setAmountMode('USD')}
-                                    >
-                                        USD
-                                    </span>
-                                </div>
+                    {/* BOTTOM SECTION */}
+                    <div className="flex flex-col gap-3 mt-4">
+                        {/* Warning if over balance */}
+                        {isOverBalance && orderValue > 0 && (
+                            <div className="flex items-center gap-2 px-3 py-2 bg-short/10 border border-short/30 rounded-xl animate-in fade-in duration-200">
+                                <AlertTriangle className="w-4 h-4 text-short shrink-0" />
+                                <span className="text-2xs text-short font-medium">Insufficient margin for this order</span>
                             </div>
-                            <div className="relative group">
-                                <input
-                                    type="text"
-                                    value={amount}
-                                    onChange={e => handleAmountChange(e.target.value)}
-                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
-                                    placeholder="0.00"
-                                />
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">
-                                    {amountMode === 'USD' ? 'USD' : asset}
+                        )}
+
+                        {/* Summary Stats */}
+                        <div className={`bg-bg-input rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
+                            <div className="flex justify-between text-2xs">
+                                <span className="text-text-muted">Order Value</span>
+                                <span className="text-white font-bold">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            </div>
+                            <div className="flex justify-between text-2xs">
+                                <span className="text-text-muted">Margin Required</span>
+                                <span className={`font-bold ${isOverBalance ? 'text-short' : 'text-white'}`}>
+                                    ${marginRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
                             </div>
-                        </div>
-                    </div>
-
-                    {/* 5. Custom Slider */}
-                    {renderSlider()}
-
-                    {/* 6. Additional Options (Checkboxes) */}
-                    <div className="flex items-center justify-between py-1 border-t border-border border-b">
-                        <div className="flex items-center gap-4">
-                            <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                <input type="checkbox" checked={reduceOnly} onChange={() => setReduceOnly(!reduceOnly)} className="peer sr-only" />
-                                <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                    <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
-                                </div>
-                                <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Reduce Only</span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                <input type="checkbox" checked={postOnly} onChange={() => setPostOnly(!postOnly)} className="peer sr-only" />
-                                <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                    <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
-                                </div>
-                                <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Post Only</span>
-                            </label>
-                        </div>
-                        <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                            <input type="checkbox" checked={tpSl} onChange={() => setTpSl(!tpSl)} className="peer sr-only" />
-                            <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
+                            <div className="flex justify-between text-2xs">
+                                <span className="text-text-muted">Est. Fees (0.05%)</span>
+                                <span className="text-text-secondary font-medium">${estFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                             </div>
-                            <span className=" text-2xs text-text-secondary group-hover:text-gray-300">TP/SL</span>
-                        </label>
-                    </div>
-
-                    {/* TP/SL Inputs (Conditional) */}
-                    {tpSl && (
-                        <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
-                            <div className="space-y-1">
-                                <span className=" text-2xs text-long font-bold px-1">Take Profit</span>
-                                <div className="relative">
-                                    <input
-                                        type="text"
-                                        value={tpPrice}
-                                        onChange={e => setTpPrice(e.target.value)}
-                                        className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-long placeholder-gray-700"
-                                        placeholder="Price"
-                                    />
-                                </div>
+                            <div className="flex justify-between text-2xs">
+                                <span className="text-text-muted">Available After</span>
+                                <span className={`font-bold ${availableAfter < 0 ? 'text-short' : 'text-white'}`}>
+                                    ${availableAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
                             </div>
-                            <div className="space-y-1">
-                                <span className=" text-2xs text-short font-bold px-1">Stop Loss</span>
-                                <div className="relative">
-                                    <input
-                                        type="text"
-                                        value={slPrice}
-                                        onChange={e => setSlPrice(e.target.value)}
-                                        className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-short placeholder-gray-700"
-                                        placeholder="Price"
-                                    />
+
+                            {/* Liquidation Price */}
+                            {orderValue > 0 && (
+                                <div className="flex justify-between text-2xs pt-2 border-t border-border mt-2">
+                                    <span className="text-text-muted">Est. Liq Price</span>
+                                    <div className="flex gap-3">
+                                        <span className="text-long font-medium" title="Long position">
+                                            L: ${liqPriceLong.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                        <span className="text-short font-medium" title="Short position">
+                                            S: ${liqPriceShort.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* BOTTOM SECTION */}
-                <div className="flex flex-col gap-3 mt-4">
-                    {/* Warning if over balance */}
-                    {isOverBalance && orderValue > 0 && (
-                        <div className="flex items-center gap-2 px-3 py-2 bg-short/10 border border-short/30 rounded-xl animate-in fade-in duration-200">
-                            <AlertTriangle className="w-4 h-4 text-short shrink-0" />
-                            <span className="text-2xs text-short font-medium">Insufficient margin for this order</span>
-                        </div>
-                    )}
-
-                    {/* Summary Stats */}
-                    <div className={`bg-bg-input rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
-                        <div className="flex justify-between text-2xs">
-                            <span className="text-text-muted">Order Value</span>
-                            <span className="text-white font-bold">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between text-2xs">
-                            <span className="text-text-muted">Margin Required</span>
-                            <span className={`font-bold ${isOverBalance ? 'text-short' : 'text-white'}`}>
-                                ${marginRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </span>
-                        </div>
-                        <div className="flex justify-between text-2xs">
-                            <span className="text-text-muted">Est. Fees (0.05%)</span>
-                            <span className="text-text-secondary font-medium">${estFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between text-2xs">
-                            <span className="text-text-muted">Available After</span>
-                            <span className={`font-bold ${availableAfter < 0 ? 'text-short' : 'text-white'}`}>
-                                ${availableAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </span>
+                            )}
                         </div>
 
-                        {/* Liquidation Price */}
-                        {orderValue > 0 && (
-                            <div className="flex justify-between text-2xs pt-2 border-t border-border mt-2">
-                                <span className="text-text-muted">Est. Liq Price</span>
-                                <div className="flex gap-3">
-                                    <span className="text-long font-medium" title="Long position">
-                                        L: ${liqPriceLong.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                    <span className="text-short font-medium" title="Short position">
-                                        S: ${liqPriceShort.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Buy / Sell Buttons */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <button
-                            disabled={orderValue === 0 || isOverBalance}
-                            className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
-                        >
-                            BUY / LONG
-                        </button>
-                        <button
-                            disabled={orderValue === 0 || isOverBalance}
-                            className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
-                        >
-                            SELL / SHORT
-                        </button>
+                        {/* Buy / Sell Buttons */}
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                disabled={orderValue === 0 || isOverBalance}
+                                className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
+                            >
+                                BUY / LONG
+                            </button>
+                            <button
+                                disabled={orderValue === 0 || isOverBalance}
+                                className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
+                            >
+                                SELL / SHORT
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -480,8 +482,9 @@ const TradeOrderForm = ({
                         Confirm
                     </button>
                 </div>
-            </Modal >
+            </Modal>
         </>
-    )
-}
+    );
+};
+
 export default TradeOrderForm;

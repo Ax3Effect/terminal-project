@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Panel, Group, Separator } from 'react-resizable-panels';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../data/constants';
 import TradeHeader from './trade/TradeHeader';
 import TradeChart from './trade/TradeChart';
@@ -15,7 +16,6 @@ const TradeDashboard = () => {
 
     // Persist Active Exchange
     useEffect(() => {
-        // Run once on mount
         const savedId = localStorage.getItem('cent_active_exchange');
         if (savedId) {
             const found = EXCHANGE_ACCOUNTS.find(e => e.id === savedId);
@@ -25,22 +25,17 @@ const TradeDashboard = () => {
     }, []);
 
     useEffect(() => {
-        // Only save AFTER we've attempted to load (prevent overwriting with default on mount)
         if (isInitialized && activeExchange?.id) {
             localStorage.setItem('cent_active_exchange', activeExchange.id);
         }
     }, [activeExchange, isInitialized]);
 
-    // --- WARM UP CONNECTIONS ---
-    // Subscribe to Ticker for ALL exchanges for the current pair.
-    // This ensures WebSockets are open and data is ready when switching.
+    // Warm up connections
     useEffect(() => {
         const subs: { exchange: string; uid: string }[] = [];
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
 
         EXCHANGE_ACCOUNTS.forEach(ex => {
-            // We don't necessarily need to DO anything with the data here, 
-            // just keeping the subscription active keeps the socket open.
             const uid = ExtendedDatafeed.subscribeTicker(ex.name, symbol, () => { });
             subs.push({ exchange: ex.name, uid });
         });
@@ -51,62 +46,94 @@ const TradeDashboard = () => {
     }, [activeTicker.pair]);
 
     return (
-        <div className="h-full p-1 flex flex-col gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
+        <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
 
-            {/* 2. Main Content Area: Chart, Orderbook, OrderForm */}
-            <div className="flex-1 grid grid-cols-12 gap-1 min-h-0">
+            {/* Left Section: Resizable Chart + BottomPanel */}
+            <div className="flex-1 flex flex-col gap-1 min-w-0">
+                {/* Header - fixed */}
+                <TradeHeader
+                    activeExchange={activeExchange}
+                    setActiveExchange={setActiveExchange}
+                    activeTicker={activeTicker}
+                    setActiveTicker={setActiveTicker}
+                />
 
-                {/* Left Column: Header + Chart + Orderbook Container */}
-                <div className="col-span-12 lg:col-span-10 flex gap-1 h-full min-h-0">
+                {/* Resizable vertical split: Chart + BottomPanel */}
+                <Group
+                    orientation="vertical"
+                    className="flex-1"
+                    id="trade-dashboard-layout"
+                    onLayoutChange={(layout) => {
+                        localStorage.setItem('cent_panel_layout', JSON.stringify(layout));
+                    }}
+                    defaultLayout={(() => {
+                        try {
+                            const saved = localStorage.getItem('cent_panel_layout');
+                            if (saved) return JSON.parse(saved);
+                        } catch { }
+                        return undefined;
+                    })()}
+                >
+                    {/* Top: Chart + Orderbook */}
+                    <Panel id="chart-panel" defaultSize="70%" minSize="25%" maxSize="85%">
+                        <div className="h-full flex gap-1">
+                            {/* Chart */}
+                            <div className="flex-1 min-w-0 h-full flex flex-col">
+                                <TradeChart
+                                    activeExchange={activeExchange}
+                                    activeTicker={activeTicker}
+                                />
+                            </div>
 
-                    {/* Chart Area (Header + Chart) */}
-                    <div className="flex-1 flex flex-col gap-1 min-w-0">
-                        <TradeHeader
-                            activeExchange={activeExchange}
-                            setActiveExchange={setActiveExchange}
-                            activeTicker={activeTicker}
-                            setActiveTicker={setActiveTicker}
-                        />
-                        <TradeChart
-                            activeExchange={activeExchange}
-                            activeTicker={activeTicker}
-                        />
-                    </div>
+                            {/* Orderbook - visible on xl+ screens */}
+                            <div
+                                className="hidden xl:flex h-full flex-col min-h-0 shrink-0"
+                                style={{ width: 'clamp(240px, 18vw, 340px)' }}
+                            >
+                                <TradeOrderbook
+                                    activeExchange={activeExchange}
+                                    activeTicker={activeTicker}
+                                />
+                            </div>
+                        </div>
+                    </Panel>
 
-                    {/* Orderbook (Fixed Width) */}
-                    <div className="hidden lg:flex w-[318px] h-full flex-col min-h-0 shrink-0">
-                        <TradeOrderbook
-                            activeExchange={activeExchange}
-                            activeTicker={activeTicker}
-                        />
-                    </div>
-                </div>
+                    {/* Resize Handle */}
+                    <Separator className="group h-2 flex items-center justify-center cursor-row-resize">
+                        <div className="w-16 h-1 rounded-full bg-bg-primary group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
+                    </Separator>
 
-                {/* Right Column: Order Form */}
-                <div className="col-span-12 lg:col-span-2 h-full min-h-0">
+                    {/* Bottom: Positions Table */}
+                    <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
+                        <div className="h-full">
+                            <TradeBottomPanel activeExchange={activeExchange} />
+                        </div>
+                    </Panel>
+                </Group>
+            </div>
+
+            {/* Right Column: OrderForm + Balance - Fixed Width */}
+            <div
+                className="h-full flex flex-col gap-1 shrink-0"
+                style={{ width: 'clamp(220px, 16vw, 320px)' }}
+            >
+                {/* Order Form - takes available space */}
+                <div className="flex-1 min-h-0 overflow-hidden">
                     <TradeOrderForm
                         activeTicker={activeTicker}
                         activeExchange={activeExchange}
                     />
                 </div>
-            </div>
 
-            {/* 3. Bottom Section: Positions + Balances (Fixed Height) */}
-            <div className="h-[380px] grid grid-cols-12 gap-1 shrink-0">
-
-                {/* Left: Positions Table */}
-                <div className="col-span-12 lg:col-span-10 h-full min-h-0">
-                    <TradeBottomPanel activeExchange={activeExchange} />
-                </div>
-
-                {/* Right: Account Balances */}
-                <div className="col-span-12 lg:col-span-2 h-full min-h-0">
+                {/* Balance - fixed height at bottom */}
+                <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
                     <TradeBalance activeExchange={activeExchange} />
                 </div>
             </div>
-
         </div>
     );
 };
 
 export default TradeDashboard;
+
+

@@ -157,7 +157,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
     };
 
     return (
-        <div className="h-full bg-bg-primary border border-border rounded-xl flex flex-col overflow-hidden  ">
+        <div className="h-full bg-bg-primary border border-none rounded-xl flex flex-col overflow-hidden ">
             {/* Header Section */}
             <div className="p-3 border-b border-border space-y-3">
                 {/* 1. Tabs (Segmented Control style) */}
@@ -177,7 +177,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 {/* 2. Controls (Denomination & Precision) */}
                 {activeTab === 'book' && (
                     <div className="flex justify-between items-center px-1">
-                        <div className="flex items-center gap-2  text-2xs font-bold cursor-pointer select-none">
+                        <div className="flex items-center gap-2 text-2xs font-bold cursor-pointer select-none">
                             <span
                                 className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-text-muted'}`}
                                 onClick={() => setDenomination('BTC')}
@@ -197,7 +197,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                         <div className="relative">
                             <button
                                 onClick={() => setIsPrecisionOpen(!isPrecisionOpen)}
-                                className="flex items-center gap-1  text-2xs font-bold text-text-secondary hover:text-white transition-colors"
+                                className="flex items-center gap-1 text-2xs font-bold text-text-secondary hover:text-white transition-colors"
                             >
                                 {precision} <ChevronDown className={`w-3 h-3 transition-transform ${isPrecisionOpen ? 'rotate-180' : ''}`} />
                             </button>
@@ -213,7 +213,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                                                     setPrecision(opt);
                                                     setIsPrecisionOpen(false);
                                                 }}
-                                                className={`px-3 py-1.5 text-right  text-2xs hover:bg-bg-input ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
+                                                className={`px-3 py-1.5 text-right text-2xs hover:bg-bg-input ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
                                             >
                                                 {opt}
                                             </button>
@@ -231,7 +231,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 {activeTab === 'book' ? (
                     <>
                         {/* 3. Table Headers */}
-                        <div className="grid grid-cols-3 px-4 py-2  text-2xs uppercase font-bold text-text-muted select-none">
+                        <div className="grid grid-cols-3 px-4 py-2 text-2xs uppercase font-bold text-text-muted select-none">
                             <span>Price</span>
                             <span className="text-right">Size</span>
                             <span className="text-right">Total</span>
@@ -247,15 +247,15 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                                         style={{ width: `${(ask.total / maxVol) * 100}%` }}
                                     ></div>
                                     {/* 5. Typography (Colored Price, White/Gray Size) */}
-                                    <span className="text-short   text-2xs relative z-10">{formatPrice(ask.price)}</span>
-                                    <span className="text-gray-300   text-2xs text-right relative z-10">{formatValue(ask.size)}</span>
-                                    <span className="text-text-muted   text-2xs text-right relative z-10">{formatValue(ask.total)}</span>
+                                    <span className="text-short text-2xs relative z-10">{formatPrice(ask.price)}</span>
+                                    <span className="text-gray-300 text-2xs text-right relative z-10">{formatValue(ask.size)}</span>
+                                    <span className="text-text-muted text-2xs text-right relative z-10">{formatValue(ask.total)}</span>
                                 </div>
                             ))}
                         </div>
 
                         {/* 6. Mid Price Section (Card Style) */}
-                        <div className="mx-3 my-1 bg-bg-primary border border-border rounded-md py-1.5 flex items-center justify-center gap-3 relative z-20 shrink-0   text-[12px] font-bold">
+                        <div className="mx-3 my-1 bg-bg-primary border border-border rounded-md py-1.5 flex items-center justify-center gap-3 relative z-20 shrink-0 text-[12px] font-bold">
                             <span className="text-long">
                                 {asks.length > 0 && bids.length > 0
                                     ? formatPrice((asks[asks.length - 1].price + bids[0].price) / 2)
@@ -277,9 +277,9 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                                         className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
                                         style={{ width: `${(bid.total / maxVol) * 100}%` }}
                                     ></div>
-                                    <span className="text-long   text-2xs relative z-10">{formatPrice(bid.price)}</span>
-                                    <span className="text-gray-300   text-2xs text-right relative z-10">{formatValue(bid.size)}</span>
-                                    <span className="text-text-muted   text-2xs text-right relative z-10">{formatValue(bid.total)}</span>
+                                    <span className="text-long text-2xs relative z-10">{formatPrice(bid.price)}</span>
+                                    <span className="text-gray-300 text-2xs text-right relative z-10">{formatValue(bid.size)}</span>
+                                    <span className="text-text-muted text-2xs text-right relative z-10">{formatValue(bid.total)}</span>
                                 </div>
                             ))}
                         </div>
@@ -287,18 +287,18 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 ) : (
                     // Trades View
                     <div className="flex-1 overflow-y-auto custom-scrollbar">
-                        <div className="sticky top-0 grid grid-cols-3 px-4 py-2  text-2xs uppercase font-bold text-text-muted bg-bg-primary border-b border-border z-10">
+                        <div className="sticky top-0 grid grid-cols-3 px-4 py-2 text-2xs uppercase font-bold text-text-muted bg-bg-primary border-b border-border z-10">
                             <span>Price</span>
                             <span className="text-right">Size</span>
                             <span className="text-right">Time</span>
                         </div>
                         {trades.map((trade, i) => (
                             <div key={`trade-${i}`} className="grid grid-cols-3 px-4 py-[2px] hover:bg-bg-input cursor-pointer">
-                                <span className={`  text-2xs ${trade.side === 'buy' ? 'text-long' : 'text-short'}`}>
+                                <span className={` text-2xs ${trade.side === 'buy' ? 'text-long' : 'text-short'}`}>
                                     {trade.price.toFixed(2)}
                                 </span>
-                                <span className="text-right text-gray-300   text-2xs">{trade.size.toFixed(4)}</span>
-                                <span className="text-right text-text-muted   text-2xs">{trade.time}</span>
+                                <span className="text-right text-gray-300 text-2xs">{trade.size.toFixed(4)}</span>
+                                <span className="text-right text-text-muted text-2xs">{trade.time}</span>
                             </div>
                         ))}
                     </div>

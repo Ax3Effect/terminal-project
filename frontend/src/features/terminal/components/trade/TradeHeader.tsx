@@ -274,11 +274,11 @@ const TradeHeader = ({
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            <div className="w-full bg-bg-primary border border-border rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[50]">
+            <div className="w-full bg-bg-primary border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[50]">
                 {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
                 <div className="flex items-center h-full overflow-x-auto no-scrollbar">
                     {/* Keyboard Shortcut Prefix - simple title tooltip */}
-                    <div className="flex items-center h-full px-3 border-r border-border shrink-0">
+                    <div className="flex items-center h-full px-3  shrink-0">
                         <kbd
                             className="px-1.5 py-0.5 border border-border-subtle rounded text-2xs font-medium cursor-help"
                             style={{ backgroundColor: '#2e2e2e38', color: '#3d3d3d' }}
@@ -293,7 +293,7 @@ const TradeHeader = ({
                         <button
                             key={ex.id}
                             onClick={() => setActiveExchange(ex)}
-                            className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn border-r border-border ${activeExchange.id === ex.id
+                            className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn  ${activeExchange.id === ex.id
                                 ? 'bg-bg-input text-text-primary'
                                 : 'bg-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
                                 }`}
@@ -369,7 +369,7 @@ const TradeHeader = ({
             </div>
 
             {/* --- Info Header --- */}
-            <div className="w-full bg-bg-primary border border-border rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
+            <div className="w-full bg-bg-primary border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
 
                 {/* --- 1. Navigation Section (Left) --- */}
                 <div className="flex items-center h-full border-r border-border group/ticker hover:bg-bg-hover transition-colors">
@@ -412,13 +412,13 @@ const TradeHeader = ({
                                             placeholder="Search market..."
                                             value={searchQuery}
                                             onChange={(e) => setSearchQuery(e.target.value)}
-                                            className="w-full bg-bg-input border border-border rounded-md pl-9 pr-4 py-2 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all  "
+                                            className="w-full bg-bg-input border border-border rounded-md pl-9 pr-4 py-2 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all "
                                         />
                                     </div>
                                 </div>
 
                                 {/* Header */}
-                                <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border  text-2xs   text-text-muted uppercase">
+                                <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border text-2xs text-text-muted uppercase">
                                     <div className="col-span-2 cursor-pointer hover:text-text-primary" onClick={() => handleSort('pair')}>Market</div>
                                     <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('price')}>Price</div>
                                     <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('change')}>24h %</div>
@@ -449,15 +449,15 @@ const TradeHeader = ({
                                                         {t.pair.replace('-PERP', '')}
                                                     </span>
                                                 </div>
-                                                <div className="text-right   text-sm text-text-primary group-hover:text-brand-200">{t.price}</div>
-                                                <div className={`text-right   text-sm ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
+                                                <div className="text-right text-sm text-text-primary group-hover:text-brand-200">{t.price}</div>
+                                                <div className={`text-right text-sm ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
                                                     {t.change > 0 ? '+' : ''}{t.change}%
                                                 </div>
-                                                <div className="text-right   text-sm text-text-muted">{t.volume}</div>
-                                                <div className={`text-right   text-sm ${displayFundingVal >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
+                                                <div className="text-right text-sm text-text-muted">{t.volume}</div>
+                                                <div className={`text-right text-sm ${displayFundingVal >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
                                                     {displayFundingVal.toFixed(4)}%
                                                 </div>
-                                                <div className="text-right   text-sm text-text-muted">{t.oi || '-'}</div>
+                                                <div className="text-right text-sm text-text-muted">{t.oi || '-'}</div>
                                             </div>
                                         );
                                     })}
@@ -482,7 +482,7 @@ const TradeHeader = ({
                     </div>
 
                     {/* Separator */}
-                    <div className="h-8 w-px bg-bg-border shrink-0"></div>
+                    <div className="h-[64px] w-px bg-border shrink-0"></div>
 
                     {/* Stats Grid - fixed width columns to prevent jumping */}
                     <div className="flex items-center gap-4">

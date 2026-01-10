@@ -7,7 +7,7 @@ interface TradeChartProps {
 
 const TradeChart = ({ activeExchange, activeTicker }: TradeChartProps) => {
   return (
-    <div className="flex-1 bg-bg-primary border border-border rounded-xl overflow-hidden relative group flex flex-col">
+    <div className="flex-1 bg-bg-primary border border-none rounded-xl overflow-hidden relative group flex flex-col">
       <div className="flex-1 relative w-full h-full">
         <TVChartContainer activeExchange={activeExchange} activeTicker={activeTicker} />
       </div>

@@ -27,18 +27,32 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  /* --- Font Sizes (Custom) --- */
-  --text-xs: 0.9rem;
-  --text-2xs: 0.75rem;
+  /* --- Font Sizes (Fluid - scales with viewport) --- */
+  /* clamp(min, preferred, max) - preferred uses vw for fluid scaling */
+  --text-xs: clamp(0.75rem, 0.7rem + 0.15vw, 0.9rem);
+  --text-2xs: clamp(0.625rem, 0.6rem + 0.12vw, 0.75rem);
   --text-2xs--letter-spacing: -0.02em;
-  --text-3xs: 0.625rem;
+  --text-3xs: clamp(0.5rem, 0.48rem + 0.1vw, 0.625rem);
   --text-3xs--letter-spacing: -0.02em;
+  --text-sm: clamp(0.8rem, 0.75rem + 0.18vw, 0.95rem);
+  --text-base: clamp(0.875rem, 0.82rem + 0.2vw, 1rem);
+  --text-lg: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  --text-xl: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem);
+  --text-2xl: clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem);
 
-  /* --- Border Radius --- */
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* --- Fluid Spacing (scales with viewport) --- */
+  --spacing-fluid-1: clamp(0.125rem, 0.1rem + 0.1vw, 0.25rem);
+  --spacing-fluid-2: clamp(0.25rem, 0.2rem + 0.15vw, 0.5rem);
+  --spacing-fluid-3: clamp(0.5rem, 0.4rem + 0.2vw, 0.75rem);
+  --spacing-fluid-4: clamp(0.75rem, 0.6rem + 0.3vw, 1rem);
+  --spacing-fluid-5: clamp(1rem, 0.8rem + 0.4vw, 1.5rem);
+  --spacing-fluid-6: clamp(1.5rem, 1.2rem + 0.5vw, 2rem);
+
+  /* --- Border Radius (fixed 2px base) --- */
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-xl: 3px;
 
   /* --- Semantic Colors (mapped from CSS vars) --- */
   --color-background: var(--background);
@@ -159,7 +173,7 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(58.305% 0.23863 28.392);
-  --border: #1a1a1a;
+  --border: #c91818;
   --input: #252525;
   --ring: oklch(0.708 0 0);
 
@@ -198,7 +212,7 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: #1a1a1a;
+  --border: #2020209a;
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
 
@@ -236,6 +250,22 @@
   button,
   [role="button"] {
     cursor: pointer;
+  }
+
+  /* Fluid Input Styles */
+  input[type="text"],
+  input[type="number"],
+  input[type="email"],
+  input[type="password"],
+  textarea,
+  select {
+    font-size: var(--text-2xs);
+    padding: var(--spacing-fluid-2) var(--spacing-fluid-3);
+  }
+
+  /* Fluid Button Base */
+  button {
+    font-size: var(--text-2xs);
   }
 
   /* Improved focus states for accessibility */
@@ -782,4 +812,26 @@ body,
   .no-print {
     display: none !important;
   }
+}
+
+/* ========================================
+   15. RESIZABLE PANELS OVERRIDES
+   ======================================== */
+/* Override react-resizable-panels default accent colors - only pseudo elements */
+[data-separator]::before,
+[data-separator]::after {
+  display: none !important;
+}
+
+[data-separator] {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+[data-separator]:hover,
+[data-separator]:focus,
+[data-separator]:active,
+[data-separator][data-state="dragging"] {
+  outline: none !important;
+  box-shadow: none !important;
 }

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
+import { Inbox } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
+import Modal, { ModalDualInput, ModalButton } from '../common/Modal';
 
 // Inline Type Definitions
 interface Position {
@@ -91,6 +93,38 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [prices, setPrices] = useState<{ [key: string]: number }>({});
+
+    // TP/SL Modal State
+    const [tpSlModal, setTpSlModal] = useState<{
+        isOpen: boolean;
+        position: Position | null;
+        tp: string;
+        sl: string;
+    }>({
+        isOpen: false,
+        position: null,
+        tp: '',
+        sl: ''
+    });
+
+    const openTpSlModal = (position: Position) => {
+        setTpSlModal({
+            isOpen: true,
+            position,
+            tp: position.tpSl?.tp || '',
+            sl: position.tpSl?.sl || ''
+        });
+    };
+
+    const closeTpSlModal = () => {
+        setTpSlModal(prev => ({ ...prev, isOpen: false }));
+    };
+
+    const handleTpSlSave = () => {
+        // TODO: Implement actual save logic
+        console.log('Saving TP/SL:', tpSlModal.tp, tpSlModal.sl, 'for position:', tpSlModal.position?.id);
+        closeTpSlModal();
+    };
 
     // Inline Mock Data
     const MOCK_DATA_EXTENDED = {
@@ -265,9 +299,9 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
 
     // Helper to render dual-row cells (Value + SubValue)
     const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-text-muted") => (
-        <div className="flex flex-col  ">
-            <span className="text-text-primary font-bold">{top}</span>
-            <span className={` text-2xs ${bottomClass}`}>{bottom}</span>
+        <div className="flex flex-col">
+            <span className="text-text-primary font-medium">{top}</span>
+            <span className={`text-2xs ${bottomClass}`}>{bottom}</span>
         </div>
     );
 
@@ -281,7 +315,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
         if (isShort) colorClass = "text-short bg-short/20";
 
         return (
-            <span className={`${colorClass} px-1.5 py-0.5 rounded-xl  text-2xs font-bold`}>
+            <span className={`${colorClass} px-1.5 py-0.5 rounded-lg text-2xs font-medium`}>
                 {direction}
             </span>
         );
@@ -290,12 +324,12 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
     // Columns Configuration
     const columns = {
         strategies: [
-            { header: 'Strategy Name', accessor: 'name', className: 'text-text-primary font-bold' },
+            { header: 'Strategy Name', accessor: 'name', className: 'text-text-primary font-medium' },
             {
                 header: 'Status',
                 accessor: 'status',
                 render: (row: Strategy) => (
-                    <span className="text-long bg-long/20 px-1.5 py-0.5 rounded-xl  text-2xs font-bold flex items-center gap-1 w-fit">
+                    <span className="text-long bg-long/20 px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit">
                         <div className="w-1.5 h-1.5 rounded-full bg-long animate-pulse"></div>
                         {row.status}
                     </span>
@@ -307,7 +341,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'inventory',
                 render: (row: Strategy) => renderDualRow(`${row.inventory.token} ${row.inventory.symbol}`, `$${row.inventory.usd}`)
             },
-            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-text-primary   font-bold' },
+            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-text-primary font-medium' },
             {
                 header: 'Current Deviation',
                 accessor: 'currentDeviation',
@@ -316,7 +350,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                     const tolerance = parseFloat(row.hedgeTolerance);
                     const isDanger = deviation >= tolerance;
                     return (
-                        <div className="flex items-center gap-2   font-bold">
+                        <div className="flex items-center gap-2 font-medium">
                             <div className="w-16 h-1.5 bg-bg-primary rounded-full overflow-hidden">
                                 <div
                                     className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-brand-500'}`}
@@ -332,7 +366,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 header: 'Total P&L',
                 accessor: 'pnl',
                 render: (row: Strategy) => (
-                    <div className="flex flex-col   font-bold">
+                    <div className="flex flex-col font-medium">
                         <span className={`font-medium ${row.pnl.isPositive ? 'text-long' : 'text-short'}`}>
                             {row.pnl.value}
                         </span>
@@ -342,14 +376,14 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                     </div>
                 )
             },
-            { header: 'Uptime', accessor: 'uptime', className: 'text-text-muted  ' },
+            { header: 'Uptime', accessor: 'uptime', className: 'text-text-muted ' },
             {
                 header: 'Actions',
                 accessor: 'actions',
                 render: () => (
                     <div className="flex space-x-2">
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Config</button>
-                        <button className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl  text-2xs transition-colors">Stop</button>
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors">Config</button>
+                        <button className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors">Stop</button>
                     </div>
                 )
             }
@@ -358,7 +392,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
             {
                 header: 'Market',
                 accessor: 'market',
-                className: 'text-text-primary font-bold',
+                className: 'text-text-primary font-medium',
                 render: (row: Position) => {
                     // Strip exchange prefix like "Variational Omni Exchange:" or "Extended Exchange:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
@@ -370,11 +404,11 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'size',
                 render: (row: Position) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
-            { header: 'Entry Price', accessor: 'entryPrice', className: 'text-text-secondary  ' },
+            { header: 'Entry Price', accessor: 'entryPrice', className: 'text-text-secondary ' },
             {
                 header: 'Mid Price',
                 accessor: 'midPrice',
-                className: 'text-text-primary font-bold',
+                className: 'text-text-primary font-medium',
                 render: (row: Position) => {
                     const price = prices[row.market];
                     return price ? price.toFixed(2) : <span className="animate-pulse">Loading...</span>;
@@ -404,7 +438,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                     const bgColor = isPositive ? 'bg-long/10' : 'bg-short/10';
 
                     return (
-                        <div className="flex flex-col font-bold">
+                        <div className="flex flex-col font-medium">
                             <span className={`font-medium ${color}`}>
                                 {pnlValue >= 0 ? '+' : ''}{pnlValue.toFixed(2)}
                             </span>
@@ -415,32 +449,46 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                     );
                 }
             },
-            { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow  ' },
-            { header: 'Funding', accessor: 'funding', className: 'text-text-muted  ' },
-            { header: 'MM', accessor: 'mm', className: 'text-text-muted  ' },
+            { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow ' },
+            { header: 'Funding', accessor: 'funding', className: 'text-text-muted ' },
+            { header: 'MM', accessor: 'mm', className: 'text-text-muted ' },
             {
                 header: 'TP/SL',
                 accessor: 'tpSl',
                 render: (row: Position) => row.tpSl ? (
-                    <div className="flex flex-col  text-2xs   font-bold">
+                    <button
+                        onClick={() => openTpSlModal(row)}
+                        className="flex flex-col text-2xs font-medium hover:opacity-80 transition-opacity"
+                    >
                         <span className="text-long">TP: {row.tpSl.tp}</span>
                         <span className="text-short">SL: {row.tpSl.sl}</span>
-                    </div>
-                ) : <span className="text-text-muted">-</span>
+                    </button>
+                ) : (
+                    <button
+                        onClick={() => openTpSlModal(row)}
+                        className="px-2 py-1 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 hover:text-brand-300 rounded-lg text-2xs font-medium transition-colors"
+                    >
+                        Add+
+                    </button>
+                )
             },
             {
                 header: 'Close By',
                 accessor: 'actions',
                 render: () => (
-                    <div className="flex space-x-2">
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Limit</button>
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl  text-2xs text-text-secondary transition-colors">Market</button>
+                    <div className="flex space-x-1.5">
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">Limit</button>
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">Market</button>
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">
+
+                            Reverse
+                        </button>
                     </div>
                 )
             }
         ],
         'open-orders': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
             { header: 'Type', accessor: 'type', className: 'text-text-muted' },
             {
                 header: 'Direction',
@@ -457,7 +505,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'total',
                 render: (row: OpenOrder) => renderDualRow(`${row.total.token} ${row.total.symbol}`, `$${row.total.usd}`)
             },
-            { header: 'Order Price', accessor: 'price', className: 'text-text-primary   font-bold' },
+            { header: 'Order Price', accessor: 'price', className: 'text-text-primary font-medium' },
             { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
             { header: 'Trigger Condition', accessor: 'trigger', className: 'text-text-muted text-center' },
             {
@@ -469,12 +517,12 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 header: 'Action',
                 accessor: 'action',
                 render: () => (
-                    <button className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl  text-2xs transition-colors">Cancel</button>
+                    <button className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl text-2xs transition-colors">Cancel</button>
                 )
             }
         ],
         'order-history': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
             { header: 'Type', accessor: 'type', className: 'text-text-muted' },
             {
                 header: 'Direction',
@@ -491,7 +539,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'total',
                 render: (row: OrderHistory) => renderDualRow(`${row.total.token} ${row.total.symbol}`, row.total.usd ? `$${row.total.usd}` : '')
             },
-            { header: 'Order Price', accessor: 'price', className: 'text-text-primary   font-bold' },
+            { header: 'Order Price', accessor: 'price', className: 'text-text-primary font-medium' },
             { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
             {
                 header: 'Status',
@@ -510,7 +558,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
             },
         ],
         'trade-history': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
             { header: 'Type', accessor: 'type', className: 'text-text-muted' },
             {
                 header: 'Direction',
@@ -522,8 +570,8 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'filledSize',
                 render: (row: TradeHistory) => renderDualRow(`${row.filledSize.token} ${row.filledSize.symbol}`, `$${row.filledSize.usd}`)
             },
-            { header: 'Filled Price', accessor: 'filledPrice', className: 'text-text-primary   font-bold' },
-            { header: 'Fees', accessor: 'fees', className: 'text-short  ' },
+            { header: 'Filled Price', accessor: 'filledPrice', className: 'text-text-primary font-medium' },
+            { header: 'Fees', accessor: 'fees', className: 'text-short ' },
             {
                 header: 'Time',
                 accessor: 'time',
@@ -531,7 +579,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
             },
         ],
         'pnl': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-bold' },
+            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
             {
                 header: 'Direction',
                 accessor: 'direction',
@@ -542,13 +590,13 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'size',
                 render: (row: PnL) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
-            { header: 'Avg. Entry', accessor: 'avgEntry', className: 'text-text-secondary  ' },
-            { header: 'Avg. Exit', accessor: 'avgExit', className: 'text-text-secondary  ' },
+            { header: 'Avg. Entry', accessor: 'avgEntry', className: 'text-text-secondary ' },
+            { header: 'Avg. Exit', accessor: 'avgExit', className: 'text-text-secondary ' },
             {
                 header: 'Closed P&L',
                 accessor: 'closedPnl',
                 render: (row: PnL) => (
-                    <div className="flex flex-col   font-bold">
+                    <div className="flex flex-col font-medium">
                         <span className={`font-medium ${row.closedPnl.isPositive ? 'text-long' : 'text-short'}`}>
                             {row.closedPnl.value}
                         </span>
@@ -558,9 +606,9 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                     </div>
                 )
             },
-            { header: 'Fees', accessor: 'fees', className: 'text-short  ' },
-            { header: 'Funding', accessor: 'funding', className: 'text-accent-yellow  ' },
-            { header: 'Duration', accessor: 'duration', className: 'text-text-muted  ' },
+            { header: 'Fees', accessor: 'fees', className: 'text-short ' },
+            { header: 'Funding', accessor: 'funding', className: 'text-accent-yellow ' },
+            { header: 'Duration', accessor: 'duration', className: 'text-text-muted ' },
             {
                 header: 'Open Time',
                 accessor: 'openTime',
@@ -575,7 +623,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 header: 'Action',
                 accessor: 'action',
                 render: () => (
-                    <button className="text-brand-400 hover:text-brand-300  text-2xs underline">Details</button>
+                    <button className="text-brand-400 hover:text-brand-300 text-2xs underline">Details</button>
                 )
             }
         ]
@@ -608,45 +656,130 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
     ];
 
     return (
-        <TablePanel
-            tabs={tabs}
-            activeTab={activePanel}
-            onTabChange={setActivePanel}
-            activeView={activeView}
-            onViewChange={setActiveView}
-            showViewToggle={true}
-            className="h-full"
-        >
-            <div className="flex-1 overflow-auto p-0">
-                <table className="w-full text-left text-xs  ">
-                    <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted  text-2xs font-bold ">
-                        <tr>
-                            {activeColumns.map((col: any, index: number) => (
-                                <th key={index} className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}>
-                                    {col.header}
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-bg-border">
-                        {activeData.map((row: any) => (
-                            <tr key={row.id} className="hover:bg-bg-hover transition-colors">
+        <>
+            <TablePanel
+                tabs={tabs}
+                activeTab={activePanel}
+                onTabChange={setActivePanel}
+                activeView={activeView}
+                onViewChange={setActiveView}
+                showViewToggle={true}
+                className="h-full"
+            >
+                <div className="flex-1 overflow-auto p-0">
+                    <table className="w-full text-left text-xs ">
+                        <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted text-2xs font-medium ">
+                            <tr>
                                 {activeColumns.map((col: any, index: number) => (
-                                    <td key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
-                                        {col.render ? col.render(row) : row[col.accessor]}
-                                    </td>
+                                    <th key={index} className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}>
+                                        {col.header}
+                                    </th>
                                 ))}
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {activeData.length === 0 && (
-                    <div className="flex items-center justify-center h-20 text-text-muted text-2xs  ">
-                        No data available
+                        </thead>
+                        <tbody className="divide-y divide-bg-border">
+                            {activeData.map((row: any) => (
+                                <tr key={row.id} className="hover:bg-bg-hover transition-colors">
+                                    {activeColumns.map((col: any, index: number) => (
+                                        <td key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
+                                            {col.render ? col.render(row) : row[col.accessor]}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {activeData.length === 0 && (
+                        <div className="flex flex-col items-center justify-center h-32 text-text-muted">
+                            <Inbox className="w-10 h-10 mb-2 opacity-30" />
+                            <span className="text-2xs font-medium">No data available</span>
+                            <span className="text-3xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
+                        </div>
+                    )}
+                </div>
+            </TablePanel>
+
+            {/* TP/SL Modal */}
+            <Modal
+                isOpen={tpSlModal.isOpen}
+                onClose={closeTpSlModal}
+                title="Set TP/SL"
+                subtitle={tpSlModal.position ? `${tpSlModal.position.market} • ${tpSlModal.position.size.token} ${tpSlModal.position.size.symbol}` : ''}
+                size="sm"
+                footer={
+                    <>
+                        <ModalButton variant="secondary" onClick={closeTpSlModal}>
+                            Cancel
+                        </ModalButton>
+                        <ModalButton variant="primary" onClick={handleTpSlSave}>
+                            Save
+                        </ModalButton>
+                    </>
+                }
+            >
+                <div className="flex flex-col gap-4">
+                    {/* Current Price Reference */}
+                    {tpSlModal.position && (
+                        <div className="flex justify-between items-center text-2xs bg-bg-hover rounded-lg px-3 py-2">
+                            <span className="text-text-muted">Entry Price</span>
+                            <span className="text-text-primary font-medium">{tpSlModal.position.entryPrice}</span>
+                        </div>
+                    )}
+
+                    {/* TP/SL Inputs */}
+                    <ModalDualInput
+                        label1="Take Profit"
+                        label2="Stop Loss"
+                        value1={tpSlModal.tp}
+                        value2={tpSlModal.sl}
+                        onChange1={(val) => setTpSlModal(prev => ({ ...prev, tp: val }))}
+                        onChange2={(val) => setTpSlModal(prev => ({ ...prev, sl: val }))}
+                        placeholder1="Price"
+                        placeholder2="Price"
+                        color1="long"
+                        color2="short"
+                    />
+
+                    {/* Quick Percentage Buttons */}
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="flex flex-col gap-1.5">
+                            <span className="text-3xs text-text-muted">TP %</span>
+                            <div className="flex gap-1">
+                                {[1, 2, 5, 10].map((pct) => (
+                                    <button
+                                        key={`tp-${pct}`}
+                                        onClick={() => {
+                                            const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
+                                            setTpSlModal(prev => ({ ...prev, tp: (entry * (1 + pct / 100)).toFixed(2) }));
+                                        }}
+                                        className="flex-1 px-1.5 py-1 bg-long/10 hover:bg-long/20 text-long rounded text-3xs font-medium transition-colors"
+                                    >
+                                        +{pct}%
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                            <span className="text-3xs text-text-muted">SL %</span>
+                            <div className="flex gap-1">
+                                {[1, 2, 5, 10].map((pct) => (
+                                    <button
+                                        key={`sl-${pct}`}
+                                        onClick={() => {
+                                            const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
+                                            setTpSlModal(prev => ({ ...prev, sl: (entry * (1 - pct / 100)).toFixed(2) }));
+                                        }}
+                                        className="flex-1 px-1.5 py-1 bg-short/10 hover:bg-short/20 text-short rounded text-3xs font-medium transition-colors"
+                                    >
+                                        -{pct}%
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                     </div>
-                )}
-            </div>
-        </TablePanel>
+                </div>
+            </Modal>
+        </>
     );
 };
 

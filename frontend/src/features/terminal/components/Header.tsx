@@ -9,7 +9,7 @@ interface HeaderProps {
 
 const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) => {
     return (
-        <header className="w-full h-[60px] flex items-center justify-between px-4 bg-bg-primary border-b border-border sticky top-0 z-50">
+        <header className="w-full h-12 min-h-12 flex items-center justify-between px-4 bg-bg-primary border-b border-none sticky top-0 z-50">
             {/* Left: Brand */}
             <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold tracking-wide text-foreground">
@@ -23,22 +23,12 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
                     <button
                         key={item.id}
                         onClick={() => setActiveTab(item.id)}
-                        className={`relative px-4 h-full flex items-center text-xs tracking-wide transition-all duration-200 group ${activeTab === item.id
-                            ? 'text-white'
-                            : 'text-text-muted hover:text-gray-300'
+                        className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === item.id
+                            ? 'text-text-primary border-text-muted'
+                            : 'text-text-muted border-transparent hover:text-text-secondary'
                             }`}
                     >
-                        <span className="relative z-10">{item.label}</span>
-
-                        {/* Bottom Line Indicator - Shows on active */}
-                        {activeTab === item.id && (
-                            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-brand-500" />
-                        )}
-
-                        {/* Bottom Line Indicator - Shows on hover (only if not active) */}
-                        {activeTab !== item.id && (
-                            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-text-muted opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-                        )}
+                        {item.label}
                     </button>
                 ))}
             </nav>
@@ -56,7 +46,7 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
 
                 <button
                     onClick={onLogout}
-                    className="group flex items-center gap-2  text-2xs   text-text-muted hover:text-white transition-colors border border-border hover:border-white/20 px-3 py-1.5 bg-bg-input hover:bg-white/10"
+                    className="group flex items-center gap-2 rounded-xl text-2xs   text-text-muted hover:text-white transition-colors border border-none hover:border-white/20 px-3 py-1.5 bg-bg-input hover:bg-white/10"
                 >
                     <span>DISCONNECT</span>
                 </button>
