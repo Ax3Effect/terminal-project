@@ -330,7 +330,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
                 accessor: 'status',
                 render: (row: Strategy) => (
                     <span className="text-long bg-long/20 px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit">
-                        <div className="w-1.5 h-1.5 rounded-full bg-long animate-pulse"></div>
+                        <div className="w-1.5 h-1.5 rounded-full bg-long"></div>
                         {row.status}
                     </span>
                 )

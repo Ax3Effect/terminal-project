@@ -50,13 +50,6 @@ const TradeDashboard = () => {
 
             {/* Left Section: Resizable Chart + BottomPanel */}
             <div className="flex-1 flex flex-col gap-1 min-w-0">
-                {/* Header - fixed */}
-                <TradeHeader
-                    activeExchange={activeExchange}
-                    setActiveExchange={setActiveExchange}
-                    activeTicker={activeTicker}
-                    setActiveTicker={setActiveTicker}
-                />
 
                 {/* Resizable vertical split: Chart + BottomPanel */}
                 <Group
@@ -77,8 +70,15 @@ const TradeDashboard = () => {
                     {/* Top: Chart + Orderbook */}
                     <Panel id="chart-panel" defaultSize="70%" minSize="25%" maxSize="85%">
                         <div className="h-full flex gap-1">
-                            {/* Chart */}
+                            {/* Chart with Header */}
                             <div className="flex-1 min-w-0 h-full flex flex-col">
+                                {/* Header - matches chart width */}
+                                <TradeHeader
+                                    activeExchange={activeExchange}
+                                    setActiveExchange={setActiveExchange}
+                                    activeTicker={activeTicker}
+                                    setActiveTicker={setActiveTicker}
+                                />
                                 <TradeChart
                                     activeExchange={activeExchange}
                                     activeTicker={activeTicker}

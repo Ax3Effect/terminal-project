@@ -177,7 +177,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
             {/* Header */}
             <div className="flex items-center justify-between mb-5">
                 <div>
-                    <h2 className="text-sm font-medium text-text-primary">Deploy Hedged Market Maker</h2>
+                    <h2 className="text-sm font-medium text-text-primary">Hedged Market Maker</h2>
                     <p className="text-2xs text-text-muted mt-0.5">Volume farming with instant delta hedge • OI rewards + Trading activity</p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -515,8 +515,8 @@ const HedgedMM = () => {
                                             <tr key={strategy.id} className="hover:bg-bg-hover/50 transition-colors">
                                                 <td className="px-6 py-4">
                                                     <div className="flex items-center gap-2">
-                                                        <div className={`w-2 h-2 rounded-full ${strategy.status === 'running' ? 'bg-long animate-pulse' :
-                                                                strategy.status === 'paused' ? 'bg-accent-yellow' : 'bg-short'
+                                                        <div className={`w-2 h-2 rounded-full ${strategy.status === 'running' ? 'bg-long ' :
+                                                            strategy.status === 'paused' ? 'bg-accent-yellow' : 'bg-short'
                                                             }`} />
                                                         <span className="font-semibold text-sm">{strategy.config.asset}/USD</span>
                                                     </div>
@@ -564,8 +564,8 @@ const HedgedMM = () => {
                                                         <button
                                                             onClick={() => handleToggle(strategy.id)}
                                                             className={`p-1.5 rounded-lg transition-colors ${strategy.status === 'running'
-                                                                    ? 'hover:bg-accent-yellow/10 text-text-muted hover:text-accent-yellow'
-                                                                    : 'hover:bg-long/10 text-text-muted hover:text-long'
+                                                                ? 'hover:bg-accent-yellow/10 text-text-muted hover:text-accent-yellow'
+                                                                : 'hover:bg-long/10 text-text-muted hover:text-long'
                                                                 }`}
                                                         >
                                                             {strategy.status === 'running' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
