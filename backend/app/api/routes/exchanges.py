@@ -1,15 +1,87 @@
 from fastapi import APIRouter, HTTPException
+from sqlmodel import select
 
+from app.api.deps import CurrentPrivyUser, SessionDep
+from app.core.encryption import decrypt_secret
+from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.exceptions import ExchangeError
 from app.exchanges.service import ExchangeService
+from app.models import Exchange, ExchangeAccountPublic, ExchangeCredential, ExchangePublic
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
 service = ExchangeService()
 
 
-@router.get("")
-async def list_exchanges() -> list[str]:
-    return service.list_exchanges()
+def _ensure_exchange(session: SessionDep, slug: str) -> Exchange:
+    exchange = session.exec(select(Exchange).where(Exchange.slug == slug)).first()
+    if exchange:
+        return exchange
+    seed = get_exchange_seed(slug)
+    if seed is None:
+        raise HTTPException(status_code=404, detail="Unknown exchange")
+    exchange = Exchange(
+        slug=seed["slug"],
+        name=seed["name"],
+        status=seed["status"],
+        base_url=seed["base_url"],
+    )
+    session.add(exchange)
+    session.commit()
+    session.refresh(exchange)
+    return exchange
+
+
+def _mask_secret(value: str | None) -> str | None:
+    if not value:
+        return None
+    if len(value) <= 8:
+        return "*" * len(value)
+    return f"{value[:4]}...{value[-4:]}"
+
+
+@router.get("", response_model=list[ExchangePublic])
+async def list_exchanges(session: SessionDep) -> list[ExchangePublic]:
+    exchanges: list[ExchangePublic] = []
+    for seed in SUPPORTED_EXCHANGES:
+        exchange = _ensure_exchange(session, seed["slug"])
+        exchanges.append(ExchangePublic.model_validate(exchange))
+    return exchanges
+
+
+@router.get("/linked", response_model=list[ExchangeAccountPublic])
+async def list_linked_exchanges(
+    session: SessionDep, current_user: CurrentPrivyUser
+) -> list[ExchangeAccountPublic]:
+    response: list[ExchangeAccountPublic] = []
+    for seed in SUPPORTED_EXCHANGES:
+        exchange = _ensure_exchange(session, seed["slug"])
+        credential = session.exec(
+            select(ExchangeCredential)
+            .where(ExchangeCredential.user_id == current_user.id)
+            .where(ExchangeCredential.exchange_id == exchange.id)
+        ).first()
+        connected = credential is not None
+        api_key_hint = None
+        if credential:
+            api_key_hint = _mask_secret(decrypt_secret(credential.api_key_encrypted))
+        response.append(
+            ExchangeAccountPublic(
+                id=seed["slug"],
+                name=seed["name"],
+                status="connected" if connected else "disconnected",
+                equity=0.0,
+                u_pnl=0.0,
+                r_pnl=0.0,
+                points_label=seed["points_label"],
+                points_value="0",
+                color=seed["color"],
+                balance="$0.00",
+                api_key=api_key_hint,
+                bias=None,
+                logo_file=seed["logo_file"],
+            )
+        )
+    return response
 
 
 @router.get("/{exchange}/health")

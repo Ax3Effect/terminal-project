@@ -4,10 +4,12 @@ from typing import Any
 
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.extended import ExtendedExchangeConnector
+from app.exchanges.variational import VariationalOmniConnector
 from app.exchanges.types import ExchangeCredentials, ExtendedExchangeCredentials
 
 EXCHANGE_CONNECTORS: dict[str, type[ExchangeConnector]] = {
     "extended": ExtendedExchangeConnector,
+    "variational-omni": VariationalOmniConnector,
 }
 
 

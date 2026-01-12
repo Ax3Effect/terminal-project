@@ -2,6 +2,8 @@ from sqlmodel import Session, create_engine, select
 
 from app import crud
 from app.core.config import settings
+from app.exchanges.catalog import SUPPORTED_EXCHANGES
+from app.models import Exchange
 from app.models import User, UserCreate
 
 engine = create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
@@ -31,3 +33,18 @@ def init_db(session: Session) -> None:
             is_superuser=True,
         )
         user = crud.create_user(session=session, user_create=user_in)
+
+    for seed in SUPPORTED_EXCHANGES:
+        exchange = session.exec(
+            select(Exchange).where(Exchange.slug == seed["slug"])
+        ).first()
+        if exchange is None:
+            session.add(
+                Exchange(
+                    slug=seed["slug"],
+                    name=seed["name"],
+                    status=seed["status"],
+                    base_url=seed["base_url"],
+                )
+            )
+    session.commit()

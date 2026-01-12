@@ -1,16 +1,18 @@
 from collections.abc import Generator
-from typing import Annotated
+import secrets
+from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.core import security
 from app.core.config import settings
 from app.core.db import engine
+from app.core.privy import PrivyTokenError, decode_privy_jwt
 from app.models import TokenPayload, User
 
 reusable_oauth2 = OAuth2PasswordBearer(
@@ -55,3 +57,100 @@ def get_current_active_superuser(current_user: CurrentUser) -> User:
             status_code=403, detail="The user doesn't have enough privileges"
         )
     return current_user
+
+
+def _normalize_privy_email(payload: dict[str, Any]) -> str | None:
+    email = payload.get("email")
+    if isinstance(email, dict):
+        email = email.get("address")
+    if isinstance(email, str) and email:
+        return email
+    user = payload.get("user")
+    if isinstance(user, dict):
+        user_email = user.get("email")
+        if isinstance(user_email, dict):
+            return user_email.get("address")
+        if isinstance(user_email, str):
+            return user_email
+    return None
+
+
+def _normalize_privy_name(payload: dict[str, Any]) -> str | None:
+    name = payload.get("name")
+    if isinstance(name, str) and name:
+        return name
+    user = payload.get("user")
+    if isinstance(user, dict):
+        profile = user.get("profile")
+        if isinstance(profile, dict):
+            display_name = profile.get("name")
+            if isinstance(display_name, str):
+                return display_name
+    return None
+
+
+def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User:
+    external_id = payload.get("sub")
+    if not external_id or not isinstance(external_id, str):
+        raise HTTPException(status_code=403, detail="Invalid Privy token subject")
+    statement = select(User).where(User.external_id == external_id)
+    user = session.exec(statement).first()
+    email = _normalize_privy_email(payload)
+    full_name = _normalize_privy_name(payload)
+    if user:
+        update_fields: dict[str, Any] = {}
+        if email and user.email != email:
+            update_fields["email"] = email
+        if full_name and user.full_name != full_name:
+            update_fields["full_name"] = full_name
+        if update_fields:
+            user.sqlmodel_update(update_fields)
+            session.add(user)
+            session.commit()
+            session.refresh(user)
+        return user
+
+    if email:
+        email_statement = select(User).where(User.email == email)
+        email_user = session.exec(email_statement).first()
+        if email_user:
+            email_user.external_id = external_id
+            email_user.auth_provider = "privy"
+            if full_name and email_user.full_name != full_name:
+                email_user.full_name = full_name
+            session.add(email_user)
+            session.commit()
+            session.refresh(email_user)
+            return email_user
+
+    derived_email = email or f"{external_id}@privy.local"
+    random_password = security.get_password_hash(secrets.token_urlsafe(32))
+    user = User(
+        email=derived_email,
+        hashed_password=random_password,
+        auth_provider="privy",
+        external_id=external_id,
+        full_name=full_name,
+        is_active=True,
+    )
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def get_current_privy_user(session: SessionDep, token: TokenDep) -> User:
+    try:
+        payload = decode_privy_jwt(token)
+    except PrivyTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    user = _get_or_create_privy_user(session, payload)
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="Inactive user")
+    return user
+
+
+CurrentPrivyUser = Annotated[User, Depends(get_current_privy_user)]

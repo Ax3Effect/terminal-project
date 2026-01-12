@@ -8,7 +8,12 @@ from app.exchanges.exceptions import (
 )
 from app.exchanges.extended import ExtendedExchangeConnector
 from app.exchanges.market_maker import MarketMakerConfig, run_market_maker
-from app.exchanges.registry import get_connector, get_connector_from_settings, list_exchange_names
+from app.exchanges.registry import (
+    get_connector,
+    get_connector_from_settings,
+    list_exchange_names,
+)
+from app.exchanges.variational import VariationalOmniConnector
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import (
     Balance,
@@ -65,4 +70,5 @@ __all__ = [
     "TimeInForce",
     "Trade",
     "run_market_maker",
+    "VariationalOmniConnector",
 ]

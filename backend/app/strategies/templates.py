@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+from app.models import StrategyTemplate
+
+STRATEGY_TEMPLATES: list[StrategyTemplate] = [
+    StrategyTemplate(
+        id="strat-01",
+        title="Cross-Venue Basis",
+        subtitle="Perp-Perp Arbitrage",
+        venues=["Extended Exchange", "Variational Omni Exchange"],
+        type="MARKET_MAKING",
+        risk_level="LOW",
+        min_capital=100,
+        est_yield="Variance Capture",
+        description=(
+            "Captures basis spread between identical assets on different venues. "
+            "Long Venue A / Short Venue B to neutralize delta while farming points."
+        ),
+        infra_req="Tokyo",
+    ),
+    StrategyTemplate(
+        id="strat-02",
+        title="Omni Market Maker",
+        subtitle="Latency-Optimized Quoting",
+        venues=["Extended Exchange", "Variational Omni Exchange"],
+        type="JIT",
+        risk_level="LOW",
+        min_capital=10,
+        est_yield="Maker Rebates + Points",
+        description=(
+            "Deploys adaptive quotes across both exchanges to optimize activity "
+            "points while staying delta-neutral."
+        ),
+        infra_req="Global",
+    ),
+]

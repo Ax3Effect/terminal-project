@@ -1,14 +1,47 @@
 from fastapi import APIRouter
 
-from app.api.routes import exchanges, items, login, private, users, utils
+from app.api.routes import (
+    accounts,
+    auth,
+    bots,
+    dashboard,
+    exchanges,
+    funding,
+    items,
+    keys,
+    login,
+    orders,
+    positions,
+    private,
+    referrals,
+    risk,
+    strategies,
+    strategy_templates,
+    trades,
+    users,
+    utils,
+)
 from app.core.config import settings
 
 api_router = APIRouter()
 api_router.include_router(login.router)
+api_router.include_router(auth.router)
 api_router.include_router(users.router)
 api_router.include_router(utils.router)
 api_router.include_router(items.router)
 api_router.include_router(exchanges.router)
+api_router.include_router(keys.router)
+api_router.include_router(strategies.router)
+api_router.include_router(bots.router)
+api_router.include_router(dashboard.router)
+api_router.include_router(positions.router)
+api_router.include_router(orders.router)
+api_router.include_router(trades.router)
+api_router.include_router(accounts.router)
+api_router.include_router(strategy_templates.router)
+api_router.include_router(funding.router)
+api_router.include_router(referrals.router)
+api_router.include_router(risk.router)
 
 
 if settings.ENVIRONMENT == "local":

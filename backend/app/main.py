@@ -4,7 +4,12 @@ from fastapi.routing import APIRoute
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
+from app.bots.orchestrator import start_bot
 from app.core.config import settings
+from app.core.db import engine
+from app.exchanges.catalog import SUPPORTED_EXCHANGES
+from app.models import BotRun, BotStatus, Exchange
+from sqlmodel import Session, select
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -31,3 +36,27 @@ if settings.all_cors_origins:
     )
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+
+@app.on_event("startup")
+async def startup_event() -> None:
+    with Session(engine) as session:
+        for seed in SUPPORTED_EXCHANGES:
+            exchange = session.exec(
+                select(Exchange).where(Exchange.slug == seed["slug"])
+            ).first()
+            if exchange is None:
+                session.add(
+                    Exchange(
+                        slug=seed["slug"],
+                        name=seed["name"],
+                        status=seed["status"],
+                        base_url=seed["base_url"],
+                    )
+                )
+        session.commit()
+        running_bots = session.exec(
+            select(BotRun).where(BotRun.status == BotStatus.RUNNING)
+        ).all()
+    for bot in running_bots:
+        await start_bot(bot.id)

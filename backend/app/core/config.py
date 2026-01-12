@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     EXTENDED_EXCHANGE_PUBLIC_KEY: str | None = None
     EXTENDED_EXCHANGE_PRIVATE_KEY: str | None = None
     EXTENDED_EXCHANGE_VAULT: int | None = None
+    PRIVY_JWKS_URL: HttpUrl | None = None
+    PRIVY_ISSUER: str | None = None
+    PRIVY_AUDIENCE: str | None = None
+    CREDENTIAL_ENCRYPTION_KEY: str | None = None
     POSTGRES_SERVER: str
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str

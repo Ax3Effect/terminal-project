@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlmodel import Session, select
+
+from app.core.db import engine
+from app.exchanges.market_maker import MarketMakerConfig, run_market_maker
+from app.exchanges.service import ExchangeService
+from app.models import BotRun, BotStatus, Exchange, ExchangeCredential, Strategy
+
+
+@dataclass
+class BotHandle:
+    task: asyncio.Task[None]
+    stop_event: asyncio.Event
+
+
+_BOT_HANDLES: dict[uuid.UUID, BotHandle] = {}
+
+
+def _update_bot_status(
+    bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
+) -> None:
+    with Session(engine) as session:
+        bot_run = session.get(BotRun, bot_run_id)
+        if not bot_run:
+            return
+        bot_run.status = status
+        if status == BotStatus.RUNNING:
+            bot_run.last_heartbeat_at = datetime.now(timezone.utc)
+        if status == BotStatus.STOPPED:
+            bot_run.stopped_at = datetime.now(timezone.utc)
+        if error:
+            bot_run.error_message = error
+        session.add(bot_run)
+        session.commit()
+
+
+def _build_mm_config(config: dict[str, Any]) -> MarketMakerConfig | None:
+    market = config.get("market")
+    order_size = config.get("order_size")
+    if not market or not order_size:
+        return None
+    return MarketMakerConfig(
+        market=str(market),
+        levels=int(config.get("levels", 2)),
+        price_offset_bps=config.get("price_offset_bps", 30),
+        order_size=order_size,
+        reprice_tolerance_bps=config.get("reprice_tolerance_bps", 5),
+        post_only=bool(config.get("post_only", True)),
+        reduce_only=bool(config.get("reduce_only", False)),
+        price_increment=config.get("price_increment"),
+    )
+
+
+async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
+    while not stop_event.is_set():
+        _update_bot_status(bot_run_id, BotStatus.RUNNING)
+        await asyncio.sleep(10)
+
+
+async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
+    exchange_service = ExchangeService()
+    with Session(engine) as session:
+        bot_run = session.get(BotRun, bot_run_id)
+        if not bot_run:
+            return
+        strategy = session.get(Strategy, bot_run.strategy_id)
+        if not strategy:
+            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
+            return
+        exchange = session.get(Exchange, strategy.exchange_id)
+        if not exchange:
+            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
+            return
+        credential = session.exec(
+            select(ExchangeCredential)
+            .where(ExchangeCredential.user_id == strategy.user_id)
+            .where(ExchangeCredential.exchange_id == exchange.id)
+        ).first()
+        if not credential:
+            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+            return
+        strategy_config = strategy.config or {}
+        dry_run = bool(strategy_config.get("dry_run", True))
+
+    if dry_run:
+        await _heartbeat_loop(bot_run_id, stop_event)
+        return
+
+    mm_config = _build_mm_config(strategy_config)
+    if mm_config is None:
+        _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+        return
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange.slug, credential
+        ) as connector:
+            await run_market_maker(connector, mm_config, stop_event=stop_event)
+    except Exception as exc:  # pragma: no cover - runtime guard
+        _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+        return
+
+    _update_bot_status(bot_run_id, BotStatus.STOPPED)
+
+
+async def start_bot(bot_run_id: uuid.UUID) -> None:
+    if bot_run_id in _BOT_HANDLES:
+        return
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(_bot_loop(bot_run_id, stop_event))
+    _BOT_HANDLES[bot_run_id] = BotHandle(task=task, stop_event=stop_event)
+
+
+async def stop_bot(bot_run_id: uuid.UUID) -> None:
+    handle = _BOT_HANDLES.get(bot_run_id)
+    if not handle:
+        return
+    handle.stop_event.set()
+    await handle.task
+    _BOT_HANDLES.pop(bot_run_id, None)
