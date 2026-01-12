@@ -17,6 +17,7 @@ import ReferralDashboard from './ReferralDashboard';
 import TradeDashboard from './TradeDashboard';
 import Funding from './Funding';
 import HedgedMM from './execution/HedgedMM';
+import FundingArbitrage from './execution/FundingArbitrage';
 import { Strategy, ExchangeAccount } from '../types/types';
 
 interface DashboardProps {
@@ -53,6 +54,8 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                 return <Funding />;
             case 'hedged-mm':
                 return <HedgedMM />;
+            case 'funding-arb':
+                return <FundingArbitrage />;
             case 'agency':
                 return <ReferralDashboard />;
             case 'factory':
@@ -149,6 +152,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             case 'portfolio':
             case 'funding':
             case 'hedged-mm':
+            case 'funding-arb':
                 return 'w-full h-full p-0 overflow-hidden';
             default:
                 return 'p-6 lg:p-10 max-w-7xl mx-auto w-full h-full overflow-y-auto no-scrollbar';

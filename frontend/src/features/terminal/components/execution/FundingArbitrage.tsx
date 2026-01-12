@@ -1,375 +1,670 @@
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
-    RefreshCw,
-    Info,
+    Play,
+    Pause,
+    Shield,
     ChevronDown,
+    X,
+    AlertTriangle,
+    Calculator,
+    Wallet,
     TrendingUp,
     Zap,
-    Target
+    ShieldAlert,
+    Info,
+    Clock,
+    Activity
 } from 'lucide-react';
+import { EXCHANGE_ACCOUNTS } from '../../data/constants';
+import TablePanel, { TabConfig } from '../common/TablePanel';
 
-// --- Types ---
-interface FundingRate {
-    r1h: number;
-    r8h: number;
-    r1d: number;
-    rYear: number;
-}
-
-type TimePeriod = '1h' | '1d' | '8h' | '1y';
-
-interface ArbOpportunity {
-    id: string;
+// ==========================================
+// Types
+// ==========================================
+interface StrategyConfig {
     asset: string;
-    longEx: string;
-    shortEx: string;
-    funding: FundingRate;
-    maxLevLong: number;
-    maxLevShort: number;
-    spread: number;
-    oiLong: number;
-    oiShort: number;
-    volume: number;
+    longExchange: string;
+    shortExchange: string;
+    positionSize: number;
+    targetLeverage: number;
+    portfolioStopLoss: number;
 }
 
-// --- Constants ---
-const EXCHANGE_LOGOS: Record<string, string> = {
-    'Extended Exchange': '/exchanges/ExtendedTerminalLogoMini.png',
-    'Variational Omni Exchange': '/exchanges/VariationalTerminalLogoMini.png',
+interface ActiveStrategy {
+    id: string;
+    config: StrategyConfig;
+    status: 'running' | 'paused' | 'waiting' | 'error';
+    currentSpread: number;
+    entrySpread: number;
+    fundingEarned: number;
+    positionSizeLong: number;
+    positionSizeShort: number;
+    unrealizedPnl: number;
+    nextFunding: string;
+    uptime: string;
+}
+
+// ==========================================
+// Mock Data
+// ==========================================
+const ASSETS = ['BTC', 'ETH', 'SOL', 'AVAX', 'SUI', 'ARB', 'OP', 'LINK'];
+
+const MOCK_STRATEGIES: ActiveStrategy[] = [
+    {
+        id: 'fa-1',
+        config: {
+            asset: 'BTC',
+            longExchange: 'extended',
+            shortExchange: 'variational-omni',
+            positionSize: 50000,
+            targetLeverage: 3,
+            portfolioStopLoss: 5,
+        },
+        status: 'running',
+        currentSpread: 0.18,
+        entrySpread: 0.12,
+        fundingEarned: 342.50,
+        positionSizeLong: 50000,
+        positionSizeShort: -50000,
+        unrealizedPnl: 89.20,
+        nextFunding: '2h 14m',
+        uptime: '5d 8h',
+    },
+    {
+        id: 'fa-2',
+        config: {
+            asset: 'ETH',
+            longExchange: 'variational-omni',
+            shortExchange: 'extended',
+            positionSize: 30000,
+            targetLeverage: 5,
+            portfolioStopLoss: 3,
+        },
+        status: 'waiting',
+        currentSpread: 0.28,
+        entrySpread: 0,
+        fundingEarned: 0,
+        positionSizeLong: 0,
+        positionSizeShort: 0,
+        unrealizedPnl: 0,
+        nextFunding: '2h 14m',
+        uptime: '12h 45m',
+    },
+];
+
+// Fee/rate structure per exchange (mock)
+const EXCHANGE_RATES: Record<string, { fundingInterval: string; avgRate: number; maxLev: number }> = {
+    'extended': { fundingInterval: '8h', avgRate: 0.008, maxLev: 10 },
+    'variational-omni': { fundingInterval: '1h', avgRate: 0.012, maxLev: 25 },
 };
 
-const EXCHANGE_MAX_LEVERAGE: Record<string, number> = {
-    'Extended Exchange': 10,
-    'Variational Omni Exchange': 25,
+// Backtest data for each asset (mock historical performance)
+const BACKTEST_DATA: Record<string, { r1d: number; r7d: number; r30d: number }> = {
+    'BTC': { r1d: 0.042, r7d: 0.31, r30d: 1.28 },
+    'ETH': { r1d: 0.038, r7d: 0.28, r30d: 1.15 },
+    'SOL': { r1d: 0.065, r7d: 0.48, r30d: 1.95 },
+    'AVAX': { r1d: 0.055, r7d: 0.42, r30d: 1.68 },
+    'SUI': { r1d: 0.072, r7d: 0.52, r30d: 2.15 },
+    'ARB': { r1d: 0.048, r7d: 0.35, r30d: 1.42 },
+    'OP': { r1d: 0.051, r7d: 0.38, r30d: 1.55 },
+    'LINK': { r1d: 0.044, r7d: 0.32, r30d: 1.32 },
 };
 
-// --- Mock Data Generator ---
-const generateOpportunities = (): ArbOpportunity[] => {
-    const assets = ['BTC', 'ETH', 'SOL', 'AVAX', 'SUI', 'ARB', 'OP', 'LINK', 'DOGE', 'PEPE'];
-    const exchanges = ['Extended Exchange', 'Variational Omni Exchange'];
+// ==========================================
+// Strategy Configuration Panel
+// ==========================================
+interface ConfigPanelProps {
+    onDeploy: (config: StrategyConfig) => void;
+}
 
-    return assets.map((asset, i) => {
-        const longEx = exchanges[Math.floor(Math.random() * exchanges.length)];
-        let shortEx = exchanges[Math.floor(Math.random() * exchanges.length)];
-        while (shortEx === longEx) shortEx = exchanges[Math.floor(Math.random() * exchanges.length)];
+const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
+    const [config, setConfig] = useState<StrategyConfig>({
+        asset: 'BTC',
+        longExchange: 'extended',
+        shortExchange: 'variational-omni',
+        positionSize: 25000,
+        targetLeverage: 3,
+        portfolioStopLoss: 5,
+    });
+
+    const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
+
+    // Get selected exchanges
+    const longEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.longExchange);
+    const shortEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.shortExchange);
+    const longRates = EXCHANGE_RATES[config.longExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
+    const shortRates = EXCHANGE_RATES[config.shortExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
+
+    // Calculate derived values
+    const calculations = useMemo(() => {
+        const totalEquity = (longEx?.equity || 0) + (shortEx?.equity || 0);
+        const effectiveLeverage = totalEquity > 0 ? (config.positionSize * 2) / totalEquity : 0;
+
+        // Estimated funding income per day (combined rate from both sides)
+        const avgCombinedRate = (longRates.avgRate + shortRates.avgRate) / 2;
+        const periodsPerDay = 24 / 8; // Using 8h as baseline
+        const dailyFundingIncome = config.positionSize * (avgCombinedRate / 100) * periodsPerDay;
+        const monthlyFundingIncome = dailyFundingIncome * 30;
+        const annualizedAPR = totalEquity > 0 ? (monthlyFundingIncome * 12 / totalEquity) * 100 : 0;
+
+        // Spread analysis
+        const currentSpread = 0.15 + Math.random() * 0.1; // Mock: 0.15-0.25%
+        const optimalEntry = 0.12; // Target spread for entry
+        const spreadDelta = currentSpread - optimalEntry;
+
+        // Stop loss value
+        const stopLossValue = totalEquity * (config.portfolioStopLoss / 100);
 
         return {
-            id: `arb-${i}`,
-            asset,
-            longEx,
-            shortEx,
-            funding: {
-                r1h: (Math.random() * 0.005),
-                r1d: (Math.random() * 0.03),
-                r8h: (Math.random() * 0.04),
-                rYear: (Math.random() * 40 + 5),
-            },
-            maxLevLong: EXCHANGE_MAX_LEVERAGE[longEx] || 10,
-            maxLevShort: EXCHANGE_MAX_LEVERAGE[shortEx] || 10,
-            spread: Math.random() * 0.15 + 0.01,
-            oiLong: Math.random() * 100 + 5,
-            oiShort: Math.random() * 80 + 5,
-            volume: Math.random() * 500 + 20
+            totalEquity,
+            effectiveLeverage,
+            dailyFundingIncome,
+            monthlyFundingIncome,
+            annualizedAPR,
+            currentSpread,
+            optimalEntry,
+            spreadDelta,
+            stopLossValue,
         };
-    }).sort((a, b) => b.funding.rYear - a.funding.rYear);
-};
+    }, [config, longEx, shortEx, longRates, shortRates]);
 
-// ==========================================
-// Stat Card Component
-// ==========================================
-interface StatCardProps {
-    label: string;
-    value: string;
-    subValue?: string;
-    icon?: React.ReactNode;
-    highlight?: boolean;
-}
-
-const StatCard = ({ label, value, subValue, icon, highlight }: StatCardProps) => (
-    <div className={`bg-bg-primary rounded-xl p-4 ${highlight ? 'ring-1 ring-brand-500/30' : ''}`}>
-        <div className="flex items-center justify-between mb-2">
-            <span className="text-2xs text-text-muted font-medium uppercase tracking-wide">{label}</span>
-            {icon && <span className="text-text-muted">{icon}</span>}
-        </div>
-        <div className="flex items-baseline gap-2">
-            <span className={`text-xl font-semibold tabular-nums ${highlight ? 'text-brand-400' : 'text-text-primary'}`}>
-                {value}
-            </span>
-            {subValue && (
-                <span className="text-2xs font-medium text-text-muted">{subValue}</span>
-            )}
-        </div>
-    </div>
-);
-
-// ==========================================
-// Main Funding Component
-// ==========================================
-const Funding = () => {
-    const [data, setData] = useState<ArbOpportunity[]>([]);
-    const [amounts, setAmounts] = useState<Record<string, string>>({});
-    const [hoveredRow, setHoveredRow] = useState<string | null>(null);
-    const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1y');
-    const [showPeriodDropdown, setShowPeriodDropdown] = useState(false);
-
-    useEffect(() => {
-        setData(generateOpportunities());
-    }, []);
-
-    const handleRefresh = () => setData(generateOpportunities());
-
-    const handleAmountChange = (id: string, value: string) => {
-        setAmounts(prev => ({ ...prev, [id]: value }));
-    };
-
-    const formatPercent = (val: number) => `${val.toFixed(4)}%`;
-    const formatApr = (val: number) => `${val.toFixed(2)}%`;
-
-    const getFundingRate = (funding: FundingRate, period: TimePeriod): number => {
-        switch (period) {
-            case '1h': return funding.r1h;
-            case '1d': return funding.r1d;
-            case '8h': return funding.r8h;
-            case '1y': return funding.rYear;
+    const handleDeploy = () => {
+        if (config.longExchange !== config.shortExchange) {
+            onDeploy(config);
         }
     };
 
-    const formatFundingRate = (val: number, period: TimePeriod): string => {
-        return period === '1y' ? formatApr(val) : formatPercent(val);
-    };
-
-    // Calculate summary stats
-    const avgApr = data.length > 0 ? data.reduce((sum, d) => sum + d.funding.rYear, 0) / data.length : 0;
-    const bestApr = data.length > 0 ? Math.max(...data.map(d => d.funding.rYear)) : 0;
-    const totalVolume = data.reduce((sum, d) => sum + d.volume, 0);
+    const isValid = config.longExchange !== config.shortExchange && calculations.effectiveLeverage <= 10;
 
     return (
-        <div className="h-full flex flex-col gap-1 p-1 bg-bg-secondary overflow-hidden">
-            {/* Header Stats Row */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1 shrink-0">
-                <StatCard
-                    label="Best APR"
-                    value={`${bestApr.toFixed(1)}%`}
-                    subValue="annualized"
-                    icon={<TrendingUp className="w-3.5 h-3.5 text-brand-500" />}
-                    highlight
-                />
-                <StatCard
-                    label="Avg APR"
-                    value={`${avgApr.toFixed(1)}%`}
-                    icon={<Target className="w-3.5 h-3.5" />}
-                />
-                <StatCard
-                    label="Active Opportunities"
-                    value={`${data.length}`}
-                    subValue="pairs"
-                    icon={<Zap className="w-3.5 h-3.5" />}
-                />
-                <StatCard
-                    label="Total Volume (24h)"
-                    value={`$${(totalVolume / 1000).toFixed(1)}B`}
-                    icon={<Info className="w-3.5 h-3.5" />}
-                />
+        <div className="bg-bg-primary rounded-xl p-5">
+            {/* Header */}
+            <div className="flex items-center justify-between mb-5">
+                <div>
+                    <h2 className="text-sm font-medium text-text-primary">Funding Arbitrage</h2>
+                    <p className="text-2xs text-text-muted mt-0.5">Auto-enter at optimal spread • Delta neutral funding capture</p>
+                </div>
+                <div className="flex items-center gap-2">
+                    <span className="text-2xs text-long bg-long/10 px-2 py-1 rounded-md flex items-center gap-1.5">
+                        <Activity className="w-3 h-3" />
+                        Spread: {calculations.currentSpread.toFixed(2)}%
+                    </span>
+                </div>
             </div>
 
-            {/* Main Table */}
-            <div className="flex-1 bg-bg-primary rounded-xl overflow-hidden flex flex-col min-h-0">
-                {/* Table Header */}
-                <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-                    <div className="flex items-center gap-3">
-                        <h2 className="text-xs font-medium text-text-secondary">Funding Arbitrage Scanner</h2>
-                        <span className="text-2xs text-text-muted px-2 py-0.5 bg-bg-input rounded-md">
-                            Delta Neutral
-                        </span>
-                    </div>
-                    <button
-                        onClick={handleRefresh}
-                        className="p-1.5 hover:bg-bg-hover rounded-lg transition-colors"
-                    >
-                        <RefreshCw className="w-4 h-4 text-text-muted hover:text-text-primary" />
-                    </button>
-                </div>
-
-                {/* Table */}
-                <div className="flex-1 overflow-auto">
-                    <table className="w-full text-left">
-                        <thead className="sticky top-0 z-10">
-                            <tr className="bg-bg-input text-2xs uppercase text-text-muted font-medium">
-                                <th className="p-3 pl-4">Asset</th>
-                                <th className="p-3">Long</th>
-                                <th className="p-3">Short</th>
-                                <th className="p-3 text-right">Spread</th>
-                                <th className="p-3 text-right">
-                                    <div className="flex items-center justify-end gap-1.5 relative">
-                                        <span>Funding</span>
-                                        <button
-                                            onClick={() => setShowPeriodDropdown(!showPeriodDropdown)}
-                                            className="flex items-center gap-1 px-1.5 py-0.5 bg-bg-tertiary hover:bg-bg-hover rounded transition-colors"
-                                        >
-                                            <span className="text-brand-400 font-medium">{selectedPeriod.toUpperCase()}</span>
-                                            <ChevronDown className="w-3 h-3" />
-                                        </button>
-                                        {showPeriodDropdown && (
-                                            <div className="absolute top-full right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-50 overflow-hidden">
-                                                {(['1h', '1d', '8h', '1y'] as TimePeriod[]).map((period) => (
-                                                    <button
-                                                        key={period}
-                                                        onClick={() => {
-                                                            setSelectedPeriod(period);
-                                                            setShowPeriodDropdown(false);
-                                                        }}
-                                                        className={`w-full px-4 py-2 text-left text-2xs hover:bg-bg-hover transition-colors ${selectedPeriod === period ? 'bg-bg-hover text-brand-400' : 'text-text-secondary'
-                                                            }`}
-                                                    >
-                                                        {period.toUpperCase()}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        )}
+            <div className="grid grid-cols-12 gap-5">
+                {/* Left Section: Configuration */}
+                <div className="col-span-5 space-y-4">
+                    {/* Asset & Exchanges Row */}
+                    <div className="grid grid-cols-3 gap-3">
+                        {/* Asset */}
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                            <div className="relative">
+                                <button
+                                    onClick={() => setAssetDropdownOpen(!assetDropdownOpen)}
+                                    className="w-full flex items-center justify-between px-3 py-2 bg-bg-input border border-border rounded-lg text-sm font-medium"
+                                >
+                                    <span>{config.asset}</span>
+                                    <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
+                                </button>
+                                {assetDropdownOpen && (
+                                    <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-30 max-h-48 overflow-y-auto">
+                                        {ASSETS.map(asset => (
+                                            <button
+                                                key={asset}
+                                                onClick={() => {
+                                                    setConfig({ ...config, asset });
+                                                    setAssetDropdownOpen(false);
+                                                }}
+                                                className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
+                                                    }`}
+                                            >
+                                                {asset}/USD
+                                            </button>
+                                        ))}
                                     </div>
-                                </th>
-                                <th className="p-3 text-right">OI (L/S)</th>
-                                <th className="p-3 text-right">Vol</th>
-                                <th className="p-3 text-center min-w-[260px]">Execute</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                            {data.map((row) => (
-                                <tr key={row.id} className="hover:bg-bg-hover/50 transition-colors">
-                                    {/* Asset */}
-                                    <td className="p-3 pl-4">
-                                        <span className="font-semibold text-sm text-text-primary">{row.asset}</span>
-                                    </td>
+                                )}
+                            </div>
+                        </div>
 
-                                    {/* Long Exchange */}
-                                    <td className="p-3">
-                                        <div className="flex items-center gap-2">
-                                            <img
-                                                src={EXCHANGE_LOGOS[row.longEx] || EXCHANGE_LOGOS['Extended Exchange']}
-                                                alt={row.longEx}
-                                                className="w-5 h-5 rounded-full object-cover"
-                                            />
-                                            <span className="text-2xs text-long font-medium">{row.maxLevLong}x</span>
-                                        </div>
-                                    </td>
+                        {/* Long Exchange */}
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Long Exchange</label>
+                            <select
+                                value={config.longExchange}
+                                onChange={(e) => setConfig({ ...config, longExchange: e.target.value })}
+                                className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
+                            >
+                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                    <option key={ex.id} value={ex.id}>{ex.name}</option>
+                                ))}
+                            </select>
+                        </div>
 
-                                    {/* Short Exchange */}
-                                    <td className="p-3">
-                                        <div className="flex items-center gap-2">
-                                            <img
-                                                src={EXCHANGE_LOGOS[row.shortEx] || EXCHANGE_LOGOS['Extended Exchange']}
-                                                alt={row.shortEx}
-                                                className="w-5 h-5 rounded-full object-cover"
-                                            />
-                                            <span className="text-2xs text-short font-medium">{row.maxLevShort}x</span>
-                                        </div>
-                                    </td>
+                        {/* Short Exchange */}
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Short Exchange</label>
+                            <select
+                                value={config.shortExchange}
+                                onChange={(e) => setConfig({ ...config, shortExchange: e.target.value })}
+                                className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
+                            >
+                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                    <option key={ex.id} value={ex.id}>{ex.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
 
-                                    {/* Spread */}
-                                    <td className="p-3 text-right">
-                                        <span className="text-xs font-medium text-accent-yellow tabular-nums">
-                                            {formatPercent(row.spread)}
-                                        </span>
-                                    </td>
+                    {/* Backtest Info */}
+                    {(() => {
+                        const backtest = BACKTEST_DATA[config.asset] || { r1d: 0, r7d: 0, r30d: 0 };
+                        const r1dUsd = config.positionSize * (backtest.r1d / 100);
+                        const r7dUsd = config.positionSize * (backtest.r7d / 100);
+                        const r30dUsd = config.positionSize * (backtest.r30d / 100);
 
-                                    {/* Funding */}
-                                    <td
-                                        className="p-3 text-right relative"
-                                        onMouseEnter={() => setHoveredRow(row.id)}
-                                        onMouseLeave={() => setHoveredRow(null)}
-                                    >
-                                        <span className="text-sm font-semibold text-brand-400 tabular-nums cursor-help">
-                                            {formatFundingRate(getFundingRate(row.funding, selectedPeriod), selectedPeriod)}
-                                        </span>
+                        return (
+                            <div className="p-3 bg-bg-input rounded-lg">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-2xs text-text-muted uppercase">Backtest </span>
+                                    <span className="text-2xs text-text-muted">from ${config.positionSize.toLocaleString()}</span>
+                                </div>
+                                <div className="flex items-baseline gap-4">
+                                    <div>
+                                        <span className="text-2xs text-text-muted mr-1">1D</span>
+                                        <span className="text-sm font-semibold text-long tabular-nums">+${r1dUsd.toFixed(0)}</span>
+                                        <span className="text-2xs text-text-muted ml-1">({backtest.r1d}%)</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-2xs text-text-muted mr-1">7D</span>
+                                        <span className="text-sm font-semibold text-long tabular-nums">+${r7dUsd.toFixed(0)}</span>
+                                        <span className="text-2xs text-text-muted ml-1">({backtest.r7d}%)</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-2xs text-text-muted mr-1">30D</span>
+                                        <span className="text-base font-bold text-long tabular-nums">+${r30dUsd.toFixed(0)}</span>
+                                        <span className="text-2xs text-long ml-1">({backtest.r30d}%)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
 
-                                        {/* Tooltip */}
-                                        {hoveredRow === row.id && (
-                                            <div className="absolute right-0 top-full z-50 bg-bg-dropdown border border-border rounded-xl p-3 shadow-2xl min-w-[260px] mt-1">
-                                                <div className="text-2xs text-text-muted uppercase mb-2 font-medium">Leverage-Adjusted APR</div>
-                                                <div className="space-y-3">
-                                                    <div className="pb-2 border-b border-border">
-                                                        <div className="flex items-center gap-2 mb-2">
-                                                            <img src={EXCHANGE_LOGOS[row.longEx]} alt={row.longEx} className="w-4 h-4 rounded-full" />
-                                                            <span className="text-2xs text-text-secondary">{row.longEx}</span>
-                                                            <span className="text-2xs ml-auto text-long bg-long/10 px-1.5 py-0.5 rounded">Long {row.maxLevLong}x</span>
-                                                        </div>
-                                                        <div className="grid grid-cols-2 gap-1 text-2xs">
-                                                            <div className="flex justify-between"><span className="text-text-muted">1H:</span><span className="text-long">{formatPercent(row.funding.r1h * row.maxLevLong)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">8H:</span><span className="text-long">{formatPercent(row.funding.r8h * row.maxLevLong)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">1D:</span><span className="text-long">{formatPercent(row.funding.r1d * row.maxLevLong)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">APR:</span><span className="text-brand-400 font-semibold">{formatApr(row.funding.rYear * row.maxLevLong)}</span></div>
-                                                        </div>
-                                                    </div>
-                                                    <div>
-                                                        <div className="flex items-center gap-2 mb-2">
-                                                            <img src={EXCHANGE_LOGOS[row.shortEx]} alt={row.shortEx} className="w-4 h-4 rounded-full" />
-                                                            <span className="text-2xs text-text-secondary">{row.shortEx}</span>
-                                                            <span className="text-2xs ml-auto text-short bg-short/10 px-1.5 py-0.5 rounded">Short {row.maxLevShort}x</span>
-                                                        </div>
-                                                        <div className="grid grid-cols-2 gap-1 text-2xs">
-                                                            <div className="flex justify-between"><span className="text-text-muted">1H:</span><span className="text-short">{formatPercent(row.funding.r1h * row.maxLevShort)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">8H:</span><span className="text-short">{formatPercent(row.funding.r8h * row.maxLevShort)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">1D:</span><span className="text-short">{formatPercent(row.funding.r1d * row.maxLevShort)}</span></div>
-                                                            <div className="flex justify-between"><span className="text-text-muted">APR:</span><span className="text-brand-400 font-semibold">{formatApr(row.funding.rYear * row.maxLevShort)}</span></div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </td>
+                    {/* Position Size & Parameters */}
+                    <div className="grid grid-cols-3 gap-3">
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Position Size</label>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <input
+                                    type="number"
+                                    value={config.positionSize}
+                                    onChange={(e) => setConfig({ ...config, positionSize: parseFloat(e.target.value) || 0 })}
+                                    className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm text-right pl-6"
+                                    min={1000}
+                                    step={1000}
+                                />
+                            </div>
+                            <p className="text-2xs text-text-muted flex items-center gap-1">
+                                <Info className="w-3 h-3" />
+                                Cross-Lev: <span className={calculations.effectiveLeverage > 5 ? 'text-accent-yellow' : 'text-brand-400'}>{calculations.effectiveLeverage.toFixed(2)}x</span>
+                            </p>
+                        </div>
 
-                                    {/* OI */}
-                                    <td className="p-3 text-right">
-                                        <div className="flex flex-col text-2xs tabular-nums">
-                                            <span className="text-long">${row.oiLong.toFixed(0)}M</span>
-                                            <span className="text-short">${row.oiShort.toFixed(0)}M</span>
-                                        </div>
-                                    </td>
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Target Leverage</label>
+                            <div className="relative">
+                                <input
+                                    type="number"
+                                    value={config.targetLeverage}
+                                    onChange={(e) => setConfig({ ...config, targetLeverage: parseFloat(e.target.value) || 0 })}
+                                    className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm text-right pr-6"
+                                    min={1}
+                                    max={10}
+                                    step={0.5}
+                                />
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">x</span>
+                            </div>
+                        </div>
 
-                                    {/* Volume */}
-                                    <td className="p-3 text-right">
-                                        <span className="text-xs font-medium text-text-secondary tabular-nums">
-                                            ${row.volume.toFixed(0)}M
-                                        </span>
-                                    </td>
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-text-muted uppercase">Stop Loss</label>
+                            <div className="relative">
+                                <input
+                                    type="number"
+                                    value={config.portfolioStopLoss}
+                                    onChange={(e) => setConfig({ ...config, portfolioStopLoss: parseFloat(e.target.value) || 0 })}
+                                    className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm text-right pr-6"
+                                    min={1}
+                                    max={50}
+                                    step={0.5}
+                                />
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">%</span>
+                            </div>
+                            <p className="text-2xs text-text-muted flex items-center gap-1">
+                                <ShieldAlert className="w-3 h-3" />
+                                Max loss: <span className="text-short">-${calculations.stopLossValue.toLocaleString()}</span>
+                            </p>
+                        </div>
+                    </div>
 
-                                    {/* Execute */}
-                                    <td className="p-3">
-                                        <div className="flex items-center gap-2">
-                                            <div className="relative flex-1">
-                                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
-                                                <input
-                                                    type="text"
-                                                    placeholder="Amount"
-                                                    value={amounts[row.id] || ''}
-                                                    onChange={(e) => handleAmountChange(row.id, e.target.value)}
-                                                    className="w-full bg-bg-input border border-border rounded-lg pl-5 pr-2 py-1.5 text-2xs text-right focus:border-brand-500 outline-none tabular-nums"
-                                                />
-                                            </div>
-                                            <div className="flex gap-1">
-                                                <button className="px-2 py-1.5 bg-bg-input hover:bg-bg-hover text-2xs font-medium rounded-lg transition-colors">
-                                                    LIMIT
-                                                </button>
-                                                <button className="px-2 py-1.5 bg-brand-500 hover:bg-brand-600 text-white text-2xs font-medium rounded-lg transition-colors">
-                                                    TAKER
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                    {/* Warnings */}
+                    {config.longExchange === config.shortExchange && (
+                        <div className="flex items-center gap-2 p-2.5 bg-accent-yellow/10 rounded-lg text-2xs text-accent-yellow">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>Long and short exchanges must be different</span>
+                        </div>
+                    )}
                 </div>
 
-                {/* Footer */}
-                <div className="px-4 py-2 border-t border-border flex items-center gap-2 text-2xs text-text-muted shrink-0">
-                    <Info className="w-3.5 h-3.5" />
-                    <span>Real-time estimates. Max Leverage APR assumes optimal margin efficiency.</span>
+                {/* Middle Section: Account Balances */}
+                <div className="col-span-3 space-y-3">
+                    <div className="flex items-center gap-2 mb-2">
+                        <Wallet className="w-3.5 h-3.5 text-text-muted" />
+                        <span className="text-2xs text-text-muted uppercase">Account Balances</span>
+                    </div>
+
+                    {/* Long Account */}
+                    <div className="p-3 bg-bg-input rounded-lg">
+                        <div className="flex items-center gap-2 mb-2">
+                            <img src={longEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                            <span className="text-xs font-medium">{longEx?.name}</span>
+                            <span className="text-2xs text-long bg-long/10 px-1.5 py-0.5 rounded">Long</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-2xs">
+                            <div>
+                                <p className="text-text-muted">Equity</p>
+                                <p className="font-medium tabular-nums">${longEx?.equity.toLocaleString()}</p>
+                            </div>
+                            <div>
+                                <p className="text-text-muted">Funding</p>
+                                <p className="tabular-nums">{longRates.fundingInterval} @ {longRates.avgRate}%</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Short Account */}
+                    <div className="p-3 bg-bg-input rounded-lg">
+                        <div className="flex items-center gap-2 mb-2">
+                            <img src={shortEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                            <span className="text-xs font-medium">{shortEx?.name}</span>
+                            <span className="text-2xs text-short bg-short/10 px-1.5 py-0.5 rounded">Short</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-2xs">
+                            <div>
+                                <p className="text-text-muted">Equity</p>
+                                <p className="font-medium tabular-nums">${shortEx?.equity.toLocaleString()}</p>
+                            </div>
+                            <div>
+                                <p className="text-text-muted">Funding</p>
+                                <p className="tabular-nums">{shortRates.fundingInterval} @ {shortRates.avgRate}%</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Combined */}
+                    <div className="p-3 bg-brand-500/10 rounded-lg border border-brand-500/20">
+                        <p className="text-2xs text-text-muted mb-1">Combined Equity</p>
+                        <p className="text-lg font-semibold text-brand-400 tabular-nums">${calculations.totalEquity.toLocaleString()}</p>
+                    </div>
+                </div>
+
+                {/* Right Section: Yield Calculator */}
+                <div className="col-span-4 space-y-3">
+                    <div className="flex items-center gap-2 mb-2">
+                        <Calculator className="w-3.5 h-3.5 text-text-muted" />
+                        <span className="text-2xs text-text-muted uppercase">Funding Projections</span>
+                    </div>
+
+                    {/* Spread Analysis */}
+                    <div className="p-3 bg-bg-input rounded-lg">
+                        <p className="text-2xs text-text-muted mb-2">Spread Analysis</p>
+                        <div className="space-y-2 text-2xs">
+                            <div className="flex justify-between">
+                                <span className="text-text-muted">Current Spread:</span>
+                                <span className={`font-medium ${calculations.currentSpread < 0.15 ? 'text-long' : 'text-accent-yellow'}`}>
+                                    {calculations.currentSpread.toFixed(2)}%
+                                </span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-text-muted">Optimal Entry:</span>
+                                <span className="text-long font-medium">&lt; {calculations.optimalEntry.toFixed(2)}%</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-text-muted">Entry Range:</span>
+                                <span className="text-text-secondary">0.10% - 0.30%</span>
+                            </div>
+                        </div>
+                        <div className="mt-2 pt-2 border-t border-border">
+                            <div className="flex items-center gap-2">
+                                <Clock className="w-3 h-3 text-text-muted" />
+                                <span className="text-2xs text-text-muted">Strategy waits for &lt;0.12% spread</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Funding Income */}
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="p-3 bg-bg-input rounded-lg">
+                            <div className="flex items-center gap-1.5 mb-2">
+                                <Zap className="w-3.5 h-3.5 text-brand-500" />
+                                <p className="text-2xs text-text-muted">Daily Funding</p>
+                            </div>
+                            <p className="text-sm font-semibold text-long tabular-nums">+${calculations.dailyFundingIncome.toFixed(2)}</p>
+                            <p className="text-2xs text-text-muted tabular-nums">~${(calculations.monthlyFundingIncome).toFixed(0)}/mo</p>
+                        </div>
+                        <div className="p-3 bg-bg-input rounded-lg">
+                            <div className="flex items-center gap-1.5 mb-2">
+                                <TrendingUp className="w-3.5 h-3.5 text-long" />
+                                <p className="text-2xs text-text-muted">Est. APR</p>
+                            </div>
+                            <p className="text-sm font-semibold text-brand-400 tabular-nums">{calculations.annualizedAPR.toFixed(1)}%</p>
+                            <p className="text-2xs text-text-muted">annualized</p>
+                        </div>
+                    </div>
+
+                    {/* Deploy Button */}
+                    <button
+                        onClick={handleDeploy}
+                        disabled={!isValid}
+                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-bg-input disabled:text-text-muted text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                    >
+                        <Play className="w-4 h-4" />
+                        Deploy Strategy
+                    </button>
                 </div>
             </div>
         </div>
     );
 };
 
-export default Funding;
+// ==========================================
+// Main FundingArbitrage Component
+// ==========================================
+const FundingArbitrage = () => {
+    const [strategies, setStrategies] = useState<ActiveStrategy[]>(MOCK_STRATEGIES);
+    const [activeTab, setActiveTab] = useState<'active' | 'history' | 'logs'>('active');
+
+    const handleDeploy = (config: StrategyConfig) => {
+        const newStrategy: ActiveStrategy = {
+            id: `fa-${Date.now()}`,
+            config,
+            status: 'waiting',
+            currentSpread: 0.2,
+            entrySpread: 0,
+            fundingEarned: 0,
+            positionSizeLong: 0,
+            positionSizeShort: 0,
+            unrealizedPnl: 0,
+            nextFunding: '7h 45m',
+            uptime: '0m',
+        };
+        setStrategies([newStrategy, ...strategies]);
+    };
+
+    const handleToggle = (id: string) => {
+        setStrategies(strategies.map(s =>
+            s.id === id
+                ? { ...s, status: s.status === 'running' ? 'paused' : s.status === 'paused' ? 'running' : s.status }
+                : s
+        ));
+    };
+
+    const handleRemove = (id: string) => {
+        setStrategies(strategies.filter(s => s.id !== id));
+    };
+
+    const tabs: TabConfig[] = [
+        { id: 'active', label: 'Active Strategies', count: strategies.length },
+        { id: 'history', label: 'History' },
+        { id: 'logs', label: 'Funding Events' },
+    ];
+
+    // Summary stats
+    const totalFundingEarned = strategies.reduce((sum, s) => sum + s.fundingEarned, 0);
+    const runningCount = strategies.filter(s => s.status === 'running').length;
+
+    return (
+        <div className="h-full flex flex-col gap-1 py-1 px-[5%] bg-bg-secondary overflow-hidden">
+            {/* Top: Strategy Configuration */}
+            <div className="shrink-0">
+                <StrategyConfigPanel onDeploy={handleDeploy} />
+            </div>
+
+            {/* Bottom: Active Strategies Table */}
+            <div className="flex-1 min-h-0">
+                <TablePanel
+                    tabs={tabs}
+                    activeTab={activeTab}
+                    onTabChange={(id) => setActiveTab(id as 'active' | 'history' | 'logs')}
+                    showViewToggle={false}
+                    className="h-full flex flex-col"
+                >
+                    {activeTab === 'active' && (
+                        <div className="overflow-auto flex-1">
+                            <table className="w-full text-left">
+                                <thead className="sticky top-0 z-10">
+                                    <tr className="bg-bg-input text-2xs uppercase text-text-muted font-medium">
+                                        <th className="px-6 py-3">Asset</th>
+                                        <th className="px-6 py-3">Exchanges</th>
+                                        <th className="px-6 py-3 text-right">Position</th>
+                                        <th className="px-6 py-3 text-right">Entry Spread</th>
+                                        <th className="px-6 py-3 text-right">Current Spread</th>
+                                        <th className="px-6 py-3 text-right">Funding Earned</th>
+                                        <th className="px-6 py-3 text-right">uPnL</th>
+                                        <th className="px-6 py-3 text-right">Next Funding</th>
+                                        <th className="px-6 py-3 text-right">Uptime</th>
+                                        <th className="px-6 py-3 text-center">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {strategies.map((strategy) => {
+                                        const longEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.longExchange);
+                                        const shortEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.shortExchange);
+
+                                        return (
+                                            <tr key={strategy.id} className="hover:bg-bg-hover/50 transition-colors">
+                                                <td className="px-6 py-4">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className={`w-2 h-2 rounded-full ${strategy.status === 'running' ? 'bg-long' :
+                                                            strategy.status === 'waiting' ? 'bg-brand-500 animate-pulse' :
+                                                                strategy.status === 'paused' ? 'bg-accent-yellow' : 'bg-short'
+                                                            }`} />
+                                                        <span className="font-semibold text-sm">{strategy.config.asset}/USD</span>
+                                                        {strategy.status === 'waiting' && (
+                                                            <span className="text-2xs text-brand-400 bg-brand-500/10 px-1.5 py-0.5 rounded">Waiting</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <img src={longEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                                                        <span className="text-2xs text-text-muted">⇄</span>
+                                                        <img src={shortEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className="text-xs font-medium tabular-nums">
+                                                        ${strategy.positionSizeLong > 0 ? strategy.positionSizeLong.toLocaleString() : '-'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className="text-xs tabular-nums text-long">
+                                                        {strategy.entrySpread > 0 ? `${strategy.entrySpread.toFixed(2)}%` : '-'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className={`text-xs font-medium tabular-nums ${strategy.currentSpread < 0.15 ? 'text-long' : 'text-accent-yellow'
+                                                        }`}>
+                                                        {strategy.currentSpread.toFixed(2)}%
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className="text-xs font-semibold text-long tabular-nums">
+                                                        +${strategy.fundingEarned.toFixed(2)}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className={`text-xs font-medium tabular-nums ${strategy.unrealizedPnl >= 0 ? 'text-long' : 'text-short'}`}>
+                                                        {strategy.unrealizedPnl >= 0 ? '+' : ''}${strategy.unrealizedPnl.toFixed(2)}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className="text-xs text-brand-400 tabular-nums">{strategy.nextFunding}</span>
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    <span className="text-xs text-text-muted tabular-nums">{strategy.uptime}</span>
+                                                </td>
+                                                <td className="px-6 py-4">
+                                                    <div className="flex items-center justify-center gap-1">
+                                                        <button
+                                                            onClick={() => handleToggle(strategy.id)}
+                                                            className={`p-1.5 rounded-lg transition-colors ${strategy.status === 'running'
+                                                                ? 'hover:bg-accent-yellow/10 text-text-muted hover:text-accent-yellow'
+                                                                : 'hover:bg-long/10 text-text-muted hover:text-long'
+                                                                }`}
+                                                            disabled={strategy.status === 'waiting'}
+                                                        >
+                                                            {strategy.status === 'running' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleRemove(strategy.id)}
+                                                            className="p-1.5 hover:bg-short/10 rounded-lg transition-colors text-text-muted hover:text-short"
+                                                        >
+                                                            <X className="w-4 h-4" />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+
+                            {strategies.length === 0 && (
+                                <div className="flex items-center justify-center py-16">
+                                    <div className="text-center">
+                                        <Shield className="w-12 h-12 text-text-muted mx-auto mb-3" />
+                                        <p className="text-sm text-text-secondary">No active strategies</p>
+                                        <p className="text-2xs text-text-muted">Deploy a strategy to start funding arbitrage</p>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {activeTab === 'history' && (
+                        <div className="p-6 text-center text-text-muted text-sm">No historical data available.</div>
+                    )}
+
+                    {activeTab === 'logs' && (
+                        <div className="p-6 text-center text-text-muted text-sm">Funding events will appear here.</div>
+                    )}
+                </TablePanel>
+            </div>
+        </div>
+    );
+};
+
+export default FundingArbitrage;
