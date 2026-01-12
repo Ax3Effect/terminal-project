@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import {
-    Info,
+    TrendingUp,
+    TrendingDown,
+    Activity,
+    Zap,
+    AlertTriangle,
+    RotateCcw,
     Power,
-    RotateCcw
+    ChevronDown
 } from 'lucide-react';
 import {
-    AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
+    AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
 import PortfolioTable from './PortfolioTable';
 import type { ExchangeAccount } from '../../types/types';
@@ -23,36 +28,81 @@ interface PortfolioProps {
 
 // --- Mock Data ---
 const PERFORMANCE_DATA = [
-    { time: '00:00', volume: 120000, pnl: 400 },
-    { time: '04:00', volume: 450000, pnl: 1200 },
-    { time: '08:00', volume: 300000, pnl: 800 },
-    { time: '12:00', volume: 900000, pnl: 2100 },
-    { time: '16:00', volume: 600000, pnl: 1900 },
-    { time: '20:00', volume: 850000, pnl: 2400 },
+    { time: '00:00', equity: 125000, pnl: 400 },
+    { time: '02:00', equity: 125400, pnl: 520 },
+    { time: '04:00', equity: 126100, pnl: 780 },
+    { time: '06:00', equity: 125800, pnl: 650 },
+    { time: '08:00', equity: 126500, pnl: 920 },
+    { time: '10:00', equity: 127200, pnl: 1100 },
+    { time: '12:00', equity: 128100, pnl: 1450 },
+    { time: '14:00', equity: 127800, pnl: 1320 },
+    { time: '16:00', equity: 128500, pnl: 1680 },
+    { time: '18:00', equity: 129200, pnl: 1920 },
+    { time: '20:00', equity: 130100, pnl: 2240 },
+    { time: '22:00', equity: 130800, pnl: 2480 },
 ];
 
 // ==========================================
-// Chart Component (Volume + PnL)
+// Stat Card Component
+// ==========================================
+interface StatCardProps {
+    label: string;
+    value: string;
+    change?: string;
+    changeType?: 'positive' | 'negative' | 'neutral';
+    icon?: React.ReactNode;
+}
+
+const StatCard = ({ label, value, change, changeType = 'neutral', icon }: StatCardProps) => (
+    <div className="bg-bg-primary rounded-xl p-4 flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+            <span className="text-2xs text-text-muted font-medium uppercase tracking-wide">{label}</span>
+            {icon && <span className="text-text-muted">{icon}</span>}
+        </div>
+        <div className="flex items-baseline gap-2">
+            <span className="text-xl font-semibold text-text-primary tabular-nums">{value}</span>
+            {change && (
+                <span className={`text-2xs font-medium tabular-nums ${changeType === 'positive' ? 'text-long' :
+                        changeType === 'negative' ? 'text-short' : 'text-text-muted'
+                    }`}>
+                    {change}
+                </span>
+            )}
+        </div>
+    </div>
+);
+
+// ==========================================
+// Chart Component
 // ==========================================
 const PortfolioChart = () => {
     const [range, setRange] = useState('24h');
 
     return (
-        <div className="bg-bg-primary border border-border rounded-xl p-5 h-[350px] flex flex-col">
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h3 className="text-[11px] text-text-muted uppercase tracking-widest font-bold">Performance Analytics</h3>
-                    <div className="flex items-center gap-4 mt-1">
-                        <span className="text-xs text-brand-500 font-mono">● PnL</span>
-                        <span className="text-xs text-blue-500 font-mono">● Volume</span>
+        <div className="bg-bg-primary rounded-xl p-4 h-full flex flex-col">
+            <div className="flex justify-between items-center mb-4">
+                <div className="flex items-center gap-4">
+                    <h3 className="text-xs font-medium text-text-secondary">Equity Curve</h3>
+                    <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1.5 text-2xs text-text-muted">
+                            <span className="w-2 h-2 rounded-full bg-brand-500"></span>
+                            PnL
+                        </span>
+                        <span className="flex items-center gap-1.5 text-2xs text-text-muted">
+                            <span className="w-2 h-2 rounded-full bg-accent-blue"></span>
+                            Equity
+                        </span>
                     </div>
                 </div>
-                <div className="flex bg-bg-input rounded-xl p-0.5">
-                    {['24h', '30d', 'All'].map(t => (
+                <div className="flex bg-bg-input rounded-lg p-0.5">
+                    {['24h', '7d', '30d', 'All'].map(t => (
                         <button
                             key={t}
                             onClick={() => setRange(t)}
-                            className={`px-3 py-1 text-[10px] font-bold rounded-xl ${range === t ? 'bg-bg-tertiary text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
+                            className={`px-2.5 py-1 text-2xs font-medium rounded-md transition-colors ${range === t
+                                    ? 'bg-bg-tertiary text-text-primary'
+                                    : 'text-text-muted hover:text-text-secondary'
+                                }`}
                         >
                             {t}
                         </button>
@@ -60,26 +110,75 @@ const PortfolioChart = () => {
                 </div>
             </div>
 
-            <div className="flex-1">
+            <div className="flex-1 min-h-0">
                 <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={PERFORMANCE_DATA}>
+                    <AreaChart data={PERFORMANCE_DATA} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                         <defs>
-                            <linearGradient id="colorVol" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1} />
+                            <linearGradient id="colorEquity" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.15} />
                                 <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
                             </linearGradient>
+                            <linearGradient id="colorPnl" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#22c55e" stopOpacity={0.15} />
+                                <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                            </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#252525" vertical={false} />
-                        <XAxis dataKey="time" stroke="#525252" fontSize={10} tickLine={false} axisLine={false} />
-                        <YAxis yAxisId="left" stroke="#525252" fontSize={10} tickLine={false} axisLine={false} tickFormatter={(v) => `$${v / 1000}k`} />
-                        <YAxis yAxisId="right" orientation="right" stroke="#525252" fontSize={10} tickLine={false} axisLine={false} />
-                        <Tooltip
-                            contentStyle={{ backgroundColor: '#18181b', border: '1px solid #333', fontSize: '12px', fontFamily: 'monospace' }}
-                            itemStyle={{ padding: '0px', color: '#fff' }}
-                            labelStyle={{ color: '#a1a1aa' }}
+                        <XAxis
+                            dataKey="time"
+                            stroke="#525252"
+                            fontSize={10}
+                            tickLine={false}
+                            axisLine={false}
+                            dy={10}
                         />
-                        <Area yAxisId="left" type="monotone" dataKey="volume" stroke="#3b82f6" fillOpacity={1} fill="url(#colorVol)" strokeWidth={2} />
-                        <Area yAxisId="right" type="monotone" dataKey="pnl" stroke="#22c55e" fill="transparent" strokeWidth={2} />
+                        <YAxis
+                            yAxisId="left"
+                            stroke="#525252"
+                            fontSize={10}
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                            width={50}
+                        />
+                        <YAxis
+                            yAxisId="right"
+                            orientation="right"
+                            stroke="#525252"
+                            fontSize={10}
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => `$${v}`}
+                            width={50}
+                        />
+                        <Tooltip
+                            contentStyle={{
+                                backgroundColor: '#1a1a1a',
+                                border: '1px solid #333',
+                                borderRadius: '8px',
+                                fontSize: '11px',
+                                fontFamily: 'Inter, sans-serif'
+                            }}
+                            itemStyle={{ padding: '2px 0', color: '#fff' }}
+                            labelStyle={{ color: '#888', marginBottom: '4px' }}
+                        />
+                        <Area
+                            yAxisId="left"
+                            type="monotone"
+                            dataKey="equity"
+                            stroke="#3b82f6"
+                            fillOpacity={1}
+                            fill="url(#colorEquity)"
+                            strokeWidth={1.5}
+                        />
+                        <Area
+                            yAxisId="right"
+                            type="monotone"
+                            dataKey="pnl"
+                            stroke="#22c55e"
+                            fillOpacity={1}
+                            fill="url(#colorPnl)"
+                            strokeWidth={1.5}
+                        />
                     </AreaChart>
                 </ResponsiveContainer>
             </div>
@@ -88,47 +187,78 @@ const PortfolioChart = () => {
 };
 
 // ==========================================
-// Delta Neutrality & Exposure
+// Exposure Monitor
 // ==========================================
 const ExposureMonitor = ({ delta }: { delta: number }) => {
+    const isNeutral = Math.abs(delta) < 0.1;
+
     return (
-        <div className="bg-bg-primary border border-border rounded-xl p-5">
-            <div className="flex justify-between items-start mb-6">
-                <h3 className="text-[11px] text-text-muted uppercase tracking-widest font-bold">Market Exposure</h3>
-                <Info className="w-3.5 h-3.5 text-text-muted" />
+        <div className="bg-bg-primary rounded-xl p-4">
+            <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xs font-medium text-text-secondary">Market Exposure</h3>
+                <span className={`text-2xs font-medium px-2 py-0.5 rounded-md ${isNeutral ? 'bg-long/10 text-long' : 'bg-accent-yellow/10 text-accent-yellow'
+                    }`}>
+                    {isNeutral ? 'NEUTRAL' : 'EXPOSED'}
+                </span>
             </div>
 
-            <div className="space-y-6">
+            <div className="space-y-4">
+                {/* Delta Bar */}
                 <div>
-                    <div className="flex justify-between text-[10px] mb-2 font-mono">
-                        <span className="text-text-muted">NET DELTA</span>
-                        <span className={Math.abs(delta) < 0.1 ? 'text-brand-500' : 'text-accent-yellow'}>
+                    <div className="flex justify-between text-2xs mb-2">
+                        <span className="text-text-muted">Net Delta</span>
+                        <span className={isNeutral ? 'text-long' : 'text-accent-yellow'}>
                             {delta > 0 ? '+' : ''}{delta.toFixed(4)} BTC
                         </span>
                     </div>
-                    <div className="h-1.5 bg-bg-input rounded-full relative">
-                        <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-0.5 bg-white/20" />
+                    <div className="h-2 bg-bg-input rounded-full relative overflow-hidden">
+                        <div className="absolute left-1/2 top-0 bottom-0 w-px bg-text-muted/30" />
                         <div
-                            className={`absolute top-0 bottom-0 w-2 rounded-full transition-all ${Math.abs(delta) < 0.1 ? 'bg-brand-500' : 'bg-accent-yellow'}`}
-                            style={{ left: `${50 + (delta * 50)}%` }}
+                            className={`absolute top-0 bottom-0 w-3 rounded-full transition-all ${isNeutral ? 'bg-long' : 'bg-accent-yellow'
+                                }`}
+                            style={{ left: `calc(${50 + (delta * 50)}% - 6px)` }}
                         />
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
+                {/* Long/Short Values */}
+                <div className="grid grid-cols-2 gap-4 pt-3 border-t border-border">
                     <div>
-                        <p className="text-[10px] text-text-muted uppercase mb-1">Long Value</p>
-                        <p className="font-mono text-sm text-text-secondary">$1,420,500</p>
+                        <p className="text-2xs text-text-muted mb-1">Long Exposure</p>
+                        <p className="text-sm font-medium text-long tabular-nums">$1,420,500</p>
                     </div>
                     <div className="text-right">
-                        <p className="text-[10px] text-text-muted uppercase mb-1">Short Value</p>
-                        <p className="font-mono text-sm text-text-secondary">$1,418,200</p>
+                        <p className="text-2xs text-text-muted mb-1">Short Exposure</p>
+                        <p className="text-sm font-medium text-short tabular-nums">$1,418,200</p>
                     </div>
                 </div>
             </div>
         </div>
     );
 };
+
+// ==========================================
+// Quick Actions
+// ==========================================
+const QuickActions = () => (
+    <div className="bg-bg-primary rounded-xl p-4">
+        <h3 className="text-xs font-medium text-text-secondary mb-4">Emergency Controls</h3>
+        <div className="grid grid-cols-3 gap-2">
+            <button className="flex flex-col items-center justify-center p-3 bg-bg-input rounded-lg hover:bg-bg-hover transition-colors group">
+                <RotateCcw className="w-4 h-4 mb-1.5 text-text-muted group-hover:text-text-primary transition-colors" />
+                <span className="text-2xs font-medium text-text-secondary">Grace Close</span>
+            </button>
+            <button className="flex flex-col items-center justify-center p-3 bg-accent-yellow/10 rounded-lg hover:bg-accent-yellow/20 transition-colors group">
+                <Power className="w-4 h-4 mb-1.5 text-accent-yellow" />
+                <span className="text-2xs font-medium text-accent-yellow">TWAP Exit</span>
+            </button>
+            <button className="flex flex-col items-center justify-center p-3 bg-short/10 rounded-lg hover:bg-short/20 transition-colors group">
+                <AlertTriangle className="w-4 h-4 mb-1.5 text-short" />
+                <span className="text-2xs font-medium text-short">Panic Close</span>
+            </button>
+        </div>
+    </div>
+);
 
 // ==========================================
 // Main Portfolio Component
@@ -140,70 +270,54 @@ const Portfolio = ({
     deltaMeter,
 }: PortfolioProps) => {
     return (
-        <div className="max-w-[1600px] mx-auto p-6 space-y-6 bg-bg-primary text-text-muted font-sans">
+        <div className="h-full flex flex-col gap-1 p-1 bg-bg-secondary overflow-hidden">
+            {/* Top Stats Row */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1 shrink-0">
+                <StatCard
+                    label="Net Liquidation"
+                    value={`$${totalEquity.toLocaleString()}`}
+                    change="+0.42%"
+                    changeType="positive"
+                    icon={<Activity className="w-3.5 h-3.5" />}
+                />
+                <StatCard
+                    label="Unrealized PnL"
+                    value={`${totalUnrealized >= 0 ? '+' : ''}$${totalUnrealized.toLocaleString()}`}
+                    changeType={totalUnrealized >= 0 ? 'positive' : 'negative'}
+                    icon={totalUnrealized >= 0 ? <TrendingUp className="w-3.5 h-3.5 text-long" /> : <TrendingDown className="w-3.5 h-3.5 text-short" />}
+                />
+                <StatCard
+                    label="24h Volume"
+                    value="$12.4M"
+                    change="+18.2%"
+                    changeType="positive"
+                    icon={<Zap className="w-3.5 h-3.5" />}
+                />
+                <StatCard
+                    label="Active Strategies"
+                    value={`${activeBotsCount ?? 0}/12`}
+                    icon={<ChevronDown className="w-3.5 h-3.5" />}
+                />
+            </div>
 
-            {/* HEADER STATS */}
-            <header className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-bg-primary border border-border p-5 rounded-xl">
-                    <p className="text-[10px] text-text-muted uppercase tracking-widest mb-1 font-bold">Net Liquidation Value</p>
-                    <div className="flex items-baseline gap-2">
-                        <span className="text-2xl font-mono text-text-primary font-medium">${totalEquity.toLocaleString()}</span>
-                        <span className="text-[10px] text-brand-500 font-mono">+0.12%</span>
-                    </div>
-                </div>
-                <div className="bg-bg-primary border border-border p-5 rounded-xl">
-                    <p className="text-[10px] text-text-muted uppercase tracking-widest mb-1 font-bold">Unrealized PnL</p>
-                    <p className={`text-2xl font-mono font-medium ${totalUnrealized >= 0 ? 'text-brand-500' : 'text-short'}`}>
-                        ${totalUnrealized.toLocaleString()}
-                    </p>
-                </div>
-                <div className="bg-bg-primary border border-border p-5 rounded-xl">
-                    <p className="text-[10px] text-text-muted uppercase tracking-widest mb-1 font-bold">Total Volume (24h)</p>
-                    <p className="text-2xl font-mono text-text-primary font-medium">$12.4M</p>
-                </div>
-                <div className="bg-bg-primary border border-border p-5 rounded-xl">
-                    <p className="text-[10px] text-text-muted uppercase tracking-widest mb-1 font-bold">Active Strategies</p>
-                    <p className="text-2xl font-mono text-text-primary font-medium">
-                        {activeBotsCount ?? 0} <span className="text-xs text-text-muted font-normal">/ 12</span>
-                    </p>
-                </div>
-            </header>
-
-            {/* MIDDLE SECTION: CHART & CONTROLS */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2">
+            {/* Main Content */}
+            <div className="flex-1 flex gap-1 min-h-0">
+                {/* Left: Chart */}
+                <div className="flex-1 min-w-0">
                     <PortfolioChart />
                 </div>
 
-                <div className="space-y-6">
+                {/* Right: Sidebar */}
+                <div className="w-[280px] shrink-0 flex flex-col gap-1">
                     <ExposureMonitor delta={deltaMeter ?? -0.042} />
-
-                    <div className="bg-bg-primary border border-border rounded-xl p-5">
-                        <p className="text-[11px] text-text-muted uppercase tracking-widest font-bold mb-4">Emergency Actions</p>
-                        <div className="grid grid-cols-3 gap-3">
-                            <button className="flex flex-col items-center justify-center p-3 bg-bg-input border border-border rounded-xl hover:bg-bg-tertiary transition-colors group">
-                                <RotateCcw className="w-4 h-4 mb-2 text-text-muted group-hover:text-text-primary" />
-                                <span className="text-[10px] uppercase font-bold text-text-secondary">Grace Close</span>
-                                <span className="text-[8px] text-text-muted mt-1 uppercase">Limit Orders</span>
-                            </button>
-                            <button className="flex flex-col items-center justify-center p-3 bg-yellow-950/20 border border-yellow-500/20 rounded-xl hover:bg-yellow-950/40 transition-colors group">
-                                <Power className="w-4 h-4 mb-2 text-yellow-700 group-hover:scale-110 transition-transform" />
-                                <span className="text-[10px] uppercase font-bold text-yellow-700">TWAP Close</span>
-                                <span className="text-[8px] text-yellow-700 mt-1 uppercase font-bold">Market Price</span>
-                            </button>
-                            <button className="flex flex-col items-center justify-center p-3 bg-red-950/20 border border-red-500/20 rounded-xl hover:bg-red-950/40 transition-colors group">
-                                <Power className="w-4 h-4 mb-2 text-short group-hover:scale-110 transition-transform" />
-                                <span className="text-[10px] uppercase font-bold text-short">Panic Close</span>
-                                <span className="text-[8px] text-red-700 mt-1 uppercase font-bold">Market Price</span>
-                            </button>
-
-                        </div>
-                    </div>
+                    <QuickActions />
                 </div>
             </div>
 
-            {/* FOOTER: STRATEGIES & POSITIONS */}
-            <PortfolioTable />
+            {/* Bottom: Table */}
+            <div className="shrink-0" style={{ height: 'clamp(200px, 30vh, 350px)' }}>
+                <PortfolioTable />
+            </div>
         </div>
     );
 };

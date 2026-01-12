@@ -21,7 +21,7 @@ const ReferralDashboard = () => {
             </div>
 
             {/* Mining Progress */}
-            <div className="bg-primary border border-border rounded-xl p-8 mb-8 relative overflow-hidden">
+            <div className="bg-bg-primary border border-border rounded-xl p-8 mb-8 relative overflow-hidden">
                 <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
                     <Fingerprint className="w-48 h-48" />
                 </div>
@@ -53,7 +53,7 @@ const ReferralDashboard = () => {
                 {/* Left Col: Invites */}
                 <div className="lg:col-span-2 space-y-8">
                     {/* Invite Codes */}
-                    <div className="bg-primary border border-border rounded-xl overflow-hidden">
+                    <div className="bg-bg-primary border border-border rounded-xl overflow-hidden">
                         <div className="p-4 border-b border-border flex justify-between items-center bg-bg-input">
                             <h3 className="font-bold text-white flex items-center gap-2">
                                 <Users className="h-4 w-4 text-brand-500" />
@@ -71,10 +71,10 @@ const ReferralDashboard = () => {
                                     </div>
                                     {invite.status === 'active' ? (
                                         <button className="text-xs bg-brand-900/20 text-brand-400 hover:bg-brand-500 hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
-                                            <ClipboardCopy className="h-3 w-3" /> Copy Asset
+                                            <ClipboardCopy className="h-3 w-3" /> Copy
                                         </button>
                                     ) : (
-                                        <span className="text-xs text-gray-700   uppercase border border-border px-3 py-1 rounded">Depleted</span>
+                                        <span className="text-xs text-gray-700   uppercase border border-border px-3 py-1 rounded">Expired</span>
                                     )}
                                 </div>
                             ))}
@@ -126,7 +126,7 @@ const ReferralDashboard = () => {
 
                 {/* Right Col: Tiers */}
                 <div className="space-y-6">
-                    <div className="bg-primary border border-border rounded-xl p-6">
+                    <div className="bg-bg-primary border border-border rounded-xl p-6">
                         <h3 className="font-bold text-white mb-6">Clearance Levels</h3>
                         <div className="space-y-6 relative">
                             <div className="absolute left-3.5 top-2 bottom-2 w-0.5 bg-gray-800" />

@@ -274,7 +274,7 @@ const TradeHeader = ({
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            <div className="w-full bg-bg-primary border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[50]">
+            <div className="w-full bg-bg-primary border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
                 {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
                 <div className="flex items-center h-full overflow-x-auto no-scrollbar">
                     {/* Keyboard Shortcut Prefix - simple title tooltip */}

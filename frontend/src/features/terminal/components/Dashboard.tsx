@@ -16,6 +16,7 @@ import { STRATEGIES, ACTIVE_POSITIONS, EXCHANGE_ACCOUNTS } from '../data/constan
 import ReferralDashboard from './ReferralDashboard';
 import TradeDashboard from './TradeDashboard';
 import Funding from './Funding';
+import HedgedMM from './execution/HedgedMM';
 import { Strategy, ExchangeAccount } from '../types/types';
 
 interface DashboardProps {
@@ -50,6 +51,8 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                 return <TradeDashboard />;
             case 'funding':
                 return <Funding />;
+            case 'hedged-mm':
+                return <HedgedMM />;
             case 'agency':
                 return <ReferralDashboard />;
             case 'factory':
@@ -143,9 +146,10 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
     const getContainerClasses = () => {
         switch (activeTab) {
             case 'trade':
-                return 'w-full h-full p-0 overflow-hidden';
+            case 'portfolio':
             case 'funding':
-                return 'w-[95%] h-full mx-auto p-0 overflow-hidden';
+            case 'hedged-mm':
+                return 'w-full h-full p-0 overflow-hidden';
             default:
                 return 'p-6 lg:p-10 max-w-7xl mx-auto w-full h-full overflow-y-auto no-scrollbar';
         }
