@@ -522,9 +522,6 @@ const FundingArbitrage = () => {
     ];
 
     // Summary stats
-    const totalFundingEarned = strategies.reduce((sum, s) => sum + s.fundingEarned, 0);
-    const runningCount = strategies.filter(s => s.status === 'running').length;
-
     return (
         <div className="h-full flex flex-col gap-1 py-1 px-[5%] bg-bg-secondary overflow-hidden">
             {/* Top: Strategy Configuration */}

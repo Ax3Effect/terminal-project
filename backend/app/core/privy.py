@@ -18,19 +18,24 @@ def _get_jwks_client() -> PyJWKClient:
     return PyJWKClient(str(settings.PRIVY_JWKS_URL))
 
 
+def _get_signing_key(token: str) -> Any:
+    if settings.PRIVY_VERIFICATION_KEY:
+        return settings.PRIVY_VERIFICATION_KEY.replace("\\n", "\n")
+    jwks_client = _get_jwks_client()
+    return jwks_client.get_signing_key_from_jwt(token).key
+
+
 def decode_privy_jwt(token: str) -> dict[str, Any]:
-    if not settings.PRIVY_ISSUER:
-        raise PrivyTokenError("PRIVY_ISSUER is not configured")
+    issuer = settings.PRIVY_ISSUER or "privy.io"
     if not settings.PRIVY_AUDIENCE:
         raise PrivyTokenError("PRIVY_AUDIENCE is not configured")
-    jwks_client = _get_jwks_client()
-    signing_key = jwks_client.get_signing_key_from_jwt(token)
+    signing_key = _get_signing_key(token)
     try:
         return jwt.decode(
             token,
-            signing_key.key,
-            algorithms=["RS256"],
-            issuer=settings.PRIVY_ISSUER,
+            signing_key,
+            algorithms=["ES256"],
+            issuer=issuer,
             audience=settings.PRIVY_AUDIENCE,
         )
     except jwt.PyJWTError as exc:

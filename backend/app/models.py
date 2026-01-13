@@ -140,11 +140,44 @@ class OrderStatus(str, Enum):
     CANCELED = "canceled"
     REJECTED = "rejected"
 
+def _enum_values(enum_cls: type[Enum]) -> list[str]:
+    return [member.value for member in enum_cls]
+
+
+EXCHANGE_STATUS_ENUM = sa.Enum(
+    ExchangeStatus,
+    name="exchange_status",
+    values_callable=_enum_values,
+)
+STRATEGY_STATUS_ENUM = sa.Enum(
+    StrategyStatus,
+    name="strategy_status",
+    values_callable=_enum_values,
+)
+BOT_STATUS_ENUM = sa.Enum(
+    BotStatus,
+    name="bot_status",
+    values_callable=_enum_values,
+)
+ORDER_SIDE_ENUM = sa.Enum(
+    OrderSide,
+    name="order_side",
+    values_callable=_enum_values,
+)
+ORDER_STATUS_ENUM = sa.Enum(
+    OrderStatus,
+    name="order_status",
+    values_callable=_enum_values,
+)
+
 
 class ExchangeBase(SQLModel):
     slug: str = Field(index=True, unique=True, max_length=64)
     name: str = Field(max_length=255)
-    status: ExchangeStatus = Field(default=ExchangeStatus.ACTIVE)
+    status: ExchangeStatus = Field(
+        default=ExchangeStatus.ACTIVE,
+        sa_column=sa.Column(EXCHANGE_STATUS_ENUM, nullable=False),
+    )
     base_url: str | None = Field(default=None, max_length=255)
 
 
@@ -215,7 +248,10 @@ class ExchangeCredentialPublic(SQLModel):
 
 class StrategyBase(SQLModel):
     name: str = Field(max_length=255)
-    status: StrategyStatus = Field(default=StrategyStatus.DRAFT)
+    status: StrategyStatus = Field(
+        default=StrategyStatus.DRAFT,
+        sa_column=sa.Column(STRATEGY_STATUS_ENUM, nullable=False),
+    )
     template_key: str | None = Field(default=None, max_length=128)
     config: dict[str, Any] = Field(default_factory=dict, sa_column=sa.Column(sa.JSON))
 
@@ -262,7 +298,10 @@ class BotRun(SQLModel, table=True):
     strategy_id: uuid.UUID = Field(
         foreign_key="strategy.id", nullable=False, ondelete="CASCADE"
     )
-    status: BotStatus = Field(default=BotStatus.STOPPED)
+    status: BotStatus = Field(
+        default=BotStatus.STOPPED,
+        sa_column=sa.Column(BOT_STATUS_ENUM, nullable=False),
+    )
     last_heartbeat_at: datetime | None = None
     started_at: datetime | None = None
     stopped_at: datetime | None = None
@@ -289,14 +328,20 @@ class OrderIntent(SQLModel, table=True):
         foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
     )
     market: str = Field(max_length=64)
-    side: OrderSide = Field(default=OrderSide.BUY)
+    side: OrderSide = Field(
+        default=OrderSide.BUY,
+        sa_column=sa.Column(ORDER_SIDE_ENUM, nullable=False),
+    )
     price: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
     size: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
-    status: OrderStatus = Field(default=OrderStatus.QUEUED)
+    status: OrderStatus = Field(
+        default=OrderStatus.QUEUED,
+        sa_column=sa.Column(ORDER_STATUS_ENUM, nullable=False),
+    )
     external_order_id: str | None = Field(default=None, max_length=128)
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -332,7 +377,10 @@ class PositionSnapshot(SQLModel, table=True):
         foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
     )
     market: str = Field(max_length=64)
-    side: OrderSide = Field(default=OrderSide.BUY)
+    side: OrderSide = Field(
+        default=OrderSide.BUY,
+        sa_column=sa.Column(ORDER_SIDE_ENUM, nullable=False),
+    )
     size: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )

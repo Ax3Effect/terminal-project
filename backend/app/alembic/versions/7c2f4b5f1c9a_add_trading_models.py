@@ -7,6 +7,7 @@ Create Date: 2026-01-07 00:00:00.000000
 """
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -27,23 +28,44 @@ def upgrade():
     )
     op.create_index(op.f("ix_user_external_id"), "user", ["external_id"], unique=True)
 
-    exchange_status = sa.Enum(
-        "active", "disabled", "maintenance", name="exchange_status"
+    exchange_status = postgresql.ENUM(
+        "active",
+        "disabled",
+        "maintenance",
+        name="exchange_status",
+        create_type=False,
     )
-    strategy_status = sa.Enum(
-        "draft", "active", "paused", "archived", name="strategy_status"
+    strategy_status = postgresql.ENUM(
+        "draft",
+        "active",
+        "paused",
+        "archived",
+        name="strategy_status",
+        create_type=False,
     )
-    bot_status = sa.Enum("running", "stopped", "error", name="bot_status")
-    order_side = sa.Enum("buy", "sell", name="order_side")
-    order_status = sa.Enum(
-        "queued", "submitted", "filled", "canceled", "rejected", name="order_status"
+    bot_status = postgresql.ENUM(
+        "running",
+        "stopped",
+        "error",
+        name="bot_status",
+        create_type=False,
+    )
+    order_side = postgresql.ENUM("buy", "sell", name="order_side", create_type=False)
+    order_status = postgresql.ENUM(
+        "queued",
+        "submitted",
+        "filled",
+        "canceled",
+        "rejected",
+        name="order_status",
+        create_type=False,
     )
 
-    exchange_status.create(op.get_bind())
-    strategy_status.create(op.get_bind())
-    bot_status.create(op.get_bind())
-    order_side.create(op.get_bind())
-    order_status.create(op.get_bind())
+    exchange_status.create(op.get_bind(), checkfirst=True)
+    strategy_status.create(op.get_bind(), checkfirst=True)
+    bot_status.create(op.get_bind(), checkfirst=True)
+    order_side.create(op.get_bind(), checkfirst=True)
+    order_status.create(op.get_bind(), checkfirst=True)
 
     op.create_table(
         "exchange",
@@ -203,5 +225,7 @@ def downgrade():
     op.execute("DROP TYPE IF EXISTS order_status")
     op.execute("DROP TYPE IF EXISTS order_side")
     op.execute("DROP TYPE IF EXISTS bot_status")
+    op.execute("DROP TYPE IF EXISTS strategy_status")
+    op.execute("DROP TYPE IF EXISTS exchange_status")
     op.execute("DROP TYPE IF EXISTS strategy_status")
     op.execute("DROP TYPE IF EXISTS exchange_status")

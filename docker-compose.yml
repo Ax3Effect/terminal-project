@@ -144,6 +144,7 @@ services:
       context: ./frontend
       args:
         - VITE_API_URL=https://api.${DOMAIN?Variable not set}
+        - VITE_PRIVY_APP_ID=${VITE_PRIVY_APP_ID?Variable not set}
         - NODE_ENV=production
     labels:
       - traefik.enable=true

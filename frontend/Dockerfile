@@ -11,6 +11,7 @@ RUN npm install
 COPY ./ /app/
 
 ARG VITE_API_URL=${VITE_API_URL}
+ARG VITE_PRIVY_APP_ID=${VITE_PRIVY_APP_ID}
 
 RUN npm run build
 

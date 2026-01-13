@@ -30,6 +30,11 @@ TokenDep = Annotated[str, Depends(reusable_oauth2)]
 
 
 def get_current_user(session: SessionDep, token: TokenDep) -> User:
+    privy_user = _try_get_privy_user(session, token)
+    if privy_user:
+        if not privy_user.is_active:
+            raise HTTPException(status_code=400, detail="Inactive user")
+        return privy_user
     try:
         payload = jwt.decode(
             token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
@@ -57,6 +62,24 @@ def get_current_active_superuser(current_user: CurrentUser) -> User:
             status_code=403, detail="The user doesn't have enough privileges"
         )
     return current_user
+
+
+def _privy_enabled() -> bool:
+    if not settings.PRIVY_AUDIENCE:
+        return False
+    if not (settings.PRIVY_VERIFICATION_KEY or settings.PRIVY_JWKS_URL):
+        return False
+    return True
+
+
+def _try_get_privy_user(session: SessionDep, token: str) -> User | None:
+    if not _privy_enabled():
+        return None
+    try:
+        payload = decode_privy_jwt(token)
+    except PrivyTokenError:
+        return None
+    return _get_or_create_privy_user(session, payload)
 
 
 def _normalize_privy_email(payload: dict[str, Any]) -> str | None:
@@ -140,6 +163,11 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
 
 
 def get_current_privy_user(session: SessionDep, token: TokenDep) -> User:
+    if not _privy_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Privy authentication is not configured",
+        )
     try:
         payload = decode_privy_jwt(token)
     except PrivyTokenError as exc:
