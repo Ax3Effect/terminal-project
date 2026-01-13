@@ -17,12 +17,12 @@ const EXECUTION_SUBMENU = [
 
 const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) => {
     const [showExecutionDropdown, setShowExecutionDropdown] = useState(false);
-    const dropdownRef = useRef<HTMLDivElement>(null);
+    const executionDropdownRef = useRef<HTMLDivElement>(null);
 
     // Close dropdown when clicking outside
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+            if (executionDropdownRef.current && !executionDropdownRef.current.contains(e.target as Node)) {
                 setShowExecutionDropdown(false);
             }
         };
@@ -47,7 +47,7 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
                     // Special handling for Execution tab with dropdown
                     if (item.id === 'factory') {
                         return (
-                            <div key={item.id} className="relative h-full" ref={dropdownRef}>
+                            <div key={item.id} className="relative h-full" ref={executionDropdownRef}>
                                 <button
                                     onClick={() => setShowExecutionDropdown(!showExecutionDropdown)}
                                     className={`px-4 h-full flex items-center gap-1 text-xs font-medium tracking-wide transition-colors border-b-2 ${isExecutionActive
@@ -97,6 +97,17 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
                         </button>
                     );
                 })}
+
+                {/* Keys - Simple nav item */}
+                <button
+                    onClick={() => setActiveTab('keys')}
+                    className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === 'keys'
+                        ? 'text-text-primary border-text-muted'
+                        : 'text-text-muted border-transparent hover:text-text-secondary'
+                        }`}
+                >
+                    Keys
+                </button>
             </nav>
 
             {/* Right: User & Disconnect */}
