@@ -6,6 +6,36 @@ from app.models import ActivePositionPublic, Exchange, PositionSnapshot, Strateg
 
 router = APIRouter(prefix="/positions", tags=["positions"])
 
+MOCK_ACTIVE_POSITIONS: list[ActivePositionPublic] = [
+    ActivePositionPublic(
+        id="pos-alpha",
+        strategy_id="strat-01",
+        size="$8,450",
+        pnl="+$124",
+        delta=0.02,
+        status="Running",
+        venue="Variational Omni Exchange",
+    ),
+    ActivePositionPublic(
+        id="pos-beta",
+        strategy_id="strat-01",
+        size="$8,442",
+        pnl="-$102",
+        delta=-0.02,
+        status="Running",
+        venue="Extended Exchange",
+    ),
+    ActivePositionPublic(
+        id="pos-gamma",
+        strategy_id="strat-02",
+        size="$2,500",
+        pnl="+$15",
+        delta=0.0,
+        status="Rebalancing",
+        venue="Extended Exchange",
+    ),
+]
+
 
 @router.get("", response_model=list[PositionSnapshot])
 def list_positions(
@@ -30,6 +60,8 @@ def list_active_positions(
         .where(Strategy.user_id == current_user.id)
     )
     snapshots = list(session.exec(statement))
+    if not snapshots:
+        return MOCK_ACTIVE_POSITIONS
     response: list[ActivePositionPublic] = []
     for snap, exchange in snapshots:
         response.append(

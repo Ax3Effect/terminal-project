@@ -8,9 +8,16 @@ import TradeOrderbook from './trade/TradeOrderbook';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
+import type { ActivePosition, ExchangeAccount } from '../types/types';
 
-const TradeDashboard = () => {
-    const [activeExchange, setActiveExchange] = useState(EXCHANGE_ACCOUNTS[0]);
+interface TradeDashboardProps {
+    exchangeAccounts: ExchangeAccount[];
+    activePositions: ActivePosition[];
+}
+
+const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardProps) => {
+    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
+    const [activeExchange, setActiveExchange] = useState<ExchangeAccount>(fallbackAccounts[0]);
     const [activeTicker, setActiveTicker] = useState(TICKER_DATA[0]);
     const [isInitialized, setIsInitialized] = useState(false);
 
@@ -18,11 +25,20 @@ const TradeDashboard = () => {
     useEffect(() => {
         const savedId = localStorage.getItem('cent_active_exchange');
         if (savedId) {
-            const found = EXCHANGE_ACCOUNTS.find(e => e.id === savedId);
+            const found = fallbackAccounts.find(e => e.id === savedId);
             if (found) setActiveExchange(found);
+        } else if (fallbackAccounts[0]) {
+            setActiveExchange(fallbackAccounts[0]);
         }
         setIsInitialized(true);
-    }, []);
+    }, [fallbackAccounts]);
+
+    useEffect(() => {
+        const updated = fallbackAccounts.find(e => e.id === activeExchange?.id);
+        if (updated && updated !== activeExchange) {
+            setActiveExchange(updated);
+        }
+    }, [fallbackAccounts, activeExchange]);
 
     useEffect(() => {
         if (isInitialized && activeExchange?.id) {
@@ -35,15 +51,15 @@ const TradeDashboard = () => {
         const subs: { exchange: string; uid: string }[] = [];
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
 
-        EXCHANGE_ACCOUNTS.forEach(ex => {
-            const uid = ExtendedDatafeed.subscribeTicker(ex.name, symbol, () => { });
-            subs.push({ exchange: ex.name, uid });
+        fallbackAccounts.forEach(ex => {
+            const uid = ExtendedDatafeed.subscribeTicker(ex.id, symbol, () => { });
+            subs.push({ exchange: ex.id, uid });
         });
 
         return () => {
             subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
-    }, [activeTicker.pair]);
+    }, [activeTicker.pair, fallbackAccounts]);
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
@@ -78,6 +94,7 @@ const TradeDashboard = () => {
                                     setActiveExchange={setActiveExchange}
                                     activeTicker={activeTicker}
                                     setActiveTicker={setActiveTicker}
+                                    exchangeAccounts={fallbackAccounts}
                                 />
                                 <TradeChart
                                     activeExchange={activeExchange}
@@ -127,7 +144,10 @@ const TradeDashboard = () => {
 
                 {/* Balance - fixed height at bottom */}
                 <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
-                    <TradeBalance activeExchange={activeExchange} />
+                    <TradeBalance
+                        activeExchange={activeExchange}
+                        activePositions={activePositions}
+                    />
                 </div>
             </div>
         </div>
@@ -135,5 +155,3 @@ const TradeDashboard = () => {
 };
 
 export default TradeDashboard;
-
-

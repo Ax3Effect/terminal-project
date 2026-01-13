@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
+import type { ExchangeAccount } from '../../types/types';
 import Modal from '../ui/Modal';
 
 interface TradeOrderFormProps {
     activeTicker?: typeof TICKER_DATA[0];
-    activeExchange?: typeof EXCHANGE_ACCOUNTS[0];
+    activeExchange?: ExchangeAccount;
 }
 
 const TradeOrderForm = ({

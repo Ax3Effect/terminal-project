@@ -2,9 +2,10 @@ import { useState, useMemo, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
+import type { ExchangeAccount } from '../../types/types';
 
 interface TradeOrderbookProps {
-    activeExchange: { id: string; name: string; value?: string };
+    activeExchange: ExchangeAccount;
     activeTicker: { pair: string };
 }
 
@@ -24,7 +25,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
 
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
         // Use exchange name or value. EXCHANGE_ACCOUNTS provides the display name.
-        const exchange = activeExchange.name;
+        const exchange = activeExchange.id;
 
         // Reset data on switch
         setOrderbookData(null);
@@ -38,7 +39,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 ExtendedDatafeed.unsubscribe(exchange, subUid);
             }
         };
-    }, [activeExchange.name, activeTicker.pair]);
+    }, [activeExchange.id, activeTicker.pair]);
 
 
     // Process Data for Display

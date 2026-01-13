@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { EXCHANGE_ACCOUNTS } from '../../data/constants';
 import TablePanel, { TabConfig } from '../common/TablePanel';
+import type { ExchangeAccount } from '../../types/types';
 
 // ==========================================
 // Types
@@ -115,9 +116,11 @@ const BACKTEST_DATA: Record<string, { r1d: number; r7d: number; r30d: number }> 
 // ==========================================
 interface ConfigPanelProps {
     onDeploy: (config: StrategyConfig) => void;
+    exchangeAccounts: ExchangeAccount[];
 }
 
-const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
+const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
+    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
         longExchange: 'extended',
@@ -130,8 +133,8 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
 
     // Get selected exchanges
-    const longEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.longExchange);
-    const shortEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.shortExchange);
+    const longEx = fallbackAccounts.find(e => e.id === config.longExchange);
+    const shortEx = fallbackAccounts.find(e => e.id === config.shortExchange);
     const longRates = EXCHANGE_RATES[config.longExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
     const shortRates = EXCHANGE_RATES[config.shortExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
 
@@ -236,7 +239,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                                 onChange={(e) => setConfig({ ...config, longExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                {fallbackAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -250,7 +253,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                                 onChange={(e) => setConfig({ ...config, shortExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                {fallbackAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -375,7 +378,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
                                 <p className="text-text-muted">Equity</p>
-                                <p className="font-medium tabular-nums">${longEx?.equity.toLocaleString()}</p>
+                                <p className="font-medium tabular-nums">${(longEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
                                 <p className="text-text-muted">Funding</p>
@@ -394,7 +397,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
                                 <p className="text-text-muted">Equity</p>
-                                <p className="font-medium tabular-nums">${shortEx?.equity.toLocaleString()}</p>
+                                <p className="font-medium tabular-nums">${(shortEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
                                 <p className="text-text-muted">Funding</p>
@@ -482,7 +485,12 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
 // ==========================================
 // Main FundingArbitrage Component
 // ==========================================
-const FundingArbitrage = () => {
+interface FundingArbitrageProps {
+    exchangeAccounts: ExchangeAccount[];
+}
+
+const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
+    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const [strategies, setStrategies] = useState<ActiveStrategy[]>(MOCK_STRATEGIES);
     const [activeTab, setActiveTab] = useState<'active' | 'history' | 'logs'>('active');
 
@@ -526,7 +534,10 @@ const FundingArbitrage = () => {
         <div className="h-full flex flex-col gap-1 py-1 px-[5%] bg-bg-secondary overflow-hidden">
             {/* Top: Strategy Configuration */}
             <div className="shrink-0">
-                <StrategyConfigPanel onDeploy={handleDeploy} />
+                <StrategyConfigPanel
+                    onDeploy={handleDeploy}
+                    exchangeAccounts={fallbackAccounts}
+                />
             </div>
 
             {/* Bottom: Active Strategies Table */}
@@ -557,8 +568,8 @@ const FundingArbitrage = () => {
                                 </thead>
                                 <tbody className="divide-y divide-border">
                                     {strategies.map((strategy) => {
-                                        const longEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.longExchange);
-                                        const shortEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.shortExchange);
+                                        const longEx = fallbackAccounts.find(e => e.id === strategy.config.longExchange);
+                                        const shortEx = fallbackAccounts.find(e => e.id === strategy.config.shortExchange);
 
                                         return (
                                             <tr key={strategy.id} className="hover:bg-bg-hover/50 transition-colors">

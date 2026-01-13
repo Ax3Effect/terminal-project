@@ -4,6 +4,7 @@ import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import Modal, { ModalDualInput, ModalButton } from '../common/Modal';
+import type { ExchangeAccount } from '../../types/types';
 
 // Inline Type Definitions
 interface Position {
@@ -86,7 +87,7 @@ interface Strategy {
 }
 
 interface TradeBottomPanelProps {
-    activeExchange: any;
+    activeExchange: ExchangeAccount;
 }
 
 const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
@@ -280,7 +281,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
             console.log(`[TradeBottomPanel] Subscribing to orderbook ${symbol} on ${activeExchange.name}`);
 
             // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
-            const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.name, symbol, (orderbook: Orderbook) => {
+            const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.id, symbol, (orderbook: Orderbook) => {
                 // Calculate mid price from best bid and ask
                 const bestBid = orderbook.bids?.[0]?.price || 0;
                 const bestAsk = orderbook.asks?.[0]?.price || 0;
@@ -289,7 +290,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
 
                 setPrices(prev => ({ ...prev, [pos.market]: midPrice }));
             });
-            subs.push({ exchange: activeExchange.name, uid });
+            subs.push({ exchange: activeExchange.id, uid });
         });
 
         return () => {

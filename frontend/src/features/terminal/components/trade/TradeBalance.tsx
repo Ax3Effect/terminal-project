@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ChevronsUpDown, Check } from 'lucide-react';
-import { EXCHANGE_ACCOUNTS, ACTIVE_POSITIONS } from '../../data/constants';
+import type { ActivePosition, ExchangeAccount } from '../../types/types';
 
 interface TradeBalanceProps {
-    activeExchange: typeof EXCHANGE_ACCOUNTS[0];
+    activeExchange: ExchangeAccount;
+    activePositions: ActivePosition[];
 }
 
 // Account options (mock - in real app would come from backend)
@@ -13,12 +14,16 @@ const ACCOUNTS = [
     { id: 'sub2', label: 'Sub Account 2', type: 'funding' },
 ];
 
-const TradeBalance = ({ activeExchange }: TradeBalanceProps) => {
+const TradeBalance = ({ activeExchange, activePositions }: TradeBalanceProps) => {
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [selectedAccount, setSelectedAccount] = useState(ACCOUNTS[0]);
 
     // Calculate stats based on active exchange
-    const exchangePositions = ACTIVE_POSITIONS.filter(p => p.venue.toLowerCase() === activeExchange.name.toLowerCase());
+    const exchangeKey = activeExchange.id.replace(/-/g, ' ').toLowerCase();
+    const exchangePositions = activePositions.filter(p => {
+        const venue = p.venue.toLowerCase();
+        return venue.includes(exchangeKey) || venue === activeExchange.name.toLowerCase();
+    });
 
     // Parse size strings like "$8,450" to numbers
     const totalPositionValue = exchangePositions.reduce((acc, pos) => {

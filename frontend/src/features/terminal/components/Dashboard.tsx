@@ -12,7 +12,7 @@ import {
 import Portfolio from './portfolio/Portfolio';
 import Header from './Header';
 import { StatusBar } from './StatusBar';
-import { STRATEGIES, ACTIVE_POSITIONS, EXCHANGE_ACCOUNTS } from '../data/constants';
+import { useTerminalData } from '../hooks/useTerminalData';
 import ReferralDashboard from './ReferralDashboard';
 import TradeDashboard from './TradeDashboard';
 import Funding from './Funding';
@@ -30,13 +30,14 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
     const [showWizard, setShowWizard] = useState<Strategy | null>(null);
     const [connectModal, setConnectModal] = useState<ExchangeAccount | null>(null);
     const [deltaMeter, setDeltaMeter] = useState(0);
+    const { exchangeAccounts, activePositions, strategies } = useTerminalData();
 
     // Aggregated Stats Calculations
-    const connectedExchanges = EXCHANGE_ACCOUNTS.filter(ex => ex.status === 'connected');
+    const connectedExchanges = exchangeAccounts.filter(ex => ex.status === 'connected');
     const totalEquity = connectedExchanges.reduce((acc, ex) => acc + ex.equity, 0);
     const totalUnrealized = connectedExchanges.reduce((acc, ex) => acc + ex.uPnl, 0);
     const totalRealized = connectedExchanges.reduce((acc, ex) => acc + ex.rPnl, 0);
-    const activeBotsCount = ACTIVE_POSITIONS.filter(p => p.status === 'Running').length;
+    const activeBotsCount = activePositions.filter(p => p.status === 'Running').length;
 
     // Simulate live delta fluctuation
     useEffect(() => {
@@ -49,13 +50,18 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
     const renderContent = () => {
         switch (activeTab) {
             case 'trade':
-                return <TradeDashboard />;
+                return (
+                    <TradeDashboard
+                        exchangeAccounts={exchangeAccounts}
+                        activePositions={activePositions}
+                    />
+                );
             case 'funding':
                 return <Funding />;
             case 'hedged-mm':
-                return <HedgedMM />;
+                return <HedgedMM exchangeAccounts={exchangeAccounts} />;
             case 'funding-arb':
-                return <FundingArbitrage />;
+                return <FundingArbitrage exchangeAccounts={exchangeAccounts} />;
             case 'agency':
                 return <ReferralDashboard />;
             case 'factory':
@@ -86,7 +92,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {STRATEGIES.map((strat) => (
+                {strategies.map((strat) => (
                     <div key={strat.id} className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-500/30 transition-all hover:-translate-y-1 group">
                         <div className="p-6">
                             <div className="flex justify-between items-start mb-4">

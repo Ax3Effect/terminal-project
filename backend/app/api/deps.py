@@ -1,4 +1,5 @@
 from collections.abc import Generator
+import re
 import secrets
 from typing import Annotated, Any
 
@@ -112,6 +113,18 @@ def _normalize_privy_name(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def _derive_privy_email(external_id: str) -> str:
+    safe_local = re.sub(r"[^a-zA-Z0-9._+-]", "-", external_id).strip("-._+")
+    if not safe_local:
+        safe_local = secrets.token_hex(8)
+    return f"{safe_local}@privy.local"
+
+
+def _email_local_valid(email: str) -> bool:
+    local = email.split("@", 1)[0]
+    return bool(re.match(r"^[a-zA-Z0-9._+-]+$", local))
+
+
 def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User:
     external_id = payload.get("sub")
     if not external_id or not isinstance(external_id, str):
@@ -126,6 +139,9 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
             update_fields["email"] = email
         if full_name and user.full_name != full_name:
             update_fields["full_name"] = full_name
+        if not email and user.auth_provider == "privy":
+            if user.email and not _email_local_valid(user.email):
+                update_fields["email"] = _derive_privy_email(external_id)
         if update_fields:
             user.sqlmodel_update(update_fields)
             session.add(user)
@@ -146,7 +162,7 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
             session.refresh(email_user)
             return email_user
 
-    derived_email = email or f"{external_id}@privy.local"
+    derived_email = email or _derive_privy_email(external_id)
     random_password = security.get_password_hash(secrets.token_urlsafe(32))
     user = User(
         email=derived_email,

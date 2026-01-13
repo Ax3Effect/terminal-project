@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { EXCHANGE_ACCOUNTS, TICKER_DATA } from '../../data/constants';
 import TablePanel, { TabConfig } from '../common/TablePanel';
+import type { ExchangeAccount } from '../../types/types';
 
 // ==========================================
 // Types
@@ -96,9 +97,11 @@ const EXCHANGE_FEES: Record<string, { maker: number; taker: number; fundingInter
 // ==========================================
 interface ConfigPanelProps {
     onDeploy: (config: StrategyConfig) => void;
+    exchangeAccounts: ExchangeAccount[];
 }
 
-const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
+const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
+    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
         primaryExchange: 'extended',
@@ -112,8 +115,8 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
     const assets = [...new Set(TICKER_DATA.map(t => t.pair.split('/')[0]))];
 
     // Get selected exchanges
-    const primaryEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.primaryExchange);
-    const hedgeEx = EXCHANGE_ACCOUNTS.find(e => e.id === config.hedgeExchange);
+    const primaryEx = fallbackAccounts.find(e => e.id === config.primaryExchange);
+    const hedgeEx = fallbackAccounts.find(e => e.id === config.hedgeExchange);
     const primaryFees = EXCHANGE_FEES[config.primaryExchange] || { maker: 0.0002, taker: 0.0005 };
     const hedgeFees = EXCHANGE_FEES[config.hedgeExchange] || { maker: 0.0002, taker: 0.0005 };
 
@@ -229,7 +232,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                                 onChange={(e) => setConfig({ ...config, primaryExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                {fallbackAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -243,7 +246,7 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                                 onChange={(e) => setConfig({ ...config, hedgeExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {EXCHANGE_ACCOUNTS.map(ex => (
+                                {fallbackAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -325,12 +328,12 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
                                 <p className="text-text-muted">Equity</p>
-                                <p className="font-medium tabular-nums">${primaryEx?.equity.toLocaleString()}</p>
+                                <p className="font-medium tabular-nums">${(primaryEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
                                 <p className="text-text-muted">uPnL</p>
                                 <p className={`font-medium tabular-nums ${(primaryEx?.uPnl || 0) >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {(primaryEx?.uPnl || 0) >= 0 ? '+' : ''}${primaryEx?.uPnl.toLocaleString()}
+                                    {(primaryEx?.uPnl || 0) >= 0 ? '+' : ''}${(primaryEx?.uPnl ?? 0).toLocaleString()}
                                 </p>
                             </div>
                         </div>
@@ -346,12 +349,12 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
                                 <p className="text-text-muted">Equity</p>
-                                <p className="font-medium tabular-nums">${hedgeEx?.equity.toLocaleString()}</p>
+                                <p className="font-medium tabular-nums">${(hedgeEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
                                 <p className="text-text-muted">uPnL</p>
                                 <p className={`font-medium tabular-nums ${(hedgeEx?.uPnl || 0) >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {(hedgeEx?.uPnl || 0) >= 0 ? '+' : ''}${hedgeEx?.uPnl.toLocaleString()}
+                                    {(hedgeEx?.uPnl || 0) >= 0 ? '+' : ''}${(hedgeEx?.uPnl ?? 0).toLocaleString()}
                                 </p>
                             </div>
                         </div>
@@ -434,7 +437,12 @@ const StrategyConfigPanel = ({ onDeploy }: ConfigPanelProps) => {
 // ==========================================
 // Main HedgedMM Component
 // ==========================================
-const HedgedMM = () => {
+interface HedgedMMProps {
+    exchangeAccounts: ExchangeAccount[];
+}
+
+const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
+    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const [strategies, setStrategies] = useState<ActiveStrategy[]>(MOCK_STRATEGIES);
     const [activeTab, setActiveTab] = useState<'active' | 'history' | 'logs'>('active');
 
@@ -476,7 +484,10 @@ const HedgedMM = () => {
         <div className="h-full flex flex-col gap-1 py-1 px-[5%] bg-bg-secondary overflow-hidden">
             {/* Top: Strategy Configuration */}
             <div className="shrink-0">
-                <StrategyConfigPanel onDeploy={handleDeploy} />
+                <StrategyConfigPanel
+                    onDeploy={handleDeploy}
+                    exchangeAccounts={fallbackAccounts}
+                />
             </div>
 
             {/* Bottom: Active Strategies Table */}
@@ -507,8 +518,8 @@ const HedgedMM = () => {
                                 </thead>
                                 <tbody className="divide-y divide-border">
                                     {strategies.map((strategy) => {
-                                        const primaryEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.primaryExchange);
-                                        const hedgeEx = EXCHANGE_ACCOUNTS.find(e => e.id === strategy.config.hedgeExchange);
+                                        const primaryEx = fallbackAccounts.find(e => e.id === strategy.config.primaryExchange);
+                                        const hedgeEx = fallbackAccounts.find(e => e.id === strategy.config.hedgeExchange);
                                         const netDelta = strategy.positionSizePrimary + strategy.positionSizeHedge;
 
                                         return (

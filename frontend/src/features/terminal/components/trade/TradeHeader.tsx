@@ -5,9 +5,10 @@ import {
     Check,
     Settings
 } from 'lucide-react';
-import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
+import { TICKER_DATA } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker } from '../../datafeed/types';
+import type { ExchangeAccount } from '../../types/types';
 
 // Detect if user is on Mac
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
@@ -62,17 +63,19 @@ const getCoinSlug = (symbol: string): string => {
 };
 
 interface TradeHeaderProps {
-    activeExchange: typeof EXCHANGE_ACCOUNTS[0];
-    setActiveExchange: (exchange: typeof EXCHANGE_ACCOUNTS[0]) => void;
+    activeExchange: ExchangeAccount;
+    setActiveExchange: (exchange: ExchangeAccount) => void;
     activeTicker: typeof TICKER_DATA[0];
     setActiveTicker: (ticker: typeof TICKER_DATA[0]) => void;
+    exchangeAccounts: ExchangeAccount[];
 }
 
 const TradeHeader = ({
     activeExchange,
     setActiveExchange,
     activeTicker,
-    setActiveTicker
+    setActiveTicker,
+    exchangeAccounts
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -119,7 +122,7 @@ const TradeHeader = ({
         prevPriceRef.current = null;
 
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
-        const exchange = activeExchange.name;
+        const exchange = activeExchange.id;
 
         // 1. Subscribe Ticker (Price, 24h Stats)
         const subId = ExtendedDatafeed.subscribeTicker(exchange, symbol, (data: Ticker) => {
@@ -144,6 +147,12 @@ const TradeHeader = ({
             clearInterval(interval);
         };
     }, [activeExchange.name, activeTicker.pair]);
+
+    useEffect(() => {
+        if (exchangeAccounts.length) {
+            setVisibleExchangeIds(exchangeAccounts.map(e => e.id));
+        }
+    }, [exchangeAccounts]);
 
 
 
@@ -225,7 +234,9 @@ const TradeHeader = ({
 
     // State for Quick Access Bar
     const [settingsOpen, setSettingsOpen] = useState(false);
-    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(EXCHANGE_ACCOUNTS.map(e => e.id));
+    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(
+        exchangeAccounts.map(e => e.id)
+    );
 
     const toggleExchangeVisibility = (id: string) => {
         if (visibleExchangeIds.includes(id)) {
@@ -245,7 +256,7 @@ const TradeHeader = ({
             if (modifierPressed && !e.ctrlKey && !e.shiftKey) {
                 const key = parseInt(e.key);
                 if (!isNaN(key) && key > 0 && key <= 9) {
-                    const visibleExchanges = EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id));
+                    const visibleExchanges = exchangeAccounts.filter(ex => visibleExchangeIds.includes(ex.id));
                     const targetIndex = key - 1;
 
                     if (visibleExchanges[targetIndex]) {
@@ -289,7 +300,9 @@ const TradeHeader = ({
                     </div>
 
                     {/* Exchange Buttons */}
-                    {EXCHANGE_ACCOUNTS.filter(ex => visibleExchangeIds.includes(ex.id)).map((ex, index) => (
+                    {exchangeAccounts
+                        .filter(ex => visibleExchangeIds.includes(ex.id))
+                        .map((ex, index) => (
                         <button
                             key={ex.id}
                             onClick={() => setActiveExchange(ex)}
@@ -321,7 +334,7 @@ const TradeHeader = ({
                                 </kbd>
                             )}
                         </button>
-                    ))}
+                        ))}
                 </div>
 
                 {/* Settings Gear */}
@@ -340,7 +353,7 @@ const TradeHeader = ({
                                 <span className=" text-2xs font-bold text-text-muted uppercase ">Quick Access</span>
                             </div>
                             <div className="py-1 max-h-[300px] overflow-y-auto">
-                                {EXCHANGE_ACCOUNTS.map((ex) => (
+                                {exchangeAccounts.map((ex) => (
                                     <button
                                         key={ex.id}
                                         onClick={(e) => {

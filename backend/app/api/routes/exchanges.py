@@ -11,6 +11,25 @@ from app.models import Exchange, ExchangeAccountPublic, ExchangeCredential, Exch
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
 service = ExchangeService()
 
+MOCK_EXCHANGE_STATS: dict[str, dict[str, object]] = {
+    "extended": {
+        "equity": 54200.5,
+        "u_pnl": 1850.25,
+        "r_pnl": 3200.0,
+        "points_value": "1,450",
+        "balance": "$54,200.50",
+        "bias": {"side": "SHORT", "percentage": 42},
+    },
+    "variational-omni": {
+        "equity": 31850.75,
+        "u_pnl": 640.1,
+        "r_pnl": 980.0,
+        "points_value": "820",
+        "balance": "$31,850.75",
+        "bias": {"side": "LONG", "percentage": 58},
+    },
+}
+
 
 def _ensure_exchange(session: SessionDep, slug: str) -> Exchange:
     exchange = session.exec(select(Exchange).where(Exchange.slug == slug)).first()
@@ -64,20 +83,31 @@ async def list_linked_exchanges(
         api_key_hint = None
         if credential:
             api_key_hint = _mask_secret(decrypt_secret(credential.api_key_encrypted))
+        mock = MOCK_EXCHANGE_STATS.get(
+            seed["slug"],
+            {
+                "equity": 0.0,
+                "u_pnl": 0.0,
+                "r_pnl": 0.0,
+                "points_value": "0",
+                "balance": "$0.00",
+                "bias": None,
+            },
+        )
         response.append(
             ExchangeAccountPublic(
                 id=seed["slug"],
                 name=seed["name"],
                 status="connected" if connected else "disconnected",
-                equity=0.0,
-                u_pnl=0.0,
-                r_pnl=0.0,
+                equity=float(mock["equity"]),
+                u_pnl=float(mock["u_pnl"]),
+                r_pnl=float(mock["r_pnl"]),
                 points_label=seed["points_label"],
-                points_value="0",
+                points_value=str(mock["points_value"]),
                 color=seed["color"],
-                balance="$0.00",
+                balance=str(mock["balance"]),
                 api_key=api_key_hint,
-                bias=None,
+                bias=mock["bias"],
                 logo_file=seed["logo_file"],
             )
         )

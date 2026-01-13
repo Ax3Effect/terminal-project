@@ -112,15 +112,18 @@ const connectors: Map<string, BaseExchange> = new Map();
 const initConnectors = () => {
   EXCHANGE_ACCOUNTS.forEach((acc) => {
     const exchangeConfig = buildExchangeConfig(acc);
+    let connector: BaseExchange;
     if (acc.id === "extended") {
-      connectors.set(acc.name, new ExtendedConnector(exchangeConfig));
+      connector = new ExtendedConnector(exchangeConfig);
     } else if (acc.id === "lighter") {
-      connectors.set(acc.name, new LighterConnector(exchangeConfig));
+      connector = new LighterConnector(exchangeConfig);
     } else if (acc.id === "binance") {
-      connectors.set(acc.name, new BinanceConnector(exchangeConfig));
+      connector = new BinanceConnector(exchangeConfig);
     } else {
-      connectors.set(acc.name, new EmptyConnector(exchangeConfig));
+      connector = new EmptyConnector(exchangeConfig);
     }
+    connectors.set(acc.name, connector);
+    connectors.set(acc.id, connector);
   });
 };
 
