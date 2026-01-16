@@ -50,13 +50,13 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-MM_BOT_TOKEN=$(python - <<'PY'
+MM_BOT_TOKEN=$(python3 - <<'PY'
 import secrets
 print(secrets.token_urlsafe(32))
 PY
 )
 
-CREDENTIAL_ENCRYPTION_KEY=$(python - <<'PY'
+CREDENTIAL_ENCRYPTION_KEY=$(python3 - <<'PY'
 import base64
 import os
 print(base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"))

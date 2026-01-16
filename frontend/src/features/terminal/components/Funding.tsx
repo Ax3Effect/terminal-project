@@ -3,8 +3,6 @@ import {
     RefreshCw,
     Info,
     ChevronDown,
-    TrendingUp,
-    Zap,
     Target
 } from 'lucide-react';
 
@@ -73,34 +71,6 @@ const generateOpportunities = (): ArbOpportunity[] => {
         };
     }).sort((a, b) => b.funding.rYear - a.funding.rYear);
 };
-
-// ==========================================
-// Stat Card Component
-// ==========================================
-interface StatCardProps {
-    label: string;
-    value: string;
-    subValue?: string;
-    icon?: React.ReactNode;
-    highlight?: boolean;
-}
-
-const StatCard = ({ label, value, subValue, icon, highlight }: StatCardProps) => (
-    <div className={`bg-bg-primary rounded-xl p-4 ${highlight ? 'ring-1 ring-brand-500/30' : ''}`}>
-        <div className="flex items-center justify-between mb-2">
-            <span className="text-2xs text-text-muted font-medium uppercase tracking-wide">{label}</span>
-            {icon && <span className="text-text-muted">{icon}</span>}
-        </div>
-        <div className="flex items-baseline gap-2">
-            <span className={`text-xl font-semibold tabular-nums ${highlight ? 'text-brand-400' : 'text-text-primary'}`}>
-                {value}
-            </span>
-            {subValue && (
-                <span className="text-2xs font-medium text-text-muted">{subValue}</span>
-            )}
-        </div>
-    </div>
-);
 
 // ==========================================
 // Main Funding Component

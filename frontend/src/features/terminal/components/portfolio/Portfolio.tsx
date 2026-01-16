@@ -1,14 +1,9 @@
 import { useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import {
-    TrendingUp,
-    TrendingDown,
-    Activity,
-    Zap,
     AlertTriangle,
     RotateCcw,
     Power,
-    ChevronDown
 } from 'lucide-react';
 import {
     AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
@@ -331,4 +326,3 @@ const Portfolio = ({
 };
 
 export default Portfolio;
-
