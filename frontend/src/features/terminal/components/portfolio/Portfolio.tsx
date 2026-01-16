@@ -63,7 +63,7 @@ const StatCard = ({ label, value, change, changeType = 'neutral', icon }: StatCa
             <span className="text-xl font-semibold text-text-primary tabular-nums">{value}</span>
             {change && (
                 <span className={`text-2xs font-medium tabular-nums ${changeType === 'positive' ? 'text-long' :
-                        changeType === 'negative' ? 'text-short' : 'text-text-muted'
+                    changeType === 'negative' ? 'text-short' : 'text-text-muted'
                     }`}>
                     {change}
                 </span>
@@ -100,8 +100,8 @@ const PortfolioChart = () => {
                             key={t}
                             onClick={() => setRange(t)}
                             className={`px-2.5 py-1 text-2xs font-medium rounded-md transition-colors ${range === t
-                                    ? 'bg-bg-tertiary text-text-primary'
-                                    : 'text-text-muted hover:text-text-secondary'
+                                ? 'bg-bg-tertiary text-text-primary'
+                                : 'text-text-muted hover:text-text-secondary'
                                 }`}
                         >
                             {t}
@@ -270,56 +270,65 @@ const Portfolio = ({
     deltaMeter,
 }: PortfolioProps) => {
     return (
-        <div className="h-full flex flex-col gap-1 p-1 bg-bg-secondary overflow-hidden">
-            {/* Top Stats Row */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1 shrink-0">
-                <StatCard
-                    label="Net Liquidation"
-                    value={`$${totalEquity.toLocaleString()}`}
-                    change="+0.42%"
-                    changeType="positive"
-                    icon={<Activity className="w-3.5 h-3.5" />}
-                />
-                <StatCard
-                    label="Unrealized PnL"
-                    value={`${totalUnrealized >= 0 ? '+' : ''}$${totalUnrealized.toLocaleString()}`}
-                    changeType={totalUnrealized >= 0 ? 'positive' : 'negative'}
-                    icon={totalUnrealized >= 0 ? <TrendingUp className="w-3.5 h-3.5 text-long" /> : <TrendingDown className="w-3.5 h-3.5 text-short" />}
-                />
-                <StatCard
-                    label="24h Volume"
-                    value="$12.4M"
-                    change="+18.2%"
-                    changeType="positive"
-                    icon={<Zap className="w-3.5 h-3.5" />}
-                />
-                <StatCard
-                    label="Active Strategies"
-                    value={`${activeBotsCount ?? 0}/12`}
-                    icon={<ChevronDown className="w-3.5 h-3.5" />}
-                />
-            </div>
-
-            {/* Main Content */}
-            <div className="flex-1 flex gap-1 min-h-0">
-                {/* Left: Chart */}
-                <div className="flex-1 min-w-0">
-                    <PortfolioChart />
+        <div className="page-container-padded custom-scrollbar">
+            <div className="max-w-5xl mx-auto">
+                {/* Header */}
+                <div className="mb-6">
+                    <h1 className="page-title">Portfolio Overview</h1>
+                    <p className="page-subtitle">Track your positions and performance across all exchanges</p>
                 </div>
 
-                {/* Right: Sidebar */}
-                <div className="w-[280px] shrink-0 flex flex-col gap-1">
-                    <ExposureMonitor delta={deltaMeter ?? -0.042} />
-                    <QuickActions />
-                </div>
-            </div>
+                {/* Stats Row */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <StatCard
+                        label="Net Liquidation"
+                        value={`$${totalEquity.toLocaleString()}`}
+                        change="+0.42%"
+                        changeType="positive"
 
-            {/* Bottom: Table */}
-            <div className="shrink-0" style={{ height: 'clamp(200px, 30vh, 350px)' }}>
-                <PortfolioTable />
+                    />
+                    <StatCard
+                        label="Unrealized PnL"
+                        value={`${totalUnrealized >= 0 ? '+' : ''}$${totalUnrealized.toLocaleString()}`}
+                        changeType={totalUnrealized >= 0 ? 'positive' : 'negative'}
+
+                    />
+                    <StatCard
+                        label="24h Volume"
+                        value="$12.4M"
+                        change="+18.2%"
+                        changeType="positive"
+
+                    />
+                    <StatCard
+                        label="Active Strategies"
+                        value={`${activeBotsCount ?? 0}/12`}
+
+                    />
+                </div>
+
+                {/* Main Content Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                    {/* Chart - spans 2 columns */}
+                    <div className="lg:col-span-2" style={{ height: '320px' }}>
+                        <PortfolioChart />
+                    </div>
+
+                    {/* Sidebar */}
+                    <div className="space-y-4">
+                        <ExposureMonitor delta={deltaMeter ?? -0.042} />
+                        <QuickActions />
+                    </div>
+                </div>
+
+                {/* Positions Table */}
+                <div className="bg-bg-primary border border-border rounded-xl overflow-hidden">
+                    <PortfolioTable />
+                </div>
             </div>
         </div>
     );
 };
 
 export default Portfolio;
+

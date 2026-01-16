@@ -801,7 +801,45 @@ body,
 }
 
 /* ========================================
-   14. PRINT STYLES
+   14. PAGE LAYOUT SYSTEM
+   Standardized page containers
+   ======================================== */
+
+/* Compact page container - for data-heavy pages (Trade, Funding, Portfolio) */
+.page-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--color-bg-secondary);
+  overflow: hidden;
+}
+
+/* Padded page container - for form/settings pages (Keys, Referral) */
+.page-container-padded {
+  height: 100%;
+  width: 100%;
+  background: var(--color-bg-secondary);
+  overflow-y: auto;
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+/* Page header typography */
+.page-title {
+  font-size: clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem);
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-bottom: 0.25rem;
+}
+
+.page-subtitle {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* ========================================
+   15. PRINT STYLES
    ======================================== */
 @media print {
   body {

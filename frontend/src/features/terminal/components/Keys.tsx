@@ -235,12 +235,12 @@ const Keys = () => {
     };
 
     return (
-        <div className="h-full w-full bg-bg-secondary overflow-y-auto custom-scrollbar">
-            <div className="max-w-6xl mx-auto p-6">
+        <div className="page-container-padded custom-scrollbar">
+            <div className="max-w-5xl mx-auto">
                 {/* Header */}
                 <div className="mb-6">
-                    <h1 className="text-2xl font-bold text-white mb-1">API Keys Management</h1>
-                    <p className="text-text-muted text-sm">Connect your exchange accounts to start trading</p>
+                    <h1 className="page-title">API Keys Management</h1>
+                    <p className="page-subtitle">Connect your exchange accounts to start trading</p>
                 </div>
 
                 {/* Tabs */}

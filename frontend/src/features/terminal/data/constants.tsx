@@ -17,10 +17,11 @@ import { NavItem, Strategy, InfraNode, ActivePosition, Tier, InviteCode, Exchang
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'trade', label: 'Trade', icon: CandlestickChart },
-  { id: 'portfolio', label: 'Portfolio', icon: Briefcase },
   { id: 'funding', label: 'Funding', icon: TrendingUp },
   { id: 'factory', label: 'Execution', icon: Crosshair },
+  { id: 'portfolio', label: 'Portfolio', icon: Briefcase },
   { id: 'agency', label: 'Agency', icon: Network },
+
 ];
 
 export const INFRA_NODES: InfraNode[] = [

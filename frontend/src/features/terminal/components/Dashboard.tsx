@@ -88,7 +88,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
 
 
     const renderFactory = () => (
-        <div className="animate-in fade-in duration-500">
+        <div>
             <div className="mb-8">
                 <h2 className="text-2xl font-bold text-white mb-2">Strategy Factory</h2>
                 <p className="text-text-muted">Deploy institutional-grade algorithms to dedicated sub-accounts.</p>
@@ -96,7 +96,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {strategies.map((strat) => (
-                    <div key={strat.id} className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-500/30 transition-all hover:-translate-y-1 group">
+                    <div key={strat.id} className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group">
                         <div className="p-6">
                             <div className="flex justify-between items-start mb-4">
                                 <div className="p-3 bg-bg-input   text-brand-500 group-hover:text-white group-hover:bg-brand-500 transition-colors">
@@ -163,6 +163,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             case 'hedged-mm':
             case 'funding-arb':
             case 'keys':
+            case 'agency':
                 return 'w-full h-full p-0 overflow-hidden';
             default:
                 return 'p-6 lg:p-10 max-w-7xl mx-auto w-full h-full overflow-y-auto no-scrollbar';
@@ -246,7 +247,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                             >
                                 Cancel
                             </button>
-                            <button className="flex-1 py-3 bg-brand-600 text-black font-bold   hover:bg-brand-500 transition-colors shadow-[0_0_20px_rgba(22,163,74,0.3)]">
+                            <button className="flex-1 py-3 bg-brand-500 text-black font-bold hover:bg-brand-400 transition-colors">
                                 Deploy Capital via {showWizard.infraReq} Node
                             </button>
                         </div>
@@ -301,7 +302,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                             </button>
                             <button
                                 onClick={() => setConnectModal(null)}
-                                className="flex-1 py-2 bg-brand-600   text-black text-sm font-bold hover:bg-brand-500 transition-colors shadow-[0_0_15px_rgba(22,163,74,0.3)]"
+                                className="flex-1 py-2 bg-brand-500 text-black text-sm font-bold hover:bg-brand-400 transition-colors"
                             >
                                 Establish Link
                             </button>

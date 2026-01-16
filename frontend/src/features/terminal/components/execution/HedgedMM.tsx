@@ -481,7 +481,7 @@ const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
     ];
 
     return (
-        <div className="h-full flex flex-col gap-1 py-1 px-[5%] bg-bg-secondary overflow-hidden">
+        <div className="page-container">
             {/* Top: Strategy Configuration */}
             <div className="shrink-0">
                 <StrategyConfigPanel
