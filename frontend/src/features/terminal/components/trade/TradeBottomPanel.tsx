@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Inbox } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import Modal, { ModalDualInput, ModalButton } from '../common/Modal';
+import { useQuery } from '@tanstack/react-query';
+import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
 
 // Inline Type Definitions
@@ -88,9 +90,223 @@ interface Strategy {
 
 interface TradeBottomPanelProps {
     activeExchange: ExchangeAccount;
+    credentialId?: string | null;
+    activeTicker?: { pair: string };
 }
 
-const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
+interface SnapshotBalance {
+    asset: string;
+    total: number | string;
+    available?: number | string;
+}
+
+interface SnapshotPosition {
+    market: string;
+    side?: string;
+    size: number | string;
+    entry_price?: number | string;
+    mark_price?: number | string;
+    unrealized_pnl?: number | string;
+}
+
+interface AccountSnapshot {
+    ok: boolean;
+    balances?: SnapshotBalance[];
+    positions?: SnapshotPosition[];
+    reason?: string;
+}
+
+interface OrdersResponse {
+    ok: boolean;
+    items?: BackendOrder[];
+    reason?: string;
+}
+
+interface TradesResponse {
+    ok: boolean;
+    items?: BackendFill[];
+    reason?: string;
+}
+
+interface BackendOrder {
+    id: string;
+    market: string;
+    side?: string;
+    order_type?: string;
+    orderType?: string;
+    status?: string;
+    price?: number | string | null;
+    size?: number | string | null;
+    filled_size?: number | string | null;
+    filledSize?: number | string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+}
+
+interface BackendFill {
+    id: string;
+    market: string;
+    side?: string;
+    price?: number | string | null;
+    size?: number | string | null;
+    fee_paid?: number | string | null;
+    feePaid?: number | string | null;
+    timestamp?: string | null;
+}
+
+const MOCK_DATA_EXTENDED = {
+    strategies: [
+        {
+            id: 'strat-1',
+            name: 'Delta Neutral MM',
+            market: 'BTC/USD',
+            status: 'Running',
+            inventory: { token: '12.4500', symbol: 'BTC', usd: '1,076,820.50' },
+            hedgeTolerance: '1.00%',
+            currentDeviation: '0.42%',
+            pnl: { value: '+$4,250.80', percent: '+1.25%', isPositive: true },
+            uptime: '4d 12h 15m'
+        }
+    ] as Strategy[],
+    positions: [
+        {
+            id: 'pos-1',
+            market: 'ETH-USD',
+            size: { token: '3.6030', symbol: 'ETH', usd: '10,509.04' },
+            entryPrice: '2,837.8',
+            oraclePrice: '2,916.7',
+            pnl: { value: '+284.37', percent: '+2.78%', isPositive: true },
+            liqPrice: '1,962.8',
+            funding: '-16.28',
+            mm: '265.88',
+            tpSl: null,
+        },
+        {
+            id: 'pos-2',
+            market: 'BTC-USD',
+            size: { token: '0.17893', symbol: 'BTC', usd: '15,623.38' },
+            entryPrice: '86,269',
+            oraclePrice: '87,316',
+            pnl: { value: '-187.27', percent: '-1.21%', isPositive: false },
+            liqPrice: '104,871',
+            funding: '29.71',
+            mm: '395.27',
+            tpSl: null,
+        },
+    ] as Position[],
+    openOrders: [
+        {
+            id: 'ord-1',
+            market: 'BTC-USD',
+            type: 'Limit',
+            direction: 'Open Long',
+            directionType: 'long',
+            filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
+            total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
+            price: '87,267',
+            reduceOnly: 'No',
+            trigger: '-',
+            time: '2025-12-25 13:16:20',
+            expires: 'Expires in 30 days',
+        },
+    ] as OpenOrder[],
+    orderHistory: [
+        {
+            id: 'hist-1',
+            market: 'BTC-USD',
+            type: 'Limit',
+            direction: 'Open Long',
+            filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
+            total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
+            price: '87,267',
+            reduceOnly: 'No',
+            status: 'Open',
+            time: '2025-12-25 13:16:20',
+        },
+        {
+            id: 'hist-2',
+            market: 'ETH-USD',
+            type: 'Market',
+            direction: 'Close Long',
+            filled: { token: '1.9800', symbol: 'ETH', usd: null },
+            total: { token: '1.9800', symbol: 'ETH', usd: null },
+            price: 'Market',
+            reduceOnly: 'Yes',
+            status: 'Filled',
+            time: '2025-12-19 07:58:53',
+        },
+    ] as OrderHistory[],
+    tradeHistory: [
+        {
+            id: 'trade-1',
+            market: 'ETH-USD',
+            type: 'Market',
+            direction: 'Close Long',
+            filledSize: { token: '1.9800', symbol: 'ETH', usd: '5,780.02' },
+            filledPrice: '2,919.2',
+            fees: '$1.73',
+            time: '2025-12-19 07:58:53',
+        },
+    ] as TradeHistory[],
+    pnl: [
+        {
+            id: 'pnl-1',
+            market: 'SOL-USD',
+            direction: 'Long',
+            size: { token: '152.500', symbol: 'SOL', usd: '19,619.39' },
+            avgEntry: '127.68',
+            avgExit: '128.65',
+            closedPnl: { value: '+$143.53', percent: '+0.74%', isPositive: true },
+            fees: '$6.79',
+            funding: '$2.25',
+            duration: '17h 54m',
+            openTime: '2025-12-16 22:58:37',
+            closeTime: '2025-12-17 16:53:08',
+        },
+    ] as PnL[],
+};
+
+const MOCK_DATA_VARIATIONAL = {
+    strategies: [],
+    positions: [
+        {
+            id: 'pos-variational-1',
+            market: 'Variational Omni Exchange:BTC-USD',
+            size: { token: '0.5000', symbol: 'BTC', usd: '43,500.00' },
+            entryPrice: '87,000',
+            oraclePrice: '87,000',
+            pnl: { value: '0.00', percent: '0.00%', isPositive: true },
+            liqPrice: '75,000',
+            funding: '12.50',
+            mm: '1000.00',
+            tpSl: { tp: '90,000', sl: '85,000' },
+        }
+    ] as Position[],
+    openOrders: [],
+    orderHistory: [],
+    tradeHistory: [],
+    pnl: []
+};
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
+
+const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeBottomPanelProps) => {
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [prices, setPrices] = useState<{ [key: string]: number }>({});
@@ -127,149 +343,203 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
         closeTpSlModal();
     };
 
-    // Inline Mock Data
-    const MOCK_DATA_EXTENDED = {
-        strategies: [
-            {
-                id: 'strat-1',
-                name: 'Delta Neutral MM',
-                market: 'BTC/USD',
-                status: 'Running' as const,
-                inventory: { token: '12.4500', symbol: 'BTC', usd: '1,076,820.50' },
-                hedgeTolerance: '1.00%',
-                currentDeviation: '0.42%',
-                pnl: { value: '+$4,250.80', percent: '+1.25%', isPositive: true },
-                uptime: '4d 12h 15m'
-            }
-        ],
-        positions: [
-            {
-                id: 'pos-1',
-                market: 'ETH-USD',
-                size: { token: '3.6030', symbol: 'ETH', usd: '10,509.04' },
-                entryPrice: '2,837.8',
-                oraclePrice: '2,916.7',
-                pnl: { value: '+284.37', percent: '+2.78%', isPositive: true },
-                liqPrice: '1,962.8',
-                funding: '-16.28',
-                mm: '265.88',
-                tpSl: null,
-            },
-            {
-                id: 'pos-2',
-                market: 'BTC-USD',
-                size: { token: '0.17893', symbol: 'BTC', usd: '15,623.38' },
-                entryPrice: '86,269',
-                oraclePrice: '87,316',
-                pnl: { value: '-187.27', percent: '-1.21%', isPositive: false },
-                liqPrice: '104,871',
-                funding: '29.71',
-                mm: '395.27',
-                tpSl: null,
-            },
-        ],
-        openOrders: [
-            {
-                id: 'ord-1',
-                market: 'BTC-USD',
-                type: 'Limit',
-                direction: 'Open Long',
-                directionType: 'long' as const,
-                filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
-                total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
-                price: '87,267',
-                reduceOnly: 'No',
-                trigger: '-',
-                time: '2025-12-25 13:16:20',
-                expires: 'Expires in 30 days',
-            },
-        ],
-        orderHistory: [
-            {
-                id: 'hist-1',
-                market: 'BTC-USD',
-                type: 'Limit',
-                direction: 'Open Long',
-                filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
-                total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
-                price: '87,267',
-                reduceOnly: 'No',
-                status: 'Open',
-                time: '2025-12-25 13:16:20',
-            },
-            {
-                id: 'hist-2',
-                market: 'ETH-USD',
-                type: 'Market',
-                direction: 'Close Long',
-                filled: { token: '1.9800', symbol: 'ETH', usd: null },
-                total: { token: '1.9800', symbol: 'ETH', usd: null },
-                price: 'Market',
-                reduceOnly: 'Yes',
-                status: 'Filled',
-                time: '2025-12-19 07:58:53',
-            },
-        ],
-        tradeHistory: [
-            {
-                id: 'trade-1',
-                market: 'ETH-USD',
-                type: 'Market',
-                direction: 'Close Long',
-                filledSize: { token: '1.9800', symbol: 'ETH', usd: '5,780.02' },
-                filledPrice: '2,919.2',
-                fees: '$1.73',
-                time: '2025-12-19 07:58:53',
-            },
-        ],
-        pnl: [
-            {
-                id: 'pnl-1',
-                market: 'SOL-USD',
-                direction: 'Long',
-                size: { token: '152.500', symbol: 'SOL', usd: '19,619.39' },
-                avgEntry: '127.68',
-                avgExit: '128.65',
-                closedPnl: { value: '+$143.53', percent: '+0.74%', isPositive: true },
-                fees: '$6.79',
-                funding: '$2.25',
-                duration: '17h 54m',
-                openTime: '2025-12-16 22:58:37',
-                closeTime: '2025-12-17 16:53:08',
-            },
-        ],
+    const snapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', credentialId],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const marketParam = activeTicker?.pair
+        ? activeTicker.pair.replace('/', '-').replace('-PERP', '')
+        : undefined;
+
+    const openOrdersQuery = useQuery<OrdersResponse, Error>({
+        queryKey: ['terminal', 'open-orders', credentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
+            ),
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const tradesQuery = useQuery<TradesResponse, Error>({
+        queryKey: ['terminal', 'trade-history', credentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${credentialId}/trades${marketParam ? `?market=${marketParam}` : ''}`,
+            ),
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const toNumber = (value: number | string | undefined): number => {
+        if (value === undefined) return 0;
+        if (typeof value === 'number') return value;
+        const cleaned = value.replace(/[$,]/g, '');
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : 0;
     };
 
-    const MOCK_DATA_VARIATIONAL = {
-        strategies: [],
-        positions: [
-            {
-                id: 'pos-variational-1',
-                market: 'Variational Omni Exchange:BTC-USD',
-                size: { token: '0.5000', symbol: 'BTC', usd: '43,500.00' },
-                entryPrice: '87,000',
-                oraclePrice: '87,000',
-                pnl: { value: '0.00', percent: '0.00%', isPositive: true },
-                liqPrice: '75,000',
-                funding: '12.50',
-                mm: '1000.00',
-                tpSl: { tp: '90,000', sl: '85,000' },
-            }
-        ],
-        openOrders: [],
-        orderHistory: [],
-        tradeHistory: [],
-        pnl: []
+    const formatAmount = (value: number, decimals: number) =>
+        value.toLocaleString('en-US', {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals,
+        });
+
+    const formatPrice = (value: number | string | undefined) => {
+        const parsed = toNumber(value);
+        if (!parsed) return '-';
+        return formatAmount(parsed, 2);
     };
+
+    const parseSymbol = (market: string) => {
+        if (!market) return 'USD';
+        if (market.includes('/')) return market.split('/')[0];
+        if (market.includes('-')) return market.split('-')[0];
+        return market;
+    };
+
+    const formatTimestamp = (value: string | null | undefined) => {
+        if (!value) return '-';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+        return date.toLocaleString('en-US', { hour12: false });
+    };
+
+    const snapshotPositions: Position[] = useMemo(() => {
+        if (!snapshotQuery.data?.ok) return [];
+        return (snapshotQuery.data.positions || []).map((pos, idx) => {
+            const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
+            const size = toNumber(pos.size);
+            const notional = size * markPrice;
+            const symbol = parseSymbol(pos.market);
+            const pnlValue = toNumber(pos.unrealized_pnl);
+            const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;
+            const isPositive = pnlValue >= 0;
+            return {
+                id: `${pos.market}-${idx}`,
+                market: pos.market,
+                size: {
+                    token: formatAmount(size, 4),
+                    symbol,
+                    usd: formatAmount(Math.abs(notional), 2),
+                },
+                entryPrice: formatPrice(pos.entry_price),
+                oraclePrice: formatPrice(pos.mark_price),
+                pnl: {
+                    value: `${isPositive ? '+' : ''}${formatAmount(pnlValue, 2)}`,
+                    percent: `${isPositive ? '+' : ''}${pnlPercent.toFixed(2)}%`,
+                    isPositive,
+                },
+                liqPrice: '-',
+                funding: '-',
+                mm: '-',
+                tpSl: null,
+            };
+        });
+    }, [snapshotQuery.data]);
+
+    const openOrdersFromApi: OpenOrder[] = useMemo(() => {
+        if (!openOrdersQuery.data?.ok) return [];
+        return (openOrdersQuery.data.items || []).map((order, idx) => {
+            const price = toNumber(order.price ?? 0);
+            const totalSize = toNumber(order.size ?? 0);
+            const filledSize = toNumber(order.filled_size ?? order.filledSize ?? 0);
+            const symbol = parseSymbol(order.market);
+            const notionalTotal = price * totalSize;
+            const notionalFilled = price * filledSize;
+            const side = String(order.side || '').toLowerCase();
+            const isLong = side === 'buy';
+            const orderType = String(order.order_type ?? order.orderType ?? '').toUpperCase();
+            const createdAt = formatTimestamp(order.created_at);
+
+            return {
+                id: order.id || `${order.market}-${idx}`,
+                market: order.market,
+                type: orderType || 'LIMIT',
+                direction: isLong ? 'Buy' : 'Sell',
+                directionType: isLong ? 'long' : 'short',
+                filled: {
+                    token: formatAmount(filledSize, 4),
+                    symbol,
+                    usd: formatAmount(notionalFilled, 2),
+                },
+                total: {
+                    token: formatAmount(totalSize, 4),
+                    symbol,
+                    usd: formatAmount(notionalTotal, 2),
+                },
+                price: formatPrice(price),
+                reduceOnly: '-',
+                trigger: '-',
+                time: createdAt,
+                expires: '-',
+            };
+        });
+    }, [openOrdersQuery.data]);
+
+    const tradeHistoryFromApi: TradeHistory[] = useMemo(() => {
+        if (!tradesQuery.data?.ok) return [];
+        return (tradesQuery.data.items || []).map((fill, idx) => {
+            const price = toNumber(fill.price ?? 0);
+            const size = toNumber(fill.size ?? 0);
+            const symbol = parseSymbol(fill.market);
+            const notional = price * size;
+            const side = String(fill.side || '').toLowerCase();
+            const isLong = side === 'buy';
+            const feePaid = toNumber(fill.fee_paid ?? fill.feePaid ?? 0);
+            const timestamp = formatTimestamp(fill.timestamp);
+
+            return {
+                id: fill.id || `${fill.market}-${idx}`,
+                market: fill.market,
+                type: 'Trade',
+                direction: isLong ? 'Buy' : 'Sell',
+                filledSize: {
+                    token: formatAmount(size, 4),
+                    symbol,
+                    usd: formatAmount(notional, 2),
+                },
+                filledPrice: formatPrice(price),
+                fees: feePaid ? `$${formatAmount(feePaid, 2)}` : '-',
+                time: timestamp,
+            };
+        });
+    }, [tradesQuery.data]);
+
+    const snapshotData = useMemo(() => ({
+        strategies: [] as Strategy[],
+        positions: snapshotPositions,
+        openOrders: openOrdersFromApi,
+        orderHistory: [] as OrderHistory[],
+        tradeHistory: tradeHistoryFromApi,
+        pnl: [] as PnL[],
+    }), [snapshotPositions, openOrdersFromApi, tradeHistoryFromApi]);
 
     // 1. Select Data Source
     const isVariational = activeExchange?.id === 'variational-omni';
-    const currentMockData = isVariational ? MOCK_DATA_VARIATIONAL : MOCK_DATA_EXTENDED;
+    const currentMockData = useMemo(
+        () => (isVariational ? MOCK_DATA_VARIATIONAL : MOCK_DATA_EXTENDED),
+        [isVariational],
+    );
+    const currentData = useMemo(
+        () => (
+            credentialId
+                ? snapshotData
+                : currentMockData
+        ),
+        [credentialId, snapshotData, currentMockData],
+    );
 
     // 2. Real-time Price Subscription for Positions - USE ORDERBOOK LIKE TradeOrderbook.tsx
     useEffect(() => {
         const subs: { exchange: string; uid: string }[] = [];
-        const positions = currentMockData.positions;
+        const positions = currentData.positions;
 
         console.log(`[TradeBottomPanel] Subscribing to ORDERBOOK for ${activeExchange.name} with ${positions.length} positions`);
 
@@ -296,7 +566,7 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
         return () => {
             subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
-    }, [activeExchange.id, activeExchange.name]); // re-sub if exchange changes
+    }, [activeExchange.id, activeExchange.name, currentData.positions]); // re-sub if exchange changes
 
     // Helper to render dual-row cells (Value + SubValue)
     const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-text-muted") => (
@@ -632,13 +902,13 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
 
     const getActiveData = () => {
         switch (activePanel) {
-            case 'strategies': return currentMockData.strategies;
-            case 'positions': return currentMockData.positions;
-            case 'open-orders': return currentMockData.openOrders;
+            case 'strategies': return currentData.strategies;
+            case 'positions': return currentData.positions;
+            case 'open-orders': return currentData.openOrders;
             // For now share history or split it too if needed
-            case 'order-history': return currentMockData.orderHistory;
-            case 'trade-history': return currentMockData.tradeHistory;
-            case 'pnl': return currentMockData.pnl;
+            case 'order-history': return currentData.orderHistory;
+            case 'trade-history': return currentData.tradeHistory;
+            case 'pnl': return currentData.pnl;
             default: return [];
         }
     };
@@ -648,9 +918,9 @@ const TradeBottomPanel = ({ activeExchange }: TradeBottomPanelProps) => {
 
     // Tab configuration for TablePanel
     const tabs: TabConfig[] = [
-        { id: 'strategies', label: 'Strategies', count: currentMockData.strategies.length },
-        { id: 'positions', label: 'Positions', count: currentMockData.positions.length },
-        { id: 'open-orders', label: 'Open Orders', count: currentMockData.openOrders.length },
+        { id: 'strategies', label: 'Strategies', count: currentData.strategies.length },
+        { id: 'positions', label: 'Positions', count: currentData.positions.length },
+        { id: 'open-orders', label: 'Open Orders', count: currentData.openOrders.length },
         { id: 'order-history', label: 'Order History' },
         { id: 'trade-history', label: 'Trade History' },
         { id: 'pnl', label: 'PnL' }

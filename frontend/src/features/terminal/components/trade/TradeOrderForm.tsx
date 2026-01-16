@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { OpenAPI } from '@/client';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
 import Modal from '../ui/Modal';
@@ -8,11 +10,43 @@ import Modal from '../ui/Modal';
 interface TradeOrderFormProps {
     activeTicker?: typeof TICKER_DATA[0];
     activeExchange?: ExchangeAccount;
+    selectedCredentialId?: string | null;
 }
+
+interface SnapshotBalance {
+    asset: string;
+    total: number | string;
+    available?: number | string;
+}
+
+interface AccountSnapshot {
+    ok: boolean;
+    balances?: SnapshotBalance[];
+    reason?: string;
+}
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
 
 const TradeOrderForm = ({
     activeTicker = TICKER_DATA[0],
-    activeExchange = EXCHANGE_ACCOUNTS[0]
+    activeExchange = EXCHANGE_ACCOUNTS[0],
+    selectedCredentialId,
 }: TradeOrderFormProps) => {
     // State
     const [marginMode, setMarginMode] = useState<'CROSS' | 'ISOLATED'>('CROSS');
@@ -33,12 +67,41 @@ const TradeOrderForm = ({
     const [tpPrice, setTpPrice] = useState('');
     const [slPrice, setSlPrice] = useState('');
 
+    const snapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${selectedCredentialId}/snapshot`),
+        enabled: Boolean(selectedCredentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const toNumber = (value: number | string | undefined): number => {
+        if (value === undefined) return 0;
+        if (typeof value === 'number') return value;
+        const cleaned = value.replace(/[$,]/g, '');
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : 0;
+    };
+
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
     const asset = activeTicker.pair.split('/')[0];
-    const balance = parseFloat(
+    const fallbackBalance = parseFloat(
         (activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''),
     );
+    const snapshotBalances = snapshotQuery.data?.ok ? snapshotQuery.data.balances || [] : [];
+    const availableBalance = snapshotBalances.reduce(
+        (acc, bal) => acc + toNumber(bal.available ?? bal.total),
+        0,
+    );
+    const totalBalance = snapshotBalances.reduce(
+        (acc, bal) => acc + toNumber(bal.total),
+        0,
+    );
+    const balance =
+        snapshotQuery.data?.ok
+            ? (availableBalance > 0 ? availableBalance : totalBalance)
+            : fallbackBalance;
 
     // Calculations
     const currentPrice = parseFloat(activeTicker.price.replace(/,/g, ''));

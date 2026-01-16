@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
+from app.bots.mm_client import MmBotError, get_account_snapshot
 from app.core.encryption import decrypt_secret
 from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.exceptions import ExchangeError
@@ -58,6 +59,17 @@ def _mask_secret(value: str | None) -> str | None:
     return f"{value[:4]}...{value[-4:]}"
 
 
+def _to_float(value: object) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _format_money(value: float) -> str:
+    return f"${value:,.2f}"
+
+
 @router.get("", response_model=list[ExchangePublic])
 async def list_exchanges(session: SessionDep) -> list[ExchangePublic]:
     exchanges: list[ExchangePublic] = []
@@ -94,18 +106,36 @@ async def list_linked_exchanges(
                 "bias": None,
             },
         )
+        equity = float(mock["equity"])
+        u_pnl = float(mock["u_pnl"])
+        r_pnl = float(mock["r_pnl"])
+        balance_display = str(mock["balance"])
+        if credential:
+            try:
+                snapshot = await get_account_snapshot(str(credential.id))
+            except MmBotError:
+                snapshot = None
+            if snapshot and snapshot.get("ok"):
+                balances = snapshot.get("balances", [])
+                total_balance = sum(
+                    _to_float(item.get("total")) for item in balances if isinstance(item, dict)
+                )
+                equity = total_balance
+                u_pnl = 0.0
+                r_pnl = 0.0
+                balance_display = _format_money(total_balance)
         response.append(
             ExchangeAccountPublic(
                 id=seed["slug"],
                 name=seed["name"],
                 status="connected" if connected else "disconnected",
-                equity=float(mock["equity"]),
-                u_pnl=float(mock["u_pnl"]),
-                r_pnl=float(mock["r_pnl"]),
+                equity=equity,
+                u_pnl=u_pnl,
+                r_pnl=r_pnl,
                 points_label=seed["points_label"],
                 points_value=str(mock["points_value"]),
                 color=seed["color"],
-                balance=str(mock["balance"]),
+                balance=balance_display,
                 api_key=api_key_hint,
                 bias=mock["bias"],
                 logo_file=seed["logo_file"],

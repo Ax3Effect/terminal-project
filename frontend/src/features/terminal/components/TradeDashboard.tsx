@@ -20,6 +20,7 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount>(fallbackAccounts[0]);
     const [activeTicker, setActiveTicker] = useState(TICKER_DATA[0]);
     const [isInitialized, setIsInitialized] = useState(false);
+    const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
 
     // Persist Active Exchange
     useEffect(() => {
@@ -123,7 +124,11 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
-                            <TradeBottomPanel activeExchange={activeExchange} />
+                            <TradeBottomPanel
+                                activeExchange={activeExchange}
+                                credentialId={selectedCredentialId}
+                                activeTicker={activeTicker}
+                            />
                         </div>
                     </Panel>
                 </Group>
@@ -139,6 +144,7 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
                     <TradeOrderForm
                         activeTicker={activeTicker}
                         activeExchange={activeExchange}
+                        selectedCredentialId={selectedCredentialId}
                     />
                 </div>
 
@@ -147,6 +153,8 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
                     <TradeBalance
                         activeExchange={activeExchange}
                         activePositions={activePositions}
+                        selectedCredentialId={selectedCredentialId}
+                        onCredentialChange={setSelectedCredentialId}
                     />
                 </div>
             </div>

@@ -66,7 +66,15 @@ class ExtendedExchangeConnector(ExchangeConnector):
             public_key=self.credentials.public_key,
             api_key=self.credentials.api_key,
         )
-        self._client = PerpetualTradingClient(config, account)
+        client_factory = getattr(PerpetualTradingClient, "create", None)
+        client = (
+            client_factory(config, account)
+            if callable(client_factory)
+            else PerpetualTradingClient(config, account)
+        )
+        if hasattr(client, "__await__"):
+            client = await client
+        self._client = client
         self._config = config
 
     async def close(self) -> None:

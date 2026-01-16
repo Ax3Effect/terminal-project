@@ -47,3 +47,21 @@ async def stop_run(bot_run_id: str) -> dict:
 
 async def validate_credential(credential_id: str) -> dict:
     return await _request("POST", f"/credentials/{credential_id}/validate")
+
+
+async def get_account_snapshot(credential_id: str) -> dict:
+    return await _request("GET", f"/credentials/{credential_id}/account")
+
+
+async def get_open_orders(credential_id: str, *, market: str | None = None) -> dict:
+    path = f"/credentials/{credential_id}/orders/open"
+    if market:
+        path = f"{path}?market={market}"
+    return await _request("GET", path)
+
+
+async def get_trade_history(credential_id: str, *, market: str | None = None) -> dict:
+    path = f"/credentials/{credential_id}/trades"
+    if market:
+        path = f"{path}?market={market}"
+    return await _request("GET", path)
