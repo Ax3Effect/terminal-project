@@ -86,6 +86,24 @@ services:
       SMTP_TLS: "false"
       EMAILS_FROM_EMAIL: "noreply@example.com"
 
+  mm-bot:
+    restart: "no"
+    ports:
+      - "9000:9000"
+    build:
+      context: ./backend
+    command: uvicorn app.mm_service.main:app --reload --host 0.0.0.0 --port 9000
+    develop:
+      watch:
+        - path: ./backend
+          action: sync
+          target: /app
+          ignore:
+            - ./backend/.venv
+            - .venv
+        - path: ./backend/pyproject.toml
+          action: rebuild
+
   mailcatcher:
     image: schickling/mailcatcher
     ports:

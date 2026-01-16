@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import httpx
+
+from app.core.config import settings
+
+
+class MmBotError(RuntimeError):
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _auth_headers() -> dict[str, str]:
+    token = settings.MM_BOT_TOKEN
+    if not token:
+        return {}
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _request(method: str, path: str, *, json: dict | None = None) -> dict:
+    base_url = settings.MM_BOT_URL
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=10.0) as client:
+            response = await client.request(method, path, headers=_auth_headers(), json=json)
+            response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise MmBotError(
+            f"MM bot error ({exc.response.status_code})",
+            status_code=exc.response.status_code,
+        ) from exc
+    except httpx.RequestError as exc:
+        raise MmBotError("MM bot unavailable") from exc
+
+    if not response.content:
+        return {}
+    return response.json()
+
+
+async def start_run(bot_run_id: str) -> dict:
+    return await _request("POST", f"/runs/{bot_run_id}/start")
+
+
+async def stop_run(bot_run_id: str) -> dict:
+    return await _request("POST", f"/runs/{bot_run_id}/stop")
+
+
+async def validate_credential(credential_id: str) -> dict:
+    return await _request("POST", f"/credentials/{credential_id}/validate")

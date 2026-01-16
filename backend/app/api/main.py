@@ -16,6 +16,7 @@ from app.api.routes import (
     referrals,
     risk,
     strategies,
+    strategy_legs,
     strategy_templates,
     trades,
     users,
@@ -32,6 +33,7 @@ api_router.include_router(items.router)
 api_router.include_router(exchanges.router)
 api_router.include_router(keys.router)
 api_router.include_router(strategies.router)
+api_router.include_router(strategy_legs.router)
 api_router.include_router(bots.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(positions.router)

@@ -78,11 +78,16 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         if not exchange:
             _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
             return
-        credential = session.exec(
+        credential_statement = (
             select(ExchangeCredential)
             .where(ExchangeCredential.user_id == strategy.user_id)
             .where(ExchangeCredential.exchange_id == exchange.id)
-        ).first()
+        )
+        if strategy.credential_id:
+            credential_statement = credential_statement.where(
+                ExchangeCredential.id == strategy.credential_id
+            )
+        credential = session.exec(credential_statement).first()
         if not credential:
             _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
             return

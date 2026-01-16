@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     PRIVY_AUDIENCE: str | None = None
     PRIVY_VERIFICATION_KEY: str | None = None
     CREDENTIAL_ENCRYPTION_KEY: str | None = None
+    MM_BOT_URL: str = "http://mm-bot:9000"
+    MM_BOT_TOKEN: str | None = None
+    MM_BOT_WORKER_ID: str | None = None
     POSTGRES_SERVER: str
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str

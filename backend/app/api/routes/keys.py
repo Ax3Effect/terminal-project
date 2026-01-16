@@ -1,11 +1,11 @@
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
+from app.bots.mm_client import MmBotError, validate_credential as validate_with_mm
 from app.core.encryption import decrypt_secret, encrypt_secret
 from app.exchanges.catalog import get_exchange_seed
 from app.models import (
@@ -67,6 +67,8 @@ def list_credentials(
                 label=credential.label,
                 api_key_hint=_mask_secret(decrypted_key),
                 last_validated_at=credential.last_validated_at,
+                validation_status=credential.validation_status,
+                validation_error=credential.validation_error,
                 created_at=credential.created_at,
             )
         )
@@ -108,6 +110,8 @@ def create_credential(
         label=credential.label,
         api_key_hint=_mask_secret(credential_in.api_key),
         last_validated_at=credential.last_validated_at,
+        validation_status=credential.validation_status,
+        validation_error=credential.validation_error,
         created_at=credential.created_at,
     )
 
@@ -129,7 +133,7 @@ def delete_credential(
 
 
 @router.post("/{credential_id}/validate")
-def validate_credential(
+async def validate_credential(
     session: SessionDep,
     current_user: CurrentPrivyUser,
     credential_id: uuid.UUID,
@@ -152,9 +156,10 @@ def validate_credential(
             missing.append("private_key")
         if credential.vault is None:
             missing.append("vault")
-    ok = len(missing) == 0
-    if ok:
-        credential.last_validated_at = datetime.now(timezone.utc)
-        session.add(credential)
-        session.commit()
-    return {"ok": ok, "missing": missing}
+    if missing:
+        return {"ok": False, "missing": missing}
+    try:
+        validation = await validate_with_mm(str(credential.id))
+    except MmBotError:
+        validation = {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+    return {"ok": bool(validation.get("ok")), "missing": [], "validation": validation}

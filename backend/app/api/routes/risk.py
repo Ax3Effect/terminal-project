@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
-from app.bots.orchestrator import stop_bot
+from app.bots.mm_client import MmBotError, stop_run
 from app.models import BotRun, BotStatus, Strategy, StrategyStatus
 
 router = APIRouter(prefix="/risk", tags=["risk"])
@@ -25,7 +25,10 @@ async def _stop_active_bot(session: SessionDep, strategy: Strategy) -> None:
         bot.status = BotStatus.STOPPED
         bot.stopped_at = datetime.now(timezone.utc)
         session.add(bot)
-        await stop_bot(bot.id)
+        try:
+            await stop_run(str(bot.id))
+        except MmBotError as exc:
+            raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
 
 
 @router.post("/{strategy_id}/grace-close")

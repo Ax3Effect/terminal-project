@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from pydantic import ConfigDict, EmailStr
@@ -232,6 +232,8 @@ class ExchangeCredential(ExchangeCredentialBase, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     last_validated_at: datetime | None = None
+    validation_status: str | None = Field(default=None, max_length=32)
+    validation_error: str | None = Field(default=None, max_length=255)
     exchange: Exchange | None = Relationship(back_populates="credentials")
     user: User | None = Relationship(back_populates="exchange_credentials")
 
@@ -243,6 +245,8 @@ class ExchangeCredentialPublic(SQLModel):
     label: str | None
     api_key_hint: str | None
     last_validated_at: datetime | None
+    validation_status: str | None
+    validation_error: str | None
     created_at: datetime
 
 
@@ -253,6 +257,7 @@ class StrategyBase(SQLModel):
         sa_column=sa.Column(STRATEGY_STATUS_ENUM, nullable=False),
     )
     template_key: str | None = Field(default=None, max_length=128)
+    strategy_type: str | None = Field(default=None, max_length=64)
     config: dict[str, Any] = Field(default_factory=dict, sa_column=sa.Column(sa.JSON))
 
 
@@ -260,12 +265,20 @@ class StrategyCreate(SQLModel):
     exchange_slug: str
     name: str
     template_key: str | None = None
+    strategy_type: (
+        Literal["grid", "avellaneda", "funding_arbitrage"] | None
+    ) = None
+    credential_id: uuid.UUID | None = None
     config: dict[str, Any] = Field(default_factory=dict)
 
 
 class StrategyUpdate(SQLModel):
     name: str | None = None
     status: StrategyStatus | None = None
+    strategy_type: (
+        Literal["grid", "avellaneda", "funding_arbitrage"] | None
+    ) = None
+    credential_id: uuid.UUID | None = None
     config: dict[str, Any] | None = None
 
 
@@ -277,6 +290,9 @@ class Strategy(StrategyBase, table=True):
     exchange_id: uuid.UUID = Field(
         foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
     )
+    credential_id: uuid.UUID | None = Field(
+        default=None, foreign_key="exchangecredential.id", ondelete="SET NULL"
+    )
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     user: User | None = Relationship(back_populates="strategies")
@@ -284,13 +300,64 @@ class Strategy(StrategyBase, table=True):
     bot_runs: list["BotRun"] = Relationship(
         back_populates="strategy", cascade_delete=True
     )
+    legs: list["StrategyLeg"] = Relationship(
+        back_populates="strategy", cascade_delete=True
+    )
 
 
 class StrategyPublic(StrategyBase):
     id: uuid.UUID
     exchange_id: uuid.UUID
+    credential_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class StrategyLegCreate(SQLModel):
+    exchange_slug: str
+    credential_id: uuid.UUID | None = None
+    market: str | None = Field(default=None, max_length=64)
+    role: Literal["long", "short", "maker", "taker"] | None = Field(
+        default=None, max_length=32
+    )
+
+
+class StrategyLegUpdate(SQLModel):
+    exchange_slug: str | None = None
+    credential_id: uuid.UUID | None = None
+    market: str | None = Field(default=None, max_length=64)
+    role: Literal["long", "short", "maker", "taker"] | None = Field(
+        default=None, max_length=32
+    )
+
+
+class StrategyLegPublic(SQLModel):
+    id: uuid.UUID
+    strategy_id: uuid.UUID
+    exchange_id: uuid.UUID
+    credential_id: uuid.UUID | None
+    market: str | None
+    role: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StrategyLeg(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    strategy_id: uuid.UUID = Field(
+        foreign_key="strategy.id", nullable=False, ondelete="CASCADE"
+    )
+    exchange_id: uuid.UUID = Field(
+        foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
+    )
+    credential_id: uuid.UUID | None = Field(
+        default=None, foreign_key="exchangecredential.id", ondelete="SET NULL"
+    )
+    market: str | None = Field(default=None, max_length=64)
+    role: str | None = Field(default=None, max_length=32)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    strategy: Strategy | None = Relationship(back_populates="legs")
 
 
 class BotRun(SQLModel, table=True):
@@ -302,6 +369,7 @@ class BotRun(SQLModel, table=True):
         default=BotStatus.STOPPED,
         sa_column=sa.Column(BOT_STATUS_ENUM, nullable=False),
     )
+    worker_id: str | None = Field(default=None, max_length=64)
     last_heartbeat_at: datetime | None = None
     started_at: datetime | None = None
     stopped_at: datetime | None = None

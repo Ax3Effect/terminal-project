@@ -1,15 +1,19 @@
+import logging
+
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
-from app.bots.orchestrator import start_bot
+from app.bots.mm_client import MmBotError, start_run
 from app.core.config import settings
 from app.core.db import engine
 from app.exchanges.catalog import SUPPORTED_EXCHANGES
 from app.models import BotRun, BotStatus, Exchange
 from sqlmodel import Session, select
+
+logger = logging.getLogger(__name__)
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -59,4 +63,7 @@ async def startup_event() -> None:
             select(BotRun).where(BotRun.status == BotStatus.RUNNING)
         ).all()
     for bot in running_bots:
-        await start_bot(bot.id)
+        try:
+            await start_run(str(bot.id))
+        except MmBotError as exc:
+            logger.warning("MM bot unavailable during startup: %s", exc)

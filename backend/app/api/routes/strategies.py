@@ -6,7 +6,7 @@ from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
 from app.exchanges.catalog import get_exchange_seed
-from app.bots.orchestrator import start_bot, stop_bot
+from app.bots.mm_client import MmBotError, start_run, stop_run
 from app.models import (
     BotRun,
     BotStatus,
@@ -14,6 +14,7 @@ from app.models import (
     ExchangeCredential,
     Strategy,
     StrategyCreate,
+    StrategyLeg,
     StrategyPublic,
     StrategyStatus,
     StrategyUpdate,
@@ -56,11 +57,21 @@ def create_strategy(
     strategy_in: StrategyCreate,
 ) -> StrategyPublic:
     exchange = _get_exchange_by_slug(session, strategy_in.exchange_slug)
+    if strategy_in.credential_id:
+        credential = session.get(ExchangeCredential, strategy_in.credential_id)
+        if (
+            not credential
+            or credential.user_id != current_user.id
+            or credential.exchange_id != exchange.id
+        ):
+            raise HTTPException(status_code=400, detail="Invalid credential")
     strategy = Strategy(
         user_id=current_user.id,
         exchange_id=exchange.id,
         name=strategy_in.name,
         template_key=strategy_in.template_key,
+        strategy_type=strategy_in.strategy_type,
+        credential_id=strategy_in.credential_id,
         config=strategy_in.config,
         status=StrategyStatus.DRAFT,
     )
@@ -81,6 +92,14 @@ def update_strategy(
     if not strategy or strategy.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Strategy not found")
     update_data = strategy_in.model_dump(exclude_unset=True)
+    if "credential_id" in update_data and update_data["credential_id"]:
+        credential = session.get(ExchangeCredential, update_data["credential_id"])
+        if (
+            not credential
+            or credential.user_id != current_user.id
+            or credential.exchange_id != strategy.exchange_id
+        ):
+            raise HTTPException(status_code=400, detail="Invalid credential")
     strategy.sqlmodel_update(update_data)
     strategy.updated_at = datetime.now(timezone.utc)
     session.add(strategy)
@@ -98,13 +117,36 @@ async def start_strategy(
     strategy = session.get(Strategy, strategy_id)
     if not strategy or strategy.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Strategy not found")
-    credential = session.exec(
-        select(ExchangeCredential)
-        .where(ExchangeCredential.user_id == current_user.id)
-        .where(ExchangeCredential.exchange_id == strategy.exchange_id)
-    ).first()
-    if credential is None:
-        raise HTTPException(status_code=400, detail="Missing exchange credentials")
+    legs = list(
+        session.exec(select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id))
+    )
+    if legs:
+        for leg in legs:
+            if not leg.credential_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Missing exchange credentials for strategy legs",
+                )
+            credential = session.get(ExchangeCredential, leg.credential_id)
+            if not credential or credential.user_id != current_user.id:
+                raise HTTPException(status_code=400, detail="Invalid credential")
+            if credential.exchange_id != leg.exchange_id:
+                raise HTTPException(
+                    status_code=400, detail="Credential exchange mismatch"
+                )
+    else:
+        credential_statement = (
+            select(ExchangeCredential)
+            .where(ExchangeCredential.user_id == current_user.id)
+            .where(ExchangeCredential.exchange_id == strategy.exchange_id)
+        )
+        if strategy.credential_id:
+            credential_statement = credential_statement.where(
+                ExchangeCredential.id == strategy.credential_id
+            )
+        credential = session.exec(credential_statement).first()
+        if credential is None:
+            raise HTTPException(status_code=400, detail="Missing exchange credentials")
     bot_run = BotRun(
         strategy_id=strategy.id,
         status=BotStatus.RUNNING,
@@ -117,7 +159,17 @@ async def start_strategy(
     session.add(strategy)
     session.commit()
     session.refresh(bot_run)
-    await start_bot(bot_run.id)
+    try:
+        await start_run(str(bot_run.id))
+    except MmBotError as exc:
+        bot_run.status = BotStatus.ERROR
+        bot_run.error_message = str(exc)
+        strategy.status = StrategyStatus.PAUSED
+        strategy.updated_at = datetime.now(timezone.utc)
+        session.add(bot_run)
+        session.add(strategy)
+        session.commit()
+        raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
     return bot_run
 
 
@@ -146,5 +198,8 @@ async def stop_strategy(
     session.add(strategy)
     session.commit()
     session.refresh(bot_run)
-    await stop_bot(bot_run.id)
+    try:
+        await stop_run(str(bot_run.id))
+    except MmBotError as exc:
+        raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
     return bot_run
