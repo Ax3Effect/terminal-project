@@ -5,6 +5,7 @@ from app.api.routes import (
     auth,
     bots,
     dashboard,
+    extended_market_data,
     exchanges,
     funding,
     items,
@@ -39,6 +40,7 @@ api_router.include_router(dashboard.router)
 api_router.include_router(positions.router)
 api_router.include_router(orders.router)
 api_router.include_router(trades.router)
+api_router.include_router(extended_market_data.router)
 api_router.include_router(accounts.router)
 api_router.include_router(strategy_templates.router)
 api_router.include_router(funding.router)

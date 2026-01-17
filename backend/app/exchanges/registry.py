@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.config import settings
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.extended import ExtendedExchangeConnector
 from app.exchanges.variational import VariationalOmniConnector
@@ -31,6 +32,9 @@ def get_connector(
         credentials, ExtendedExchangeCredentials
     ):
         raise ValueError("Extended Exchange credentials are required.")
+    if connector_cls is ExtendedExchangeConnector:
+        environment = settings.EXTENDED_EXCHANGE_ENV or "testnet"
+        return connector_cls(credentials, environment=environment)
     return connector_cls(credentials)  # type: ignore[arg-type]
 
 

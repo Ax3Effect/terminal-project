@@ -18,6 +18,7 @@ import {
     Check,
     X
 } from 'lucide-react';
+import { OpenAPI } from '@/client';
 
 // Types for API Keys
 interface ExchangeCredential {
@@ -27,6 +28,8 @@ interface ExchangeCredential {
     label: string | null;
     api_key_hint: string | null;
     last_validated_at: string | null;
+    validation_status?: string | null;
+    validation_error?: string | null;
     created_at: string;
     balance?: number;
 }
@@ -51,14 +54,47 @@ const EXCHANGES: ExchangeInfo[] = [
         docUrl: '#'
     },
     {
-        slug: 'variational',
-        name: 'Variational Omni',
+        slug: 'variational-omni',
+        name: 'Variational Omni Exchange',
         logo: '/exchanges/VariationalTerminalLogoMini.png',
         description: 'Multi-venue execution with omni points',
         requiredFields: ['api_key', 'api_secret'],
         docUrl: '#'
     }
 ];
+
+const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
+    const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method, url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(options.headers as Record<string, string> | undefined),
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    if (options.body && !(options.body instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, {
+        ...options,
+        headers,
+    });
+    if (!response.ok) {
+        let message = `Request failed with ${response.status}`;
+        try {
+            const data = await response.json();
+            if (data?.detail) message = data.detail;
+        } catch {
+            // ignore parse errors
+        }
+        throw new Error(message);
+    }
+    return response.json() as Promise<T>;
+};
 
 const Keys = () => {
     // State
@@ -97,14 +133,8 @@ const Keys = () => {
     const fetchCredentials = async () => {
         setIsLoading(true);
         try {
-            // Mock data - multiple accounts across exchanges
-            setCredentials([
-                { id: '1', exchange_id: 'ext-1', exchange_slug: 'extended', label: 'Main Trading', api_key_hint: 'ext...4K2m', last_validated_at: new Date().toISOString(), created_at: new Date().toISOString(), balance: 15420.50 },
-                { id: '2', exchange_id: 'ext-2', exchange_slug: 'extended', label: 'Arbitrage Bot', api_key_hint: 'ext...8F3x', last_validated_at: null, created_at: new Date(Date.now() - 86400000).toISOString(), balance: 8750.25 },
-                { id: '3', exchange_id: 'ext-3', exchange_slug: 'extended', label: 'Scalping', api_key_hint: 'ext...2Lp1', last_validated_at: new Date().toISOString(), created_at: new Date().toISOString(), balance: 3200.00 },
-                { id: '4', exchange_id: 'var-1', exchange_slug: 'variational', label: 'Primary', api_key_hint: 'var...9Km2', last_validated_at: new Date().toISOString(), created_at: new Date().toISOString(), balance: 22100.75 },
-                { id: '5', exchange_id: 'var-2', exchange_slug: 'variational', label: 'Hedge Fund', api_key_hint: 'var...1Qw3', last_validated_at: new Date().toISOString(), created_at: new Date().toISOString(), balance: 45000.00 },
-            ]);
+            const data = await fetchWithAuth<ExchangeCredential[]>('/api/v1/keys');
+            setCredentials(data);
         } catch (_err) {
             console.error('Failed to fetch credentials');
         } finally {
@@ -121,18 +151,21 @@ const Keys = () => {
         setSuccessMessage(null);
 
         try {
-            const newCredential: ExchangeCredential = {
-                id: Date.now().toString(),
-                exchange_id: `${selectedExchange.slug}-${Date.now()}`,
+            const payload = {
                 exchange_slug: selectedExchange.slug,
                 label: formData.label || null,
-                api_key_hint: `${formData.api_key.slice(0, 3)}...${formData.api_key.slice(-4)}`,
-                last_validated_at: null,
-                created_at: new Date().toISOString(),
-                balance: 0
+                api_key: formData.api_key,
+                api_secret: formData.api_secret || null,
+                passphrase: formData.passphrase || null,
+                public_key: formData.public_key || null,
+                private_key: formData.private_key || null,
+                vault: formData.vault ? Number(formData.vault) : null,
             };
-
-            setCredentials(prev => [...prev, newCredential]);
+            const created = await fetchWithAuth<ExchangeCredential>('/api/v1/keys', {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            });
+            setCredentials(prev => [...prev, created]);
             resetForm();
             setSuccessMessage(`API key for ${selectedExchange.name} added successfully!`);
 
@@ -140,8 +173,9 @@ const Keys = () => {
                 setActiveTab('list');
                 setSuccessMessage(null);
             }, 2000);
-        } catch (_err) {
-            setError('Failed to add credential. Please try again.');
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to add credential. Please try again.';
+            setError(message);
         } finally {
             setIsSubmitting(false);
         }
@@ -150,12 +184,20 @@ const Keys = () => {
     const handleValidate = async (id: string) => {
         setValidatingId(id);
         try {
-            await new Promise(resolve => setTimeout(resolve, 1500));
-            setCredentials(prev => prev.map(c =>
-                c.id === id ? { ...c, last_validated_at: new Date().toISOString() } : c
-            ));
-        } catch (_err) {
-            console.error('Validation failed');
+            const result = await fetchWithAuth<{ ok: boolean; missing: string[] }>(`/api/v1/keys/${id}/validate`, {
+                method: 'POST',
+            });
+            if (result.ok) {
+                setCredentials(prev => prev.map(c =>
+                    c.id === id ? { ...c, last_validated_at: new Date().toISOString(), validation_error: null } : c
+                ));
+                return;
+            }
+            const missing = result.missing?.length ? `Missing: ${result.missing.join(', ')}` : 'Validation failed';
+            setError(missing);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Validation failed';
+            setError(message);
         } finally {
             setValidatingId(null);
         }
@@ -166,10 +208,11 @@ const Keys = () => {
 
         setDeletingId(id);
         try {
-            await new Promise(resolve => setTimeout(resolve, 500));
+            await fetchWithAuth(`/api/v1/keys/${id}`, { method: 'DELETE' });
             setCredentials(prev => prev.filter(c => c.id !== id));
-        } catch (_err) {
-            console.error('Delete failed');
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Delete failed';
+            setError(message);
         } finally {
             setDeletingId(null);
         }

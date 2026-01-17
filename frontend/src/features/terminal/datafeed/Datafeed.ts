@@ -72,13 +72,15 @@ class EmptyConnector extends BaseExchange {
   }
 }
 
+const apiBase = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
+
 const buildExchangeConfig = (acc: ExchangeAccount): ExchangeConfig => ({
   name: acc.name,
   value: acc.name,
   desc: acc.name,
   apiUrl:
     acc.id === "extended"
-      ? "/api/proxy/extended"
+      ? `${apiBase}/api/v1/extended`
       : acc.id === "lighter"
         ? "https://api.lighter.xyz"
         : "",
