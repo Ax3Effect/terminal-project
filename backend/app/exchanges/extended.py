@@ -260,6 +260,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     size=position.size,
                     entry_price=position.open_price,
                     mark_price=position.mark_price,
+                    liquidation_price=position.liquidation_price,
                     unrealized_pnl=position.unrealised_pnl,
                     raw=position.model_dump(),
                 )
@@ -281,17 +282,18 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 "EXPIRED": OrderStatus.CANCELED,
                 "REJECTED": OrderStatus.REJECTED,
             }
-            status = status_map.get(order.status.value, OrderStatus.OPEN)
+            status_value = str(order.status).upper()
+            status = status_map.get(status_value, OrderStatus.OPEN)
             orders.append(
                 Order(
                     id=str(order.id),
                     client_order_id=order.external_id,
                     market=order.market,
                     side=OrderSide.BUY
-                    if order.side.value == "BUY"
+                    if str(order.side).upper() == "BUY"
                     else OrderSide.SELL,
                     order_type=OrderType.LIMIT
-                    if order.type.value == "LIMIT"
+                    if str(order.type).upper() == "LIMIT"
                     else OrderType.MARKET,
                     status=status,
                     price=order.price,
@@ -319,7 +321,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     order_id=str(trade.order_id),
                     market=trade.market,
                     side=OrderSide.BUY
-                    if trade.side.value == "BUY"
+                    if str(trade.side).upper() == "BUY"
                     else OrderSide.SELL,
                     price=trade.price,
                     size=trade.qty,

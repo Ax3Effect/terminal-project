@@ -106,6 +106,7 @@ interface SnapshotPosition {
     size: number | string;
     entry_price?: number | string;
     mark_price?: number | string;
+    liquidation_price?: number | string;
     unrealized_pnl?: number | string;
 }
 
@@ -436,7 +437,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                     percent: `${isPositive ? '+' : ''}${pnlPercent.toFixed(2)}%`,
                     isPositive,
                 },
-                liqPrice: '-',
+                liqPrice: formatPrice(pos.liquidation_price),
                 funding: '-',
                 mm: '-',
                 tpSl: null,

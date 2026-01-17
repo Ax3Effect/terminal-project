@@ -19,3 +19,4 @@ htmlcov/
 legacy/cent-dashboard/
 charting_library-master.zip
 frontend/public/static/charting_library/
+/specs/*
