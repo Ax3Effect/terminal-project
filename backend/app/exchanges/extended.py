@@ -251,7 +251,8 @@ class ExtendedExchangeConnector(ExchangeConnector):
         response = await self._client.account.get_positions()
         positions: list[Position] = []
         for position in response.data or []:
-            side = OrderSide.BUY if position.side.value == "LONG" else OrderSide.SELL
+            side_value = str(position.side).upper()
+            side = OrderSide.BUY if side_value == "LONG" else OrderSide.SELL
             positions.append(
                 Position(
                     market=position.market,
