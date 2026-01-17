@@ -29,7 +29,7 @@ const TablePanel = ({
     className = ''
 }: TablePanelProps) => {
     return (
-        <div className={`bg-bg-primary border border-none rounded-xl ${className}`}>
+        <div className={`bg-bg-primary border border-none rounded-xl flex flex-col min-h-0 ${className}`}>
             {/* Tabs & Controls */}
             {/* Убрали py-4, заменили на pt-4, чтобы снизу кнопки прижимались к границе */}
             <div className="px-6 pt-4 border-b border-border flex justify-between items-end">
@@ -77,7 +77,7 @@ const TablePanel = ({
             </div>
 
             {/* Content */}
-            <div className="bg-bg-primary min-h-[300px] overflow-hidden">
+            <div className="bg-bg-primary min-h-[300px] flex-1 min-h-0 overflow-hidden">
                 {children}
             </div>
         </div>

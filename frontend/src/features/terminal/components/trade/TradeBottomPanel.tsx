@@ -938,7 +938,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 showViewToggle={true}
                 className="h-full"
             >
-                <div className="flex-1 overflow-auto p-0">
+                <div className="h-full overflow-auto p-0">
                     <table className="w-full text-left text-xs ">
                         <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted text-2xs font-medium ">
                             <tr>
