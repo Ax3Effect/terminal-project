@@ -4,6 +4,7 @@ import secrets
 from typing import Annotated, Any
 
 import jwt
+from email_validator import EmailNotValidError, validate_email
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
@@ -117,12 +118,15 @@ def _derive_privy_email(external_id: str) -> str:
     safe_local = re.sub(r"[^a-zA-Z0-9._+-]", "-", external_id).strip("-._+")
     if not safe_local:
         safe_local = secrets.token_hex(8)
-    return f"{safe_local}@privy.local"
+    return f"{safe_local}@privy.terminal.xyz"
 
 
-def _email_local_valid(email: str) -> bool:
-    local = email.split("@", 1)[0]
-    return bool(re.match(r"^[a-zA-Z0-9._+-]+$", local))
+def _email_is_valid(email: str) -> bool:
+    try:
+        validate_email(email, check_deliverability=False)
+    except EmailNotValidError:
+        return False
+    return True
 
 
 def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User:
@@ -132,6 +136,8 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
     statement = select(User).where(User.external_id == external_id)
     user = session.exec(statement).first()
     email = _normalize_privy_email(payload)
+    if email and not _email_is_valid(email):
+        email = None
     full_name = _normalize_privy_name(payload)
     if user:
         update_fields: dict[str, Any] = {}
@@ -139,9 +145,8 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
             update_fields["email"] = email
         if full_name and user.full_name != full_name:
             update_fields["full_name"] = full_name
-        if not email and user.auth_provider == "privy":
-            if user.email and not _email_local_valid(user.email):
-                update_fields["email"] = _derive_privy_email(external_id)
+        if user.auth_provider == "privy" and user.email and not _email_is_valid(user.email):
+            update_fields["email"] = _derive_privy_email(external_id)
         if update_fields:
             user.sqlmodel_update(update_fields)
             session.add(user)

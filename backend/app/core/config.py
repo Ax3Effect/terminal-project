@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     PRIVY_ISSUER: str | None = "privy.io"
     PRIVY_AUDIENCE: str | None = None
     PRIVY_VERIFICATION_KEY: str | None = None
+    PRIVY_PLACEHOLDER_EMAIL_DOMAIN: str = "privy.example.com"
     CREDENTIAL_ENCRYPTION_KEY: str | None = None
     MM_BOT_URL: str = "http://mm-bot:9000"
     MM_BOT_TOKEN: str | None = None
