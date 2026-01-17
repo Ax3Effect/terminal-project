@@ -5,7 +5,7 @@ import {
     Check,
     Settings
 } from 'lucide-react';
-import { TICKER_DATA } from '../../data/constants';
+import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker } from '../../datafeed/types';
 import type { ExchangeAccount } from '../../types/types';
@@ -65,9 +65,10 @@ const getCoinSlug = (symbol: string): string => {
 interface TradeHeaderProps {
     activeExchange: ExchangeAccount;
     setActiveExchange: (exchange: ExchangeAccount) => void;
-    activeTicker: typeof TICKER_DATA[0];
-    setActiveTicker: (ticker: typeof TICKER_DATA[0]) => void;
+    activeTicker: TickerRow;
+    setActiveTicker: (ticker: TickerRow) => void;
     exchangeAccounts: ExchangeAccount[];
+    tickers: TickerRow[];
 }
 
 const TradeHeader = ({
@@ -75,7 +76,8 @@ const TradeHeader = ({
     setActiveExchange,
     activeTicker,
     setActiveTicker,
-    exchangeAccounts
+    exchangeAccounts,
+    tickers
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -83,7 +85,7 @@ const TradeHeader = ({
     const [fundingPeriod, setFundingPeriod] = useState<'1h' | '1y'>('1h');
 
     // Sorting state
-    const [sortBy, setSortBy] = useState<'volume' | 'change' | 'funding' | 'oi' | 'pair' | 'price'>('volume');
+    const [sortBy, setSortBy] = useState<'volume' | 'change' | 'funding' | 'oi' | 'pair' | 'price'>('oi');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
     // Real-time Market Data State
@@ -158,8 +160,19 @@ const TradeHeader = ({
 
 
     // Filter and Sort ticker data (Static list for dropdown logic)
+    const parseMetric = (value: string | undefined): number => {
+        if (!value) return 0;
+        const normalized = value.trim().toUpperCase();
+        const numeric = parseFloat(normalized.replace(/[$,]/g, ''));
+        if (!Number.isFinite(numeric)) return 0;
+        if (normalized.endsWith('B')) return numeric * 1_000_000_000;
+        if (normalized.endsWith('M')) return numeric * 1_000_000;
+        if (normalized.endsWith('K')) return numeric * 1_000;
+        return numeric;
+    };
+
     const sortedTickers = useMemo(() => {
-        let data = [...TICKER_DATA];
+        let data = [...tickers];
 
         if (searchQuery) {
             data = data.filter(t => t.pair.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -178,21 +191,21 @@ const TradeHeader = ({
                     bVal = b.change;
                     break;
                 case 'volume':
-                    aVal = parseFloat((a.volume || '0').replace(/[BM]/g, '')) * ((a.volume || '').includes('B') ? 1000 : 1);
-                    bVal = parseFloat((b.volume || '0').replace(/[BM]/g, '')) * ((b.volume || '').includes('B') ? 1000 : 1);
+                    aVal = parseMetric(a.volume);
+                    bVal = parseMetric(b.volume);
                     break;
                 case 'funding':
                     aVal = parseFloat((a.funding || '0').replace('%', ''));
                     bVal = parseFloat((b.funding || '0').replace('%', ''));
                     break;
                 case 'oi':
-                    aVal = parseFloat((a.oi || '0').replace('M', ''));
-                    bVal = parseFloat((b.oi || '0').replace('M', ''));
+                    aVal = parseMetric(a.oi);
+                    bVal = parseMetric(b.oi);
                     break;
             }
             return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
         });
-    }, [sortBy, sortDir, searchQuery]);
+    }, [sortBy, sortDir, searchQuery, tickers]);
 
     const handleSort = (column: typeof sortBy) => {
         if (sortBy === column) {

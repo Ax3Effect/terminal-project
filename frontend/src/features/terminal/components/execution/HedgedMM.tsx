@@ -14,6 +14,7 @@ import {
     Info
 } from 'lucide-react';
 import { EXCHANGE_ACCOUNTS, TICKER_DATA } from '../../data/constants';
+import { useExtendedTickers } from '../../hooks/useExtendedTickers';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import type { ExchangeAccount } from '../../types/types';
 
@@ -102,6 +103,7 @@ interface ConfigPanelProps {
 
 const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
     const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
+    const { tickers } = useExtendedTickers();
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
         primaryExchange: 'extended',
@@ -112,7 +114,8 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
     });
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
-    const assets = [...new Set(TICKER_DATA.map(t => t.pair.split('/')[0]))];
+    const assetSource = tickers.length ? tickers : TICKER_DATA;
+    const assets = [...new Set(assetSource.map(t => t.pair.split('/')[0]))];
 
     // Get selected exchanges
     const primaryEx = fallbackAccounts.find(e => e.id === config.primaryExchange);

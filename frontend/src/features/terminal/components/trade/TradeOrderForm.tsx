@@ -3,12 +3,12 @@ import type { ChangeEvent } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
-import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../../data/constants';
+import { TICKER_DATA, EXCHANGE_ACCOUNTS, type TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
 import Modal from '../ui/Modal';
 
 interface TradeOrderFormProps {
-    activeTicker?: typeof TICKER_DATA[0];
+    activeTicker?: TickerRow;
     activeExchange?: ExchangeAccount;
     selectedCredentialId?: string | null;
 }

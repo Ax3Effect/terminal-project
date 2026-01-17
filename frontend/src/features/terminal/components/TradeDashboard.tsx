@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
-import { TICKER_DATA, EXCHANGE_ACCOUNTS } from '../data/constants';
+import { TICKER_DATA, EXCHANGE_ACCOUNTS, type TickerRow } from '../data/constants';
+import { useExtendedTickers } from '../hooks/useExtendedTickers';
 import TradeHeader from './trade/TradeHeader';
 import TradeChart from './trade/TradeChart';
 import TradeBottomPanel from './trade/TradeBottomPanel';
@@ -18,7 +19,16 @@ interface TradeDashboardProps {
 const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardProps) => {
     const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount>(fallbackAccounts[0]);
-    const [activeTicker, setActiveTicker] = useState(TICKER_DATA[0]);
+    const { tickers } = useExtendedTickers();
+    const [activeTicker, setActiveTicker] = useState<TickerRow>(TICKER_DATA[0]);
+
+    useEffect(() => {
+        if (!tickers.length) return;
+        setActiveTicker((prev) => {
+            const stillValid = tickers.find((item) => item.pair === prev.pair);
+            return stillValid ?? tickers[0];
+        });
+    }, [tickers]);
     const [isInitialized, setIsInitialized] = useState(false);
     const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
 
@@ -95,6 +105,7 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
                                     setActiveExchange={setActiveExchange}
                                     activeTicker={activeTicker}
                                     setActiveTicker={setActiveTicker}
+                                    tickers={tickers.length ? tickers : TICKER_DATA}
                                     exchangeAccounts={fallbackAccounts}
                                 />
                                 <TradeChart

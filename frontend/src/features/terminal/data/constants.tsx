@@ -135,7 +135,17 @@ export const MOCK_CODES: InviteCode[] = [
   { code: 'CENT-992A-MMX2', status: 'used', generatedAt: '2025-10-10' },
 ];
 
-export const TICKER_DATA = [
+export interface TickerRow {
+  pair: string;
+  price: string;
+  change: number;
+  side: 'LONG' | 'SHORT';
+  volume: string;
+  funding: string;
+  oi: string;
+}
+
+export const TICKER_DATA: TickerRow[] = [
   { pair: 'BTC/USD', price: '86,420.50', change: 2.4, side: 'LONG', volume: '2.8B', funding: '0.0089%', oi: '142M' },
   { pair: 'ETH/USD', price: '3,150.20', change: -1.2, side: 'SHORT', volume: '1.2B', funding: '0.0043%', oi: '68M' },
   { pair: 'SOL/USD', price: '145.80', change: 5.6, side: 'LONG', volume: '890M', funding: '0.0125%', oi: '34M' },
