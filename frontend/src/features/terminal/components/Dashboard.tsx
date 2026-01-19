@@ -66,6 +66,9 @@ const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promi
     return response.json() as Promise<T>;
 };
 
+const normalizeMarket = (market: string) =>
+    market.replace(/\//g, '-').replace(/_+/g, '-').replace(/-?PERP/gi, '').trim();
+
 interface DashboardProps {
     onLogout: () => void;
     userLabel?: string;
@@ -180,6 +183,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             setWizardError('Select a market to deploy on.');
             return;
         }
+        const normalizedMarket = normalizeMarket(wizardMarket);
         const orderSize = Number(wizardOrderSize);
         if (!Number.isFinite(orderSize) || orderSize <= 0) {
             setWizardError('Order size must be greater than 0.');
@@ -199,7 +203,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
         setWizardSubmitting(true);
         try {
             const config = {
-                market: wizardMarket,
+                market: normalizedMarket,
                 levels,
                 spacing_bps: spacing,
                 order_size: orderSize,
