@@ -20,6 +20,51 @@ import HedgedMM from './execution/HedgedMM';
 import FundingArbitrage from './execution/FundingArbitrage';
 import Keys from './Keys';
 import { Strategy, ExchangeAccount } from '../types/types';
+import { OpenAPI } from '@/client';
+
+interface ExchangeCredential {
+    id: string;
+    exchange_slug: string;
+    label: string | null;
+    api_key_hint: string | null;
+}
+
+interface MarketInfo {
+    symbol: string;
+}
+
+const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
+    const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method, url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(options.headers as Record<string, string> | undefined),
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    if (options.body && !(options.body instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, {
+        ...options,
+        headers,
+    });
+    if (!response.ok) {
+        let message = `Request failed with ${response.status}`;
+        try {
+            const data = await response.json();
+            if (data?.detail) message = data.detail;
+        } catch {
+            // ignore parse errors
+        }
+        throw new Error(message);
+    }
+    return response.json() as Promise<T>;
+};
 
 interface DashboardProps {
     onLogout: () => void;
@@ -32,6 +77,31 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
     const [connectModal, setConnectModal] = useState<ExchangeAccount | null>(null);
     const [deltaMeter, setDeltaMeter] = useState(0);
     const { exchangeAccounts, activePositions, strategies } = useTerminalData();
+    const [wizardExchange, setWizardExchange] = useState('extended');
+    const [wizardCredentialId, setWizardCredentialId] = useState('');
+    const [wizardMarket, setWizardMarket] = useState('');
+    const [wizardOrderSize, setWizardOrderSize] = useState('');
+    const [wizardLevels, setWizardLevels] = useState('6');
+    const [wizardSpacing, setWizardSpacing] = useState('25');
+    const [wizardError, setWizardError] = useState<string | null>(null);
+    const [wizardSubmitting, setWizardSubmitting] = useState(false);
+    const [wizardSuccess, setWizardSuccess] = useState<string | null>(null);
+    const [wizardCredentials, setWizardCredentials] = useState<ExchangeCredential[]>([]);
+    const [wizardMarkets, setWizardMarkets] = useState<MarketInfo[]>([]);
+    const [wizardLoading, setWizardLoading] = useState(false);
+
+    const venueToSlug = (venue: string) => {
+        const normalized = venue.toLowerCase();
+        if (normalized.includes('extended')) return 'extended';
+        if (normalized.includes('variational')) return 'variational-omni';
+        return normalized.replace(/\s+/g, '-');
+    };
+
+    const exchangeOptions = exchangeAccounts.map((exchange) => ({
+        slug: exchange.id,
+        name: exchange.name,
+        status: exchange.status,
+    }));
 
     // Aggregated Stats Calculations
     const connectedExchanges = exchangeAccounts.filter(ex => ex.status === 'connected');
@@ -47,6 +117,135 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
         }, 1000);
         return () => clearInterval(interval);
     }, []);
+
+    useEffect(() => {
+        if (!showWizard) return;
+        const preferredExchange = showWizard.venues.length > 0
+            ? venueToSlug(showWizard.venues[0])
+            : 'extended';
+        setWizardExchange(preferredExchange);
+        setWizardCredentialId('');
+        setWizardMarket('');
+        setWizardOrderSize('');
+        setWizardLevels('6');
+        setWizardSpacing('25');
+        setWizardError(null);
+        setWizardSuccess(null);
+    }, [showWizard]);
+
+    useEffect(() => {
+        if (!showWizard) return;
+        let active = true;
+        setWizardLoading(true);
+        const load = async () => {
+            try {
+                const creds = await fetchWithAuth<ExchangeCredential[]>('/api/v1/keys');
+                if (!active) return;
+                setWizardCredentials(creds);
+            } catch (err) {
+                if (!active) return;
+                const message = err instanceof Error ? err.message : 'Failed to load credentials';
+                setWizardError(message);
+            }
+            try {
+                const marketResponse = await fetchWithAuth<{ items: MarketInfo[] }>(
+                    `/api/v1/exchanges/${wizardExchange}/markets`,
+                );
+                if (!active) return;
+                setWizardMarkets(marketResponse.items ?? []);
+            } catch (err) {
+                if (!active) return;
+                const message = err instanceof Error ? err.message : 'Failed to load markets';
+                setWizardError(message);
+                setWizardMarkets([]);
+            } finally {
+                if (active) setWizardLoading(false);
+            }
+        };
+        load();
+        return () => {
+            active = false;
+        };
+    }, [showWizard, wizardExchange]);
+
+    const handleWizardDeploy = async () => {
+        if (!showWizard) return;
+        setWizardError(null);
+        setWizardSuccess(null);
+        if (!wizardCredentialId) {
+            setWizardError('Select an API credential before deploying.');
+            return;
+        }
+        if (!wizardMarket) {
+            setWizardError('Select a market to deploy on.');
+            return;
+        }
+        const orderSize = Number(wizardOrderSize);
+        if (!Number.isFinite(orderSize) || orderSize <= 0) {
+            setWizardError('Order size must be greater than 0.');
+            return;
+        }
+        const levels = Number(wizardLevels);
+        const spacing = Number(wizardSpacing);
+        if (!Number.isFinite(levels) || levels < 2 || levels > 12) {
+            setWizardError('Levels must be between 2 and 12.');
+            return;
+        }
+        if (!Number.isFinite(spacing) || spacing <= 0) {
+            setWizardError('Spacing must be greater than 0.');
+            return;
+        }
+
+        setWizardSubmitting(true);
+        try {
+            const config = {
+                market: wizardMarket,
+                levels,
+                spacing_bps: spacing,
+                order_size: orderSize,
+                post_only: true,
+                reduce_only: false,
+                reprice_tolerance_bps: 5,
+                cooldown_seconds: 8,
+                dry_run: false,
+            };
+            await fetchWithAuth('/api/v1/strategies/validate', {
+                method: 'POST',
+                body: JSON.stringify({
+                    exchange_slug: wizardExchange,
+                    strategy_type: 'grid',
+                    credential_id: wizardCredentialId,
+                    config,
+                }),
+            });
+            const created = await fetchWithAuth<{ id: string }>(
+                '/api/v1/strategies',
+                {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        exchange_slug: wizardExchange,
+                        name: `${showWizard.title} ${wizardMarket}`,
+                        strategy_type: 'grid',
+                        credential_id: wizardCredentialId,
+                        config,
+                    }),
+                },
+            );
+            await fetchWithAuth(`/api/v1/strategies/${created.id}/start`, {
+                method: 'POST',
+            });
+            setWizardSuccess('Strategy deployed and running.');
+            setTimeout(() => {
+                setShowWizard(null);
+                setWizardSuccess(null);
+            }, 1200);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Deployment failed';
+            setWizardError(message);
+        } finally {
+            setWizardSubmitting(false);
+        }
+    };
 
     const renderContent = () => {
         switch (activeTab) {
@@ -221,23 +420,115 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                                 </div>
                             </div>
 
-                            <div className="mb-6">
-                                <label className="text-xs text-text-muted uppercase mb-2 block">Allocated Capital (USDC)</label>
-                                <input
-                                    type="number"
-                                    className="w-full bg-bg-primary border border-border   px-4 py-4 text-2xl text-white   focus:border-border-500 focus:outline-none"
-                                    placeholder={showWizard.minCapital.toString()}
-                                />
-                                <div className="flex justify-between text-xs text-text-muted mt-2">
-                                    <span>Available: ${totalEquity.toLocaleString()}</span>
-                                    <span>Min Req: ${showWizard.minCapital}</span>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Exchange</label>
+                                    <select
+                                        value={wizardExchange}
+                                        onChange={(event) => {
+                                            setWizardExchange(event.target.value);
+                                            setWizardCredentialId('');
+                                            setWizardMarket('');
+                                        }}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    >
+                                        {exchangeOptions.map((option) => (
+                                            <option key={option.slug} value={option.slug}>
+                                                {option.name}{option.status !== 'connected' ? ' (disconnected)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">API Credential</label>
+                                    <select
+                                        value={wizardCredentialId}
+                                        onChange={(event) => setWizardCredentialId(event.target.value)}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    >
+                                        <option value="">Select credential</option>
+                                        {wizardCredentials
+                                            .filter((credential) => credential.exchange_slug === wizardExchange)
+                                            .map((credential) => (
+                                                <option key={credential.id} value={credential.id}>
+                                                    {credential.label || credential.api_key_hint || credential.id.slice(0, 6)}
+                                                </option>
+                                            ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Market</label>
+                                    <select
+                                        value={wizardMarket}
+                                        onChange={(event) => setWizardMarket(event.target.value)}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    >
+                                        <option value="">{wizardLoading ? 'Loading markets...' : 'Select market'}</option>
+                                        {wizardMarkets.map((market) => (
+                                            <option key={market.symbol} value={market.symbol}>
+                                                {market.symbol}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Order Size (Contracts)</label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        value={wizardOrderSize}
+                                        onChange={(event) => setWizardOrderSize(event.target.value)}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                        placeholder="0.05"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Grid Levels</label>
+                                    <input
+                                        type="number"
+                                        min="2"
+                                        max="12"
+                                        value={wizardLevels}
+                                        onChange={(event) => setWizardLevels(event.target.value)}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Spacing (bps)</label>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        step="1"
+                                        value={wizardSpacing}
+                                        onChange={(event) => setWizardSpacing(event.target.value)}
+                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-between text-xs text-text-muted mb-6">
+                                <span>Available: ${totalEquity.toLocaleString()}</span>
+                                <span>Min Req: ${showWizard.minCapital}</span>
                             </div>
 
                             <div className="p-4 bg-brand-900/10 border border-border-500/10   text-sm text-gray-300">
                                 <p className="mb-2 font-bold text-white">Strategy Logic:</p>
                                 <p className="leading-relaxed">{showWizard.description}</p>
                             </div>
+                            {wizardError && (
+                                <div className="mt-4 text-sm text-red-400 border border-red-500/30 bg-red-500/10 px-4 py-3">
+                                    {wizardError}
+                                </div>
+                            )}
+                            {wizardSuccess && (
+                                <div className="mt-4 text-sm text-green-400 border border-green-500/30 bg-green-500/10 px-4 py-3">
+                                    {wizardSuccess}
+                                </div>
+                            )}
                         </div>
 
                         <div className="p-6 border-t border-border bg-dark-800 flex gap-4">
@@ -247,8 +538,12 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                             >
                                 Cancel
                             </button>
-                            <button className="flex-1 py-3 bg-brand-500 text-black font-bold hover:bg-brand-400 transition-colors">
-                                Deploy Capital via {showWizard.infraReq} Node
+                            <button
+                                onClick={handleWizardDeploy}
+                                disabled={wizardSubmitting}
+                                className="flex-1 py-3 bg-brand-500 text-black font-bold hover:bg-brand-400 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                                {wizardSubmitting ? 'Deploying...' : `Deploy via ${showWizard.infraReq} Node`}
                             </button>
                         </div>
                     </div>

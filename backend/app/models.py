@@ -526,6 +526,20 @@ class StrategyTemplate(SQLModel):
     infra_req: str = Field(alias="infraReq")
 
 
+class StrategySummary(SQLModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: uuid.UUID
+    name: str
+    status: str
+    market: str
+    inventory: dict[str, str]
+    hedge_tolerance: str = Field(alias="hedgeTolerance")
+    current_deviation: str = Field(alias="currentDeviation")
+    pnl: dict[str, Any]
+    uptime: str
+
+
 class ActivePositionPublic(SQLModel):
     model_config = ConfigDict(populate_by_name=True)
 

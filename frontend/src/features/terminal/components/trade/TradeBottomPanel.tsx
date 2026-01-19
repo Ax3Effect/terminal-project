@@ -88,6 +88,18 @@ interface Strategy {
     uptime: string;
 }
 
+interface BackendStrategySummary {
+    id: string;
+    name: string;
+    market: string;
+    status: string;
+    inventory?: { token?: string; symbol?: string; usd?: string };
+    hedgeTolerance?: string;
+    currentDeviation?: string;
+    pnl?: { value?: string; percent?: string; isPositive?: boolean };
+    uptime?: string;
+}
+
 interface TradeBottomPanelProps {
     activeExchange: ExchangeAccount;
     credentialId?: string | null;
@@ -156,19 +168,7 @@ interface BackendFill {
 }
 
 const MOCK_DATA_EXTENDED = {
-    strategies: [
-        {
-            id: 'strat-1',
-            name: 'Delta Neutral MM',
-            market: 'BTC/USD',
-            status: 'Running',
-            inventory: { token: '12.4500', symbol: 'BTC', usd: '1,076,820.50' },
-            hedgeTolerance: '1.00%',
-            currentDeviation: '0.42%',
-            pnl: { value: '+$4,250.80', percent: '+1.25%', isPositive: true },
-            uptime: '4d 12h 15m'
-        }
-    ] as Strategy[],
+    strategies: [] as Strategy[],
     positions: [
         {
             id: 'pos-1',
@@ -411,6 +411,17 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
         refetchInterval: 15_000,
     });
 
+    const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
+        queryKey: ['terminal', 'strategy-summary', credentialId],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/strategies/summary${credentialId ? `?credential_id=${credentialId}` : ''}`,
+            ),
+        enabled: Boolean(credentialId),
+        staleTime: 15_000,
+        refetchInterval: 30_000,
+    });
+
     const toNumber = (value: number | string | undefined): number => {
         if (value === undefined) return 0;
         if (typeof value === 'number') return value;
@@ -437,6 +448,29 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
         if (market.includes('-')) return market.split('-')[0];
         return market;
     };
+
+    const normalizedStrategies = useMemo<Strategy[]>(() => {
+        const items = strategiesQuery.data ?? [];
+        return items.map((item, index) => ({
+            id: item.id ?? `strategy-${index}`,
+            name: item.name ?? 'Strategy',
+            market: item.market ?? '-',
+            status: (item.status as Strategy['status']) ?? 'Paused',
+            inventory: {
+                token: item.inventory?.token ?? '0.0000',
+                symbol: item.inventory?.symbol ?? parseSymbol(item.market ?? ''),
+                usd: item.inventory?.usd ?? '$0.00',
+            },
+            hedgeTolerance: item.hedgeTolerance ?? '1.00%',
+            currentDeviation: item.currentDeviation ?? '0.00%',
+            pnl: {
+                value: item.pnl?.value ?? '$0.00',
+                percent: item.pnl?.percent ?? '0.00%',
+                isPositive: item.pnl?.isPositive ?? true,
+            },
+            uptime: item.uptime ?? '—',
+        }));
+    }, [strategiesQuery.data]);
 
     const formatTimestamp = (value: string | null | undefined) => {
         if (!value) return '-';
@@ -601,13 +635,13 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
     }, [tradesQuery.data]);
 
     const snapshotData = useMemo(() => ({
-        strategies: [] as Strategy[],
+        strategies: normalizedStrategies,
         positions: snapshotPositions,
         openOrders: openOrdersFromApi,
         orderHistory: [] as OrderHistory[],
         tradeHistory: tradeHistoryFromApi,
         pnl: [] as PnL[],
-    }), [snapshotPositions, openOrdersFromApi, tradeHistoryFromApi]);
+    }), [normalizedStrategies, snapshotPositions, openOrdersFromApi, tradeHistoryFromApi]);
 
     // 1. Select Data Source
     const isVariational = activeExchange?.id === 'variational-omni';

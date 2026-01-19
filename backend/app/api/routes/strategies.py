@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_DOWN
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -10,7 +11,13 @@ from app.api.deps import CurrentPrivyUser, SessionDep
 from app.exchanges.catalog import get_exchange_seed
 from app.exchanges.exceptions import ExchangeError
 from app.exchanges.service import ExchangeService
-from app.bots.mm_client import MmBotError, start_run, stop_run
+from app.bots.mm_client import (
+    MmBotError,
+    get_account_snapshot,
+    get_trade_history,
+    start_run,
+    stop_run,
+)
 from app.models import (
     BotRun,
     BotStatus,
@@ -21,6 +28,7 @@ from app.models import (
     StrategyLeg,
     StrategyPublic,
     StrategyStatus,
+    StrategySummary,
     StrategyUpdate,
 )
 
@@ -38,6 +46,18 @@ class QuickStartStrategy(BaseModel):
     reduce_only: bool = False
     credential_id: uuid.UUID | None = None
     auto_start: bool = True
+
+
+class StrategyValidateRequest(BaseModel):
+    exchange_slug: str
+    strategy_type: str
+    config: dict[str, Any] = Field(default_factory=dict)
+    credential_id: uuid.UUID | None = None
+
+
+class StrategyValidateResponse(BaseModel):
+    ok: bool
+    message: str | None = None
 
 
 def _get_exchange_by_slug(session: SessionDep, slug: str) -> Exchange:
@@ -66,7 +86,17 @@ def _round_down(value: Decimal, increment: Decimal | None) -> Decimal:
 
 
 def _normalize_market(market: str) -> str:
-    return market.replace("/","-").replace("-PERP","")
+    return (
+        market.replace("/", "-")
+        .replace("_", "-")
+        .replace("-PERP", "")
+        .replace("PERP", "")
+        .strip()
+    )
+
+
+def _markets_match(left: str, right: str) -> bool:
+    return _normalize_market(left) == _normalize_market(right)
 
 
 def _resolve_credential(
@@ -87,12 +117,342 @@ def _resolve_credential(
     return session.exec(credential_statement).first()
 
 
+def _as_decimal(value: object, field: str) -> Decimal:
+    try:
+        return Decimal(str(value))
+    except Exception as exc:  # pragma: no cover - validation guard
+        raise HTTPException(status_code=400, detail=f"Invalid {field}") from exc
+
+
+def _format_duration(started_at: datetime | None) -> str:
+    if not started_at:
+        return "—"
+    now = datetime.now(timezone.utc)
+    delta = now - started_at
+    days = delta.days
+    hours = delta.seconds // 3600
+    minutes = (delta.seconds % 3600) // 60
+    if days > 0:
+        return f"{days}d {hours}h {minutes}m"
+    if hours > 0:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def _market_symbol(market: str) -> str:
+    if "/" in market:
+        return market.split("/")[0]
+    if "-" in market:
+        return market.split("-")[0]
+    return market or "—"
+
+
+def _to_float(value: object) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _format_number(value: float, decimals: int) -> str:
+    return f"{value:,.{decimals}f}"
+
+
+def _trade_sort_key(trade: dict[str, Any]) -> tuple[int, str]:
+    timestamp = trade.get("timestamp") or ""
+    return (0, str(timestamp))
+
+
+def _compute_realized_pnl(trades: list[dict[str, Any]], market: str) -> float:
+    filtered = [
+        trade
+        for trade in trades
+        if _markets_match(str(trade.get("market", "")), market)
+    ]
+    if not filtered:
+        return 0.0
+    filtered.sort(key=_trade_sort_key)
+    position = 0.0
+    avg_cost = 0.0
+    realized = 0.0
+    for trade in filtered:
+        side = str(trade.get("side") or "").lower()
+        price = _to_float(trade.get("price"))
+        size = abs(_to_float(trade.get("size")))
+        fee = _to_float(trade.get("fee_paid") or trade.get("feePaid"))
+        if size == 0 or price == 0:
+            continue
+        if side == "buy":
+            if position >= 0:
+                new_pos = position + size
+                avg_cost = ((avg_cost * position) + (price * size)) / new_pos if new_pos else 0.0
+                position = new_pos
+            else:
+                closing = min(size, abs(position))
+                realized += (avg_cost - price) * closing
+                position += closing
+                if size > closing:
+                    remaining = size - closing
+                    position = remaining
+                    avg_cost = price
+        elif side == "sell":
+            if position <= 0:
+                new_pos = position - size
+                avg_cost = (
+                    ((avg_cost * abs(position)) + (price * size)) / abs(new_pos)
+                    if new_pos
+                    else 0.0
+                )
+                position = new_pos
+            else:
+                closing = min(size, position)
+                realized += (price - avg_cost) * closing
+                position -= closing
+                if size > closing:
+                    remaining = size - closing
+                    position = -remaining
+                    avg_cost = price
+        if fee:
+            realized -= fee
+    return realized
+
+
+async def _validate_grid_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+    try:
+        levels = int(config.get("levels") or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid levels for grid strategy") from exc
+    if levels < 2 or levels > 12:
+        raise HTTPException(status_code=400, detail="Invalid levels for grid strategy")
+    spacing_bps = _as_decimal(
+        config.get("spacing_bps", config.get("price_offset_bps", 0)),
+        "spacing_bps",
+    )
+    if spacing_bps <= 0:
+        raise HTTPException(status_code=400, detail="Invalid spacing_bps")
+    order_size = _as_decimal(config.get("order_size", 0), "order_size")
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    price_increment = config.get("price_increment")
+    price_increment_dec = (
+        _as_decimal(price_increment, "price_increment") if price_increment else None
+    )
+    if price_increment_dec is not None and price_increment_dec <= 0:
+        raise HTTPException(status_code=400, detail="Invalid price_increment")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    if market_info.lot_size and order_size < market_info.lot_size:
+        raise HTTPException(
+            status_code=400, detail="Order size below market minimum"
+        )
+
+    if (
+        price_increment_dec is not None
+        and market_info.tick_size
+        and price_increment_dec < market_info.tick_size
+    ):
+        raise HTTPException(
+            status_code=400, detail="price_increment below market tick size"
+        )
+
+
+async def _validate_strategy_config(
+    strategy_type: str,
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    if strategy_type == "grid":
+        await _validate_grid_config(exchange_slug, credential, config)
+
+
 @router.get("", response_model=list[StrategyPublic])
 def list_strategies(
     session: SessionDep, current_user: CurrentPrivyUser
 ) -> list[StrategyPublic]:
     statement = select(Strategy).where(Strategy.user_id == current_user.id)
     return list(session.exec(statement))
+
+
+@router.get("/summary", response_model=list[StrategySummary])
+async def list_strategy_summary(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    credential_id: uuid.UUID | None = None,
+) -> list[StrategySummary]:
+    statement = select(Strategy).where(Strategy.user_id == current_user.id)
+    if credential_id:
+        statement = statement.where(Strategy.credential_id == credential_id)
+    strategies = list(session.exec(statement))
+    if not strategies:
+        return []
+    strategy_ids = [strategy.id for strategy in strategies]
+    runs = list(
+        session.exec(
+            select(BotRun)
+            .where(BotRun.strategy_id.in_(strategy_ids))
+            .order_by(BotRun.created_at.desc())
+        )
+    )
+    latest_run: dict[uuid.UUID, BotRun] = {}
+    for run in runs:
+        if run.strategy_id not in latest_run:
+            latest_run[run.strategy_id] = run
+
+    snapshot_by_credential: dict[uuid.UUID, dict[str, Any]] = {}
+    trades_by_credential: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    if credential_id:
+        try:
+            snapshot_by_credential[credential_id] = await get_account_snapshot(
+                str(credential_id)
+            )
+        except MmBotError:
+            snapshot_by_credential[credential_id] = {"ok": False}
+        try:
+            trade_response = await get_trade_history(str(credential_id))
+            trades_by_credential[credential_id] = (
+                trade_response.get("items", []) if trade_response.get("ok") else []
+            )
+        except MmBotError:
+            trades_by_credential[credential_id] = []
+    else:
+        for strategy in strategies:
+            if not strategy.credential_id:
+                continue
+            if strategy.credential_id in snapshot_by_credential:
+                continue
+            try:
+                snapshot_by_credential[strategy.credential_id] = await get_account_snapshot(
+                    str(strategy.credential_id)
+                )
+            except MmBotError:
+                snapshot_by_credential[strategy.credential_id] = {"ok": False}
+            try:
+                trade_response = await get_trade_history(str(strategy.credential_id))
+                trades_by_credential[strategy.credential_id] = (
+                    trade_response.get("items", []) if trade_response.get("ok") else []
+                )
+            except MmBotError:
+                trades_by_credential[strategy.credential_id] = []
+    response: list[StrategySummary] = []
+    for strategy in strategies:
+        run = latest_run.get(strategy.id)
+        status = "Stopped"
+        if run:
+            if run.status == BotStatus.RUNNING:
+                status = "Running"
+            elif run.status == BotStatus.ERROR:
+                status = "Paused"
+            elif run.status == BotStatus.STOPPED:
+                status = "Stopped"
+        market = str(strategy.config.get("market") or "")
+        symbol = _market_symbol(market)
+        token_value = 0.0
+        notional_value = 0.0
+        pnl_value = 0.0
+        realized_value = 0.0
+        snapshot = (
+            snapshot_by_credential.get(strategy.credential_id)
+            if strategy.credential_id
+            else None
+        )
+        if snapshot and snapshot.get("ok"):
+            positions = snapshot.get("positions", []) or []
+            matched = [
+                pos
+                for pos in positions
+                if _markets_match(str(pos.get("market", "")), market)
+            ]
+            if matched:
+                total_size = 0.0
+                weighted_mark = 0.0
+                total_weight = 0.0
+                total_pnl = 0.0
+                for pos in matched:
+                    size = _to_float(pos.get("size"))
+                    mark_price = _to_float(pos.get("mark_price") or pos.get("entry_price"))
+                    total_size += size
+                    total_weight += abs(size)
+                    weighted_mark += abs(size) * mark_price
+                    total_pnl += _to_float(pos.get("unrealized_pnl"))
+                avg_mark = weighted_mark / total_weight if total_weight else 0.0
+                token_value = abs(total_size)
+                notional_value = abs(total_size) * avg_mark
+                pnl_value = total_pnl
+        if strategy.credential_id:
+            realized_value = _compute_realized_pnl(
+                trades_by_credential.get(strategy.credential_id, []),
+                market,
+            )
+        total_pnl_value = pnl_value + realized_value
+        pnl_percent = (
+            (total_pnl_value / notional_value) * 100 if notional_value else 0.0
+        )
+        pnl_is_positive = total_pnl_value >= 0
+        pnl_value_str = f"{'+' if pnl_is_positive else '-'}${_format_number(abs(total_pnl_value), 2)}"
+        pnl_percent_str = f"{'+' if pnl_is_positive else '-'}{abs(pnl_percent):.2f}%"
+        response.append(
+            StrategySummary(
+                id=strategy.id,
+                name=strategy.name,
+                status=status,
+                market=market or "—",
+                inventory={
+                    "token": _format_number(token_value, 4),
+                    "symbol": symbol,
+                    "usd": _format_number(notional_value, 2),
+                },
+                hedge_tolerance="1.00%",
+                current_deviation="0.00%",
+                pnl={
+                    "value": pnl_value_str,
+                    "percent": pnl_percent_str,
+                    "isPositive": pnl_is_positive,
+                },
+                uptime=_format_duration(run.started_at if run else None),
+            )
+        )
+    return response
+
+
+@router.post("/validate", response_model=StrategyValidateResponse)
+async def validate_strategy_config(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    payload: StrategyValidateRequest,
+) -> StrategyValidateResponse:
+    exchange = _get_exchange_by_slug(session, payload.exchange_slug)
+    credential = _resolve_credential(
+        session, current_user, exchange, payload.credential_id
+    )
+    if not credential:
+        raise HTTPException(status_code=400, detail="Missing exchange credentials")
+    await _validate_strategy_config(
+        payload.strategy_type, exchange.slug, credential, payload.config or {}
+    )
+    return StrategyValidateResponse(ok=True, message="Config is valid")
 
 
 @router.post("", response_model=StrategyPublic)
@@ -174,6 +534,9 @@ async def quick_start_strategy(
         "cooldown_seconds": 8,
         "dry_run": False,
     }
+    await _validate_strategy_config(
+        "grid", exchange.slug, credential, strategy_config
+    )
     name = payload.name or f"Grid MM {normalized_market}"
 
     strategy = Strategy(
@@ -292,6 +655,28 @@ async def start_strategy(
         credential = session.exec(credential_statement).first()
         if credential is None:
             raise HTTPException(status_code=400, detail="Missing exchange credentials")
+        exchange = session.get(Exchange, strategy.exchange_id)
+        if not exchange:
+            raise HTTPException(status_code=400, detail="Unknown exchange")
+        await _validate_strategy_config(
+            strategy.strategy_type, exchange.slug, credential, strategy.config or {}
+        )
+    if legs:
+        for leg in legs:
+            if not leg.credential_id:
+                continue
+            credential = session.get(ExchangeCredential, leg.credential_id)
+            if not credential:
+                continue
+            exchange = session.get(Exchange, leg.exchange_id)
+            if not exchange:
+                continue
+            leg_config = dict(strategy.config or {})
+            if leg.market:
+                leg_config["market"] = leg.market
+            await _validate_strategy_config(
+                strategy.strategy_type, exchange.slug, credential, leg_config
+            )
     bot_run = BotRun(
         strategy_id=strategy.id,
         status=BotStatus.RUNNING,
