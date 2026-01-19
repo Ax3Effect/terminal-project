@@ -374,6 +374,9 @@ class BotRun(SQLModel, table=True):
     started_at: datetime | None = None
     stopped_at: datetime | None = None
     error_message: str | None = Field(default=None, max_length=1024)
+    runtime_state: dict[str, Any] = Field(
+        default_factory=dict, sa_column=sa.Column(sa.JSON)
+    )
     created_at: datetime = Field(default_factory=utcnow)
     strategy: Strategy | None = Relationship(back_populates="bot_runs")
 

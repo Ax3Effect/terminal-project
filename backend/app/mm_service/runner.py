@@ -5,13 +5,13 @@ import os
 import socket
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlmodel import Session, select
 
 from app.core.db import engine
-from app.exchanges.market_maker import MarketMakerConfig, run_market_maker
+from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.exchanges.service import ExchangeService
 from app.models import BotRun, BotStatus, Exchange, ExchangeCredential, Strategy, StrategyLeg
 
@@ -45,20 +45,35 @@ def _update_bot_status(
         session.commit()
 
 
-def _build_mm_config(config: dict[str, Any]) -> MarketMakerConfig | None:
+def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+    with Session(engine) as session:
+        bot_run = session.get(BotRun, bot_run_id)
+        if not bot_run:
+            return
+        runtime_state = dict(bot_run.runtime_state or {})
+        runtime_state.update(state)
+        runtime_state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        bot_run.runtime_state = runtime_state
+        session.add(bot_run)
+        session.commit()
+
+
+def _build_mm_config(config: dict[str, Any]) -> GridStrategyConfig | None:
     market = config.get("market")
     order_size = config.get("order_size")
     if not market or not order_size:
         return None
-    return MarketMakerConfig(
+    spacing_bps = config.get("spacing_bps", config.get("price_offset_bps", 30))
+    return GridStrategyConfig(
         market=str(market),
-        levels=int(config.get("levels", 2)),
-        price_offset_bps=config.get("price_offset_bps", 30),
+        levels=int(config.get("levels", 6)),
+        spacing_bps=spacing_bps,
         order_size=order_size,
         reprice_tolerance_bps=config.get("reprice_tolerance_bps", 5),
         post_only=bool(config.get("post_only", True)),
         reduce_only=bool(config.get("reduce_only", False)),
         price_increment=config.get("price_increment"),
+        cooldown_seconds=float(config.get("cooldown_seconds", 8)),
     )
 
 
@@ -129,7 +144,12 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         async with exchange_service.connector_for_credential(
             exchange.slug, credential
         ) as connector:
-            await run_market_maker(connector, mm_config, stop_event=stop_event)
+            await run_grid_strategy(
+                connector,
+                mm_config,
+                stop_event=stop_event,
+                on_state=lambda state: _update_runtime_state(bot_run_id, state),
+            )
     except Exception as exc:  # pragma: no cover - runtime guard
         _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
         return
@@ -146,6 +166,21 @@ async def start_run(bot_run_id: uuid.UUID) -> None:
     stop_event = asyncio.Event()
     task = asyncio.create_task(_bot_loop(bot_run_id, stop_event))
     _BOT_HANDLES[bot_run_id] = BotHandle(task=task, stop_event=stop_event)
+
+
+async def recover_runs(stale_after_seconds: int = 30) -> None:
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_after_seconds)
+    with Session(engine) as session:
+        runs = list(
+            session.exec(select(BotRun).where(BotRun.status == BotStatus.RUNNING))
+        )
+    for run in runs:
+        if run.id in _BOT_HANDLES:
+            continue
+        if run.worker_id not in (None, _WORKER_ID):
+            if run.last_heartbeat_at and run.last_heartbeat_at > cutoff:
+                continue
+        await start_run(run.id)
 
 
 async def stop_run(bot_run_id: uuid.UUID) -> None:

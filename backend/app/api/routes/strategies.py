@@ -165,12 +165,13 @@ async def quick_start_strategy(
     strategy_config = {
         "market": normalized_market,
         "levels": levels,
-        "price_offset_bps": payload.spacing_bps,
+        "spacing_bps": payload.spacing_bps,
         "order_size": order_size,
         "reprice_tolerance_bps": 5,
         "post_only": payload.post_only,
         "reduce_only": payload.reduce_only,
         "price_increment": market_info.tick_size if market_info else None,
+        "cooldown_seconds": 8,
         "dry_run": False,
     }
     name = payload.name or f"Grid MM {normalized_market}"

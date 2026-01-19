@@ -15,11 +15,16 @@ from app.mm_service.orders import (
     get_trade_history,
     place_order,
 )
-from app.mm_service.runner import start_run, stop_run
+from app.mm_service.runner import recover_runs, start_run, stop_run
 from app.mm_service.security import require_mm_token
 from app.mm_service.validation import validate_credential
 
 app = FastAPI(title="terminal MM Bot")
+
+
+@app.on_event("startup")
+async def _recover_runs_on_startup() -> None:
+    await recover_runs()
 
 
 class CancelOrderPayload(BaseModel):
