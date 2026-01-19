@@ -1,11 +1,15 @@
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_DOWN
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
 from app.exchanges.catalog import get_exchange_seed
+from app.exchanges.exceptions import ExchangeError
+from app.exchanges.service import ExchangeService
 from app.bots.mm_client import MmBotError, start_run, stop_run
 from app.models import (
     BotRun,
@@ -21,6 +25,19 @@ from app.models import (
 )
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
+
+
+class QuickStartStrategy(BaseModel):
+    exchange_slug: str
+    market: str
+    budget: Decimal = Field(gt=0)
+    name: str | None = None
+    levels: int = Field(default=6, ge=2, le=12)
+    spacing_bps: Decimal = Field(default=Decimal("25"), gt=0)
+    post_only: bool = True
+    reduce_only: bool = False
+    credential_id: uuid.UUID | None = None
+    auto_start: bool = True
 
 
 def _get_exchange_by_slug(session: SessionDep, slug: str) -> Exchange:
@@ -40,6 +57,34 @@ def _get_exchange_by_slug(session: SessionDep, slug: str) -> Exchange:
     session.commit()
     session.refresh(exchange)
     return exchange
+
+
+def _round_down(value: Decimal, increment: Decimal | None) -> Decimal:
+    if not increment or increment <= 0:
+        return value
+    return (value / increment).to_integral_value(rounding=ROUND_DOWN) * increment
+
+
+def _normalize_market(market: str) -> str:
+    return market.replace("/","-").replace("-PERP","")
+
+
+def _resolve_credential(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    exchange: Exchange,
+    credential_id: uuid.UUID | None,
+) -> ExchangeCredential | None:
+    credential_statement = (
+        select(ExchangeCredential)
+        .where(ExchangeCredential.user_id == current_user.id)
+        .where(ExchangeCredential.exchange_id == exchange.id)
+    )
+    if credential_id:
+        credential_statement = credential_statement.where(
+            ExchangeCredential.id == credential_id
+        )
+    return session.exec(credential_statement).first()
 
 
 @router.get("", response_model=list[StrategyPublic])
@@ -79,6 +124,105 @@ def create_strategy(
     session.commit()
     session.refresh(strategy)
     return strategy
+
+
+@router.post("/quick-start", response_model=BotRun)
+async def quick_start_strategy(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    payload: QuickStartStrategy,
+) -> BotRun:
+    exchange = _get_exchange_by_slug(session, payload.exchange_slug)
+    normalized_market = _normalize_market(payload.market)
+    credential = _resolve_credential(
+        session, current_user, exchange, payload.credential_id
+    )
+    if not credential:
+        raise HTTPException(status_code=400, detail="Missing exchange credentials")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange.slug, credential
+        ) as connector:
+            ticker = await connector.get_ticker(normalized_market)
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (market for market in markets if market.symbol == normalized_market), None
+    )
+    price = Decimal(ticker.last_price)
+    levels = int(payload.levels)
+    total_levels = levels * 2
+    notional_per_order = payload.budget / Decimal(total_levels)
+    raw_size = notional_per_order / price if price else Decimal("0")
+    order_size = _round_down(raw_size, market_info.lot_size if market_info else None)
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Computed order size is too small")
+
+    strategy_config = {
+        "market": normalized_market,
+        "levels": levels,
+        "price_offset_bps": payload.spacing_bps,
+        "order_size": order_size,
+        "reprice_tolerance_bps": 5,
+        "post_only": payload.post_only,
+        "reduce_only": payload.reduce_only,
+        "price_increment": market_info.tick_size if market_info else None,
+        "dry_run": False,
+    }
+    name = payload.name or f"Grid MM {normalized_market}"
+
+    strategy = Strategy(
+        user_id=current_user.id,
+        exchange_id=exchange.id,
+        name=name,
+        strategy_type="grid",
+        credential_id=credential.id,
+        config=strategy_config,
+        status=StrategyStatus.DRAFT,
+    )
+    session.add(strategy)
+    session.commit()
+    session.refresh(strategy)
+
+    if not payload.auto_start:
+        bot_run = BotRun(
+            strategy_id=strategy.id,
+            status=BotStatus.STOPPED,
+            started_at=None,
+        )
+        session.add(bot_run)
+        session.commit()
+        session.refresh(bot_run)
+        return bot_run
+
+    bot_run = BotRun(
+        strategy_id=strategy.id,
+        status=BotStatus.RUNNING,
+        started_at=datetime.now(timezone.utc),
+        last_heartbeat_at=datetime.now(timezone.utc),
+    )
+    strategy.status = StrategyStatus.ACTIVE
+    strategy.updated_at = datetime.now(timezone.utc)
+    session.add(bot_run)
+    session.add(strategy)
+    session.commit()
+    session.refresh(bot_run)
+    try:
+        await start_run(str(bot_run.id))
+    except MmBotError as exc:
+        bot_run.status = BotStatus.ERROR
+        bot_run.error_message = str(exc)
+        strategy.status = StrategyStatus.PAUSED
+        strategy.updated_at = datetime.now(timezone.utc)
+        session.add(bot_run)
+        session.add(strategy)
+        session.commit()
+        raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
+    return bot_run
 
 
 @router.patch("/{strategy_id}", response_model=StrategyPublic)
