@@ -3,16 +3,21 @@ from typing import Any
 import uuid
 
 from fastapi import APIRouter, HTTPException
+from fastapi.encoders import jsonable_encoder
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
 from app.bots.mm_client import (
     MmBotError,
+    cancel_all_orders,
+    cancel_order,
     get_account_snapshot,
     get_open_orders,
     get_trade_history,
+    place_order,
 )
 from app.exchanges.catalog import get_exchange_seed
+from app.exchanges.types import OrderRequest
 from app.models import Exchange, ExchangeCredential
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -95,5 +100,60 @@ async def list_trade_history_for_credential(
         raise HTTPException(status_code=403, detail="Not enough permissions")
     try:
         return await get_trade_history(str(credential.id), market=market)
+    except MmBotError:
+        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+
+
+@router.post("/{credential_id}/orders")
+async def place_order_for_credential(
+    credential_id: uuid.UUID,
+    order: OrderRequest,
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+) -> dict[str, Any]:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if credential.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        payload = jsonable_encoder(order)
+        return await place_order(str(credential.id), payload)
+    except MmBotError:
+        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+
+
+@router.post("/{credential_id}/orders/cancel")
+async def cancel_order_for_credential(
+    credential_id: uuid.UUID,
+    order_id: str,
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+) -> dict[str, Any]:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if credential.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        return await cancel_order(str(credential.id), order_id)
+    except MmBotError:
+        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+
+
+@router.post("/{credential_id}/orders/cancel-all")
+async def cancel_all_orders_for_credential(
+    credential_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    market: str | None = None,
+) -> dict[str, Any]:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if credential.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        return await cancel_all_orders(str(credential.id), market=market)
     except MmBotError:
         return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}

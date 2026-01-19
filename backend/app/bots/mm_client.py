@@ -65,3 +65,22 @@ async def get_trade_history(credential_id: str, *, market: str | None = None) ->
     if market:
         path = f"{path}?market={market}"
     return await _request("GET", path)
+
+
+async def place_order(credential_id: str, payload: dict) -> dict:
+    return await _request("POST", f"/credentials/{credential_id}/orders", json=payload)
+
+
+async def cancel_order(credential_id: str, order_id: str) -> dict:
+    return await _request(
+        "POST", f"/credentials/{credential_id}/orders/cancel", json={"order_id": order_id}
+    )
+
+
+async def cancel_all_orders(credential_id: str, *, market: str | None = None) -> dict:
+    payload: dict[str, str] = {}
+    if market:
+        payload["market"] = market
+    return await _request(
+        "POST", f"/credentials/{credential_id}/orders/cancel-all", json=payload
+    )

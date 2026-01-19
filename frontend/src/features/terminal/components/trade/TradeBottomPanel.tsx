@@ -4,7 +4,7 @@ import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import Modal, { ModalDualInput, ModalButton } from '../common/Modal';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
 
@@ -307,10 +307,43 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     return response.json() as Promise<T>;
 };
 
+const requestWithAuth = async <T,>(
+    path: string,
+    options: { method?: string; body?: unknown } = {},
+): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    if (options.body) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, {
+        method: options.method ?? 'GET',
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
+
 const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeBottomPanelProps) => {
+    const queryClient = useQueryClient();
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [prices, setPrices] = useState<{ [key: string]: number }>({});
+    const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
+    const [cancelAllLoading, setCancelAllLoading] = useState(false);
+    const [cancelAllConfirmOpen, setCancelAllConfirmOpen] = useState(false);
+    const [cancelError, setCancelError] = useState<string | null>(null);
 
     // TP/SL Modal State
     const [tpSlModal, setTpSlModal] = useState<{
@@ -457,6 +490,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             const side = String(order.side || '').toLowerCase();
             const isLong = side === 'buy';
             const orderType = String(order.order_type ?? order.orderType ?? '').toUpperCase();
+            const reduceOnly = Boolean(order.reduce_only ?? order.reduceOnly);
             const createdAt = formatTimestamp(order.created_at);
 
             return {
@@ -476,13 +510,66 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                     usd: formatAmount(notionalTotal, 2),
                 },
                 price: formatPrice(price),
-                reduceOnly: '-',
+                reduceOnly: reduceOnly ? 'Yes' : 'No',
                 trigger: '-',
                 time: createdAt,
                 expires: '-',
             };
         });
     }, [openOrdersQuery.data]);
+
+    const handleCancelOrder = async (orderId: string) => {
+        if (!credentialId) {
+            setCancelError('Connect an API key to cancel orders.');
+            return;
+        }
+        setCancelError(null);
+        setCancelingOrderId(orderId);
+        try {
+            const response = await requestWithAuth<{ ok?: boolean; reason?: string }>(
+                `/api/v1/accounts/${credentialId}/orders/cancel?order_id=${encodeURIComponent(orderId)}`,
+                { method: 'POST' },
+            );
+            if (!response.ok) {
+                setCancelError(response.reason || 'Failed to cancel order.');
+            } else {
+                queryClient.invalidateQueries({
+                    queryKey: ['terminal', 'open-orders', credentialId],
+                });
+            }
+        } catch (error) {
+            setCancelError(error instanceof Error ? error.message : 'Failed to cancel order.');
+        } finally {
+            setCancelingOrderId(null);
+        }
+    };
+
+    const handleCancelAll = async () => {
+        if (!credentialId) {
+            setCancelError('Connect an API key to cancel orders.');
+            return;
+        }
+        setCancelError(null);
+        setCancelAllLoading(true);
+        setCancelAllConfirmOpen(false);
+        try {
+            const response = await requestWithAuth<{ ok?: boolean; reason?: string }>(
+                `/api/v1/accounts/${credentialId}/orders/cancel-all${marketParam ? `?market=${marketParam}` : ''}`,
+                { method: 'POST' },
+            );
+            if (!response.ok) {
+                setCancelError(response.reason || 'Failed to cancel orders.');
+            } else {
+                queryClient.invalidateQueries({
+                    queryKey: ['terminal', 'open-orders', credentialId],
+                });
+            }
+        } catch (error) {
+            setCancelError(error instanceof Error ? error.message : 'Failed to cancel orders.');
+        } finally {
+            setCancelAllLoading(false);
+        }
+    };
 
     const tradeHistoryFromApi: TradeHistory[] = useMemo(() => {
         if (!tradesQuery.data?.ok) return [];
@@ -788,8 +875,14 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             {
                 header: 'Action',
                 accessor: 'action',
-                render: () => (
-                    <button className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl text-2xs transition-colors">Cancel</button>
+                render: (row: OpenOrder) => (
+                    <button
+                        onClick={() => handleCancelOrder(row.id)}
+                        disabled={cancelingOrderId === row.id}
+                        className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {cancelingOrderId === row.id ? 'Canceling...' : 'Cancel'}
+                    </button>
                 )
             }
         ],
@@ -939,6 +1032,28 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 className="h-full"
             >
                 <div className="h-full overflow-auto p-0">
+                    {activePanel === 'open-orders' && (
+                        <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
+                            <span className="text-2xs text-text-muted">
+                                {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
+                            </span>
+                            <button
+                                onClick={() => {
+                                    setCancelError(null);
+                                    setCancelAllConfirmOpen(true);
+                                }}
+                                disabled={cancelAllLoading || currentData.openOrders.length === 0}
+                                className="px-3 py-1 rounded-lg text-2xs font-medium text-short bg-short/10 hover:bg-short/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {cancelAllLoading ? 'Canceling...' : 'Cancel All'}
+                            </button>
+                        </div>
+                    )}
+                    {cancelError && (
+                        <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
+                            {cancelError}
+                        </div>
+                    )}
                     <table className="w-full text-left text-xs ">
                         <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted text-2xs font-medium ">
                             <tr>
@@ -1049,6 +1164,29 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                             </div>
                         </div>
                     </div>
+                </div>
+            </Modal>
+
+            {/* Cancel All Confirmation */}
+            <Modal
+                isOpen={cancelAllConfirmOpen}
+                onClose={() => setCancelAllConfirmOpen(false)}
+                title="Cancel all open orders"
+                subtitle={marketParam ? `Market: ${marketParam}` : 'All markets'}
+                size="sm"
+                footer={
+                    <>
+                        <ModalButton variant="secondary" onClick={() => setCancelAllConfirmOpen(false)}>
+                            Keep Orders
+                        </ModalButton>
+                        <ModalButton variant="primary" onClick={handleCancelAll} disabled={cancelAllLoading}>
+                            {cancelAllLoading ? 'Canceling...' : 'Confirm Cancel'}
+                        </ModalButton>
+                    </>
+                }
+            >
+                <div className="text-2xs text-text-muted">
+                    This will cancel all open orders{marketParam ? ` for ${marketParam}` : ''}.
                 </div>
             </Modal>
         </>

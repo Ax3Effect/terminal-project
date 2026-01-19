@@ -4,13 +4,30 @@ import uuid
 
 from fastapi import Depends, FastAPI
 
+from pydantic import BaseModel
+
+from app.exchanges.types import OrderRequest
 from app.mm_service.accounts import get_account_snapshot
-from app.mm_service.orders import get_open_orders, get_trade_history
+from app.mm_service.orders import (
+    cancel_all_orders,
+    cancel_order,
+    get_open_orders,
+    get_trade_history,
+    place_order,
+)
 from app.mm_service.runner import start_run, stop_run
 from app.mm_service.security import require_mm_token
 from app.mm_service.validation import validate_credential
 
 app = FastAPI(title="terminal MM Bot")
+
+
+class CancelOrderPayload(BaseModel):
+    order_id: str
+
+
+class CancelAllOrdersPayload(BaseModel):
+    market: str | None = None
 
 
 @app.get("/health")
@@ -62,3 +79,30 @@ async def get_exchange_trade_history(
     _: None = Depends(require_mm_token),
 ) -> dict[str, object]:
     return await get_trade_history(credential_id, market=market)
+
+
+@app.post("/credentials/{credential_id}/orders")
+async def place_exchange_order(
+    credential_id: uuid.UUID,
+    order: OrderRequest,
+    _: None = Depends(require_mm_token),
+) -> dict[str, object]:
+    return await place_order(credential_id, order)
+
+
+@app.post("/credentials/{credential_id}/orders/cancel")
+async def cancel_exchange_order(
+    credential_id: uuid.UUID,
+    payload: CancelOrderPayload,
+    _: None = Depends(require_mm_token),
+) -> dict[str, object]:
+    return await cancel_order(credential_id, payload.order_id)
+
+
+@app.post("/credentials/{credential_id}/orders/cancel-all")
+async def cancel_exchange_orders(
+    credential_id: uuid.UUID,
+    payload: CancelAllOrdersPayload,
+    _: None = Depends(require_mm_token),
+) -> dict[str, object]:
+    return await cancel_all_orders(credential_id, market=payload.market)

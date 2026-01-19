@@ -337,19 +337,46 @@ class ExtendedExchangeConnector(ExchangeConnector):
     async def place_order(self, order: OrderRequest) -> Order:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
-        if order.size is None or order.price is None:
-            raise ValueError("Order size and price are required.")
-        from x10.perpetual.orders import OrderSide as X10OrderSide
+        if order.size is None:
+            raise ValueError("Order size is required.")
+        from x10.perpetual.orders import (
+            OrderSide as X10OrderSide,
+            TimeInForce as X10TimeInForce,
+        )
+
+        if order.order_type == OrderType.MARKET:
+            time_in_force = TimeInForce.IOC
+            if order.price is None:
+                ticker = await self.get_ticker(order.market)
+                order_price = ticker.last_price
+            else:
+                order_price = order.price
+        else:
+            if order.price is None:
+                raise ValueError("Order price is required.")
+            time_in_force = order.time_in_force
+            order_price = order.price
+
+        if time_in_force == TimeInForce.FOK:
+            raise ValueError("FOK is not supported on Extended.")
+
+        time_in_force_map = {
+            TimeInForce.GTC: X10TimeInForce.GTT,
+            TimeInForce.IOC: X10TimeInForce.IOC,
+        }
+        x10_time_in_force = time_in_force_map.get(time_in_force, X10TimeInForce.GTT)
 
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
+        post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
         placed_order = await self._client.place_order(
             market_name=order.market,
             amount_of_synthetic=Decimal(order.size),
-            price=Decimal(order.price),
+            price=Decimal(order_price),
             side=side,
-            post_only=order.post_only,
+            post_only=post_only,
             reduce_only=order.reduce_only,
+            time_in_force=x10_time_in_force,
             external_id=external_id,
         )
         placed_data = placed_order.data if hasattr(placed_order, "data") else None
@@ -362,8 +389,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
             side=order.side,
             order_type=order.order_type,
             status=OrderStatus.SUBMITTED,
-            price=order.price,
+            price=order_price,
             size=order.size,
+            time_in_force=time_in_force,
             raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
         )
 

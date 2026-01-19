@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import { TICKER_DATA, EXCHANGE_ACCOUNTS, type TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
@@ -43,11 +43,40 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     return response.json() as Promise<T>;
 };
 
+const requestWithAuth = async <T,>(
+    path: string,
+    options: { method?: string; body?: unknown } = {},
+): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    if (options.body) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, {
+        method: options.method ?? 'GET',
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
+
 const TradeOrderForm = ({
     activeTicker = TICKER_DATA[0],
     activeExchange = EXCHANGE_ACCOUNTS[0],
     selectedCredentialId,
 }: TradeOrderFormProps) => {
+    const queryClient = useQueryClient();
     // State
     const [marginMode, setMarginMode] = useState<'CROSS' | 'ISOLATED'>('CROSS');
     const [leverage, setLeverage] = useState(20);
@@ -66,6 +95,9 @@ const TradeOrderForm = ({
     // TP/SL Values
     const [tpPrice, setTpPrice] = useState('');
     const [slPrice, setSlPrice] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
@@ -167,6 +199,87 @@ const TradeOrderForm = ({
     const handleAmountChange = (val: string) => {
         setAmount(formatInput(val));
         setSliderVal(0);
+    };
+
+    const handleSubmitOrder = async (side: 'buy' | 'sell') => {
+        setSubmitError(null);
+        setSubmitSuccess(null);
+
+        if (!selectedCredentialId) {
+            setSubmitError('Connect an API key to place orders.');
+            return;
+        }
+        if (activeExchange.id !== 'extended') {
+            setSubmitError('Order placement is only supported on Extended for now.');
+            return;
+        }
+        if (orderType === 'STOP') {
+            setSubmitError('Stop orders are not supported yet.');
+            return;
+        }
+        if (tpSl) {
+            setSubmitError('TP/SL is not supported yet.');
+            return;
+        }
+
+        const amountValue = parseFloat(amount.replace(/,/g, ''));
+        if (!amountValue || amountValue <= 0) {
+            setSubmitError('Enter a valid amount.');
+            return;
+        }
+
+        const market = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        const orderTypeValue = orderType === 'MARKET' ? 'market' : 'limit';
+        const priceValue =
+            orderTypeValue === 'market'
+                ? undefined
+                : parseFloat(price.replace(/,/g, '')) || undefined;
+        if (orderTypeValue === 'limit' && (!priceValue || priceValue <= 0)) {
+            setSubmitError('Enter a valid price.');
+            return;
+        }
+        const sizeValue =
+            amountMode === 'USD' ? amountValue / executionPrice : amountValue;
+
+        setIsSubmitting(true);
+        try {
+            const response = await requestWithAuth<{
+                ok?: boolean;
+                reason?: string;
+                order?: { id?: string };
+            }>(`/api/v1/accounts/${selectedCredentialId}/orders`, {
+                method: 'POST',
+                body: {
+                    market,
+                    side,
+                    order_type: orderTypeValue,
+                    price: priceValue,
+                    size: sizeValue,
+                    time_in_force: 'gtc',
+                    post_only: orderTypeValue === 'market' ? false : postOnly,
+                    reduce_only: reduceOnly,
+                },
+            });
+            if (!response.ok) {
+                setSubmitError(response.reason || 'Order placement failed.');
+            } else {
+                setSubmitSuccess(
+                    response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.',
+                );
+                setAmount('');
+                setSliderVal(0);
+                queryClient.invalidateQueries({
+                    queryKey: ['terminal', 'open-orders', selectedCredentialId],
+                });
+                queryClient.invalidateQueries({
+                    queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
+                });
+            }
+        } catch (error) {
+            setSubmitError(error instanceof Error ? error.message : 'Order placement failed.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const toggleMarginMode = () => {
@@ -415,6 +528,17 @@ const TradeOrderForm = ({
                                 <span className="text-2xs text-short font-medium">Insufficient margin for this order</span>
                             </div>
                         )}
+                        {submitError && (
+                            <div className="flex items-center gap-2 px-3 py-2 bg-short/10 border border-short/30 rounded-xl animate-in fade-in duration-200">
+                                <AlertTriangle className="w-4 h-4 text-short shrink-0" />
+                                <span className="text-2xs text-short font-medium">{submitError}</span>
+                            </div>
+                        )}
+                        {submitSuccess && (
+                            <div className="flex items-center gap-2 px-3 py-2 bg-long/10 border border-long/30 rounded-xl animate-in fade-in duration-200">
+                                <span className="text-2xs text-long font-medium">{submitSuccess}</span>
+                            </div>
+                        )}
 
                         {/* Summary Stats */}
                         <div className={`bg-bg-input rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
@@ -458,16 +582,18 @@ const TradeOrderForm = ({
                         {/* Buy / Sell Buttons */}
                         <div className="grid grid-cols-2 gap-3">
                             <button
-                                disabled={orderValue === 0 || isOverBalance}
+                                disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                onClick={() => handleSubmitOrder('buy')}
                                 className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
                             >
-                                BUY / LONG
+                                {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
                             </button>
                             <button
-                                disabled={orderValue === 0 || isOverBalance}
+                                disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                onClick={() => handleSubmitOrder('sell')}
                                 className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
                             >
-                                SELL / SHORT
+                                {isSubmitting ? 'Submitting...' : 'SELL / SHORT'}
                             </button>
                         </div>
                     </div>
