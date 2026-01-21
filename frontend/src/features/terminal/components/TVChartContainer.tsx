@@ -9,9 +9,28 @@ import { widget } from "charting_library";
 import { ExtendedDatafeed } from "../datafeed/Datafeed";
 import { colors } from "../styles/theme";
 
+interface ChartOrder {
+  id: string;
+  market: string;
+  side: string;
+  price: number | string | null | undefined;
+  size: number | string | null | undefined;
+  reduceOnly?: boolean;
+}
+
+interface ChartPosition {
+  id: string;
+  market: string;
+  side: string;
+  size: number | string;
+  entryPrice: number | string | null | undefined;
+}
+
 interface TVChartContainerProps {
   activeExchange: { name: string };
   activeTicker: { pair: string };
+  openOrders?: ChartOrder[];
+  positions?: ChartPosition[];
 }
 
 const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) => {
@@ -24,9 +43,19 @@ const toResolution = (value: string) => value as ResolutionString;
 export const TVChartContainer = ({
   activeExchange,
   activeTicker,
+  openOrders = [],
+  positions = [],
 }: TVChartContainerProps) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
+  const chartReadyRef = useRef(false);
+  const orderLinesRef = useRef(new Map<string, string>());
+  const orderMetaRef = useRef(
+    new Map<string, { price: number; size: string; side: string; reduceOnly: boolean }>()
+  );
+  const positionLinesRef = useRef(new Map<string, string>());
+  const positionMetaRef = useRef(new Map<string, { price: number; size: string; side: string }>());
+  const lastSymbolRef = useRef<string | null>(null);
   const [cssUrl, setCssUrl] = useState<string>("");
 
   useEffect(() => {
@@ -167,6 +196,7 @@ export const TVChartContainer = ({
     tvWidgetRef.current = tvWidget;
 
     tvWidget.onChartReady(() => {
+      chartReadyRef.current = true;
       // Chart is ready, volume indicator will be created automatically
     });
 
@@ -188,6 +218,7 @@ export const TVChartContainer = ({
     }
 
     return () => {
+      chartReadyRef.current = false;
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
@@ -212,6 +243,173 @@ export const TVChartContainer = ({
       console.error("Failed to switch symbol", error);
     }
   }, [activeExchange.name, activeTicker.pair]);
+
+  useEffect(() => {
+    if (!tvWidgetRef.current || !chartReadyRef.current) return;
+
+    let cancelled = false;
+    const chart = tvWidgetRef.current.activeChart();
+
+    const removeLine = (id: string) => {
+      try {
+        chart.removeEntity(id, { disableUndo: true });
+      } catch (error) {
+        // Ignore removal errors for stale entities
+      }
+    };
+
+    const clearAllLines = () => {
+      orderLinesRef.current.forEach((entityId) => removeLine(entityId));
+      positionLinesRef.current.forEach((entityId) => removeLine(entityId));
+      orderLinesRef.current.clear();
+      orderMetaRef.current.clear();
+      positionLinesRef.current.clear();
+      positionMetaRef.current.clear();
+    };
+
+    const parseNumber = (value: number | string | null | undefined) => {
+      if (value === null || value === undefined) return null;
+      if (typeof value === "number") return Number.isFinite(value) ? value : null;
+      const cleaned = value.replace(/,/g, "");
+      const parsed = Number(cleaned);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+
+    const formatValue = (value: number | string | null | undefined) => {
+      if (value === null || value === undefined) return "";
+      if (typeof value === "number") return value.toString();
+      return value;
+    };
+
+    const isLongSide = (side: string) => {
+      const normalized = side.toLowerCase();
+      return normalized === "buy" || normalized === "long";
+    };
+
+    const syncLines = async () => {
+      const symbol = getSymbolString(activeExchange, activeTicker);
+      if (lastSymbolRef.current !== symbol) {
+        clearAllLines();
+        lastSymbolRef.current = symbol;
+      }
+
+      const currentOrders = new Map(openOrders.map((order) => [order.id, order]));
+      const currentPositions = new Map(positions.map((pos) => [pos.id, pos]));
+
+      orderLinesRef.current.forEach((entityId, orderId) => {
+        if (!currentOrders.has(orderId)) {
+          removeLine(entityId);
+          orderLinesRef.current.delete(orderId);
+          orderMetaRef.current.delete(orderId);
+        }
+      });
+
+      positionLinesRef.current.forEach((entityId, positionId) => {
+        if (!currentPositions.has(positionId)) {
+          removeLine(entityId);
+          positionLinesRef.current.delete(positionId);
+          positionMetaRef.current.delete(positionId);
+        }
+      });
+
+      for (const order of openOrders) {
+        const price = parseNumber(order.price);
+        if (price === null) continue;
+        const sizeText = formatValue(order.size);
+        const side = order.side || "";
+        const reduceOnly = Boolean(order.reduceOnly);
+        const meta = { price, size: sizeText, side, reduceOnly };
+        const prevMeta = orderMetaRef.current.get(order.id);
+        if (prevMeta && prevMeta.price === meta.price && prevMeta.size === meta.size && prevMeta.side === meta.side && prevMeta.reduceOnly === meta.reduceOnly) {
+          continue;
+        }
+
+        const existingId = orderLinesRef.current.get(order.id);
+        if (existingId) {
+          removeLine(existingId);
+          orderLinesRef.current.delete(order.id);
+          orderMetaRef.current.delete(order.id);
+        }
+
+        const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
+        const label = `${isLongSide(side) ? "BUY" : "SELL"} ${sizeText}${reduceOnly ? " RO" : ""}`;
+        const now = Math.floor(Date.now() / 1000);
+        const entityId = await chart.createShape(
+          { time: now, price },
+          {
+            shape: "horizontal_line",
+            text: label.trim(),
+            lock: true,
+            disableSelection: true,
+            disableSave: true,
+            disableUndo: true,
+            zOrder: "top",
+            overrides: {
+              "linetoolhorzline.linecolor": lineColor,
+              "linetoolhorzline.linewidth": 2,
+              "linetoolhorzline.textcolor": lineColor,
+              "linetoolhorzline.showPrice": true,
+            },
+          }
+        );
+        if (cancelled) return;
+        orderLinesRef.current.set(order.id, entityId);
+        orderMetaRef.current.set(order.id, meta);
+      }
+
+      for (const position of positions) {
+        const price = parseNumber(position.entryPrice);
+        if (price === null) continue;
+        const sizeText = formatValue(position.size);
+        const side = position.side || "";
+        const meta = { price, size: sizeText, side };
+        const prevMeta = positionMetaRef.current.get(position.id);
+        if (prevMeta && prevMeta.price === meta.price && prevMeta.size === meta.size && prevMeta.side === meta.side) {
+          continue;
+        }
+
+        const existingId = positionLinesRef.current.get(position.id);
+        if (existingId) {
+          removeLine(existingId);
+          positionLinesRef.current.delete(position.id);
+          positionMetaRef.current.delete(position.id);
+        }
+
+        const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
+        const label = `POS ${isLongSide(side) ? "LONG" : "SHORT"} ${sizeText}`;
+        const now = Math.floor(Date.now() / 1000);
+        const entityId = await chart.createShape(
+          { time: now, price },
+          {
+            shape: "horizontal_line",
+            text: label.trim(),
+            lock: true,
+            disableSelection: true,
+            disableSave: true,
+            disableUndo: true,
+            zOrder: "top",
+            overrides: {
+              "linetoolhorzline.linecolor": lineColor,
+              "linetoolhorzline.linewidth": 3,
+              "linetoolhorzline.textcolor": lineColor,
+              "linetoolhorzline.showPrice": true,
+            },
+          }
+        );
+        if (cancelled) return;
+        positionLinesRef.current.set(position.id, entityId);
+        positionMetaRef.current.set(position.id, meta);
+      }
+    };
+
+    syncLines().catch((error) => {
+      console.error("Failed to sync chart lines", error);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeExchange.name, activeTicker.pair, openOrders, positions]);
 
   return <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />;
 };

@@ -111,6 +111,7 @@ const TradeDashboard = ({ exchangeAccounts, activePositions }: TradeDashboardPro
                                 <TradeChart
                                     activeExchange={activeExchange}
                                     activeTicker={activeTicker}
+                                    credentialId={selectedCredentialId}
                                 />
                             </div>
 

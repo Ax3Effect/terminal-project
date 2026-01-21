@@ -1,15 +1,109 @@
+import { useMemo } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { TVChartContainer } from "../TVChartContainer"
+
+interface SnapshotPosition {
+  market: string
+  side?: string
+  size: number | string
+  entry_price?: number | string
+}
+
+interface AccountSnapshot {
+  ok: boolean
+  positions?: SnapshotPosition[]
+  reason?: string
+}
+
+interface BackendOrder {
+  id: string
+  market: string
+  side?: string
+  price?: number | string | null
+  size?: number | string | null
+  reduce_only?: boolean | null
+  reduceOnly?: boolean | null
+}
+
+interface OrdersResponse {
+  ok: boolean
+  items?: BackendOrder[]
+  reason?: string
+}
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+  const response = await fetch(path, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`)
+  }
+  return response.json()
+}
 
 interface TradeChartProps {
   activeExchange: { name: string }
   activeTicker: { pair: string; price: string }
+  credentialId?: string | null
 }
 
-const TradeChart = ({ activeExchange, activeTicker }: TradeChartProps) => {
+const TradeChart = ({ activeExchange, activeTicker, credentialId }: TradeChartProps) => {
+  const marketParam = activeTicker.pair.replace('/', '-').replace('-PERP', '')
+
+  const snapshotQuery = useQuery<AccountSnapshot, Error>({
+    queryKey: ['terminal', 'account-snapshot', credentialId],
+    queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
+    enabled: Boolean(credentialId),
+  })
+
+  const openOrdersQuery = useQuery<OrdersResponse, Error>({
+    queryKey: ['terminal', 'open-orders', credentialId, marketParam],
+    queryFn: () =>
+      fetchWithAuth(
+        `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`
+      ),
+    enabled: Boolean(credentialId),
+  })
+
+  const chartPositions = useMemo(() => {
+    if (!snapshotQuery.data?.ok) return []
+    return (snapshotQuery.data.positions || [])
+      .filter((pos) => pos.market === marketParam)
+      .map((pos, idx) => ({
+        id: `${pos.market}-${idx}`,
+        market: pos.market,
+        side: pos.side || '',
+        size: pos.size,
+        entryPrice: pos.entry_price,
+      }))
+  }, [snapshotQuery.data, marketParam])
+
+  const chartOpenOrders = useMemo(() => {
+    if (!openOrdersQuery.data?.ok) return []
+    return (openOrdersQuery.data.items || [])
+      .filter((order) => order.market === marketParam)
+      .map((order) => ({
+        id: order.id,
+        market: order.market,
+        side: order.side || '',
+        price: order.price,
+        size: order.size,
+        reduceOnly: order.reduce_only ?? order.reduceOnly ?? false,
+      }))
+  }, [openOrdersQuery.data, marketParam])
+
   return (
     <div className="flex-1 bg-bg-primary border border-none rounded-xl overflow-hidden relative group flex flex-col">
       <div className="flex-1 relative w-full h-full">
-        <TVChartContainer activeExchange={activeExchange} activeTicker={activeTicker} />
+        <TVChartContainer
+          activeExchange={activeExchange}
+          activeTicker={activeTicker}
+          openOrders={chartOpenOrders}
+          positions={chartPositions}
+        />
       </div>
     </div>
   )
