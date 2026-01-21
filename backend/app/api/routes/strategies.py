@@ -30,6 +30,7 @@ from app.models import (
     StrategyStatus,
     StrategySummary,
     StrategyUpdate,
+    RiskState,
 )
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
@@ -156,6 +157,11 @@ def _to_float(value: object) -> float:
 
 def _format_number(value: float, decimals: int) -> str:
     return f"{value:,.{decimals}f}"
+
+
+def _kill_switch_enabled(session: SessionDep) -> bool:
+    state = session.exec(select(RiskState)).first()
+    return bool(state and state.kill_switch)
 
 
 def _trade_sort_key(trade: dict[str, Any]) -> tuple[int, str]:
@@ -449,6 +455,8 @@ async def validate_strategy_config(
     )
     if not credential:
         raise HTTPException(status_code=400, detail="Missing exchange credentials")
+    if _kill_switch_enabled(session):
+        raise HTTPException(status_code=403, detail="Kill switch active")
     await _validate_strategy_config(
         payload.strategy_type, exchange.slug, credential, payload.config or {}
     )
@@ -599,6 +607,8 @@ def update_strategy(
     strategy = session.get(Strategy, strategy_id)
     if not strategy or strategy.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Strategy not found")
+    if _kill_switch_enabled(session):
+        raise HTTPException(status_code=403, detail="Kill switch active")
     update_data = strategy_in.model_dump(exclude_unset=True)
     if "credential_id" in update_data and update_data["credential_id"]:
         credential = session.get(ExchangeCredential, update_data["credential_id"])

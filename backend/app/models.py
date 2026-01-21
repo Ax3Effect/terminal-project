@@ -540,6 +540,13 @@ class StrategySummary(SQLModel):
     uptime: str
 
 
+class RiskState(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    kill_switch: bool = Field(default=False)
+    reason: str | None = Field(default=None, max_length=255)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
 class ActivePositionPublic(SQLModel):
     model_config = ConfigDict(populate_by_name=True)
 
