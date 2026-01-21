@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from decimal import Decimal
+import logging
 from typing import Any, Literal
 
 from app.core.config import settings
@@ -30,6 +31,7 @@ from app.exchanges.types import (
     Trade,
 )
 
+logger = logging.getLogger("app.exchanges.extended")
 
 class ExtendedExchangeConnector(ExchangeConnector):
     def __init__(
@@ -312,7 +314,14 @@ class ExtendedExchangeConnector(ExchangeConnector):
             raise RuntimeError("Connector not connected.")
         if market is None:
             return []
-        response = await self._client.account.get_trades(market_names=[market])
+        if settings.MM_BOT_DEBUG:
+            logger.debug("x10.get_trades market=%s", market)
+        try:
+            response = await self._client.account.get_trades(market_names=[market])
+        except Exception:
+            if settings.MM_BOT_DEBUG:
+                logger.exception("x10.get_trades failed market=%s", market)
+            raise
         fills: list[OrderFill] = []
         for trade in response.data or []:
             fills.append(
@@ -344,6 +353,16 @@ class ExtendedExchangeConnector(ExchangeConnector):
             TimeInForce as X10TimeInForce,
         )
 
+        if settings.MM_BOT_DEBUG:
+            logger.debug(
+                "x10.place_order market=%s side=%s type=%s size=%s price=%s",
+                order.market,
+                order.side,
+                order.order_type,
+                order.size,
+                order.price,
+            )
+
         if order.order_type == OrderType.MARKET:
             time_in_force = TimeInForce.IOC
             if order.price is None:
@@ -369,16 +388,26 @@ class ExtendedExchangeConnector(ExchangeConnector):
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
         post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
-        placed_order = await self._client.place_order(
-            market_name=order.market,
-            amount_of_synthetic=Decimal(order.size),
-            price=Decimal(order_price),
-            side=side,
-            post_only=post_only,
-            reduce_only=order.reduce_only,
-            time_in_force=x10_time_in_force,
-            external_id=external_id,
-        )
+        try:
+            placed_order = await self._client.place_order(
+                market_name=order.market,
+                amount_of_synthetic=Decimal(order.size),
+                price=Decimal(order_price),
+                side=side,
+                post_only=post_only,
+                reduce_only=order.reduce_only,
+                time_in_force=x10_time_in_force,
+                external_id=external_id,
+            )
+        except Exception:
+            if settings.MM_BOT_DEBUG:
+                logger.exception(
+                    "x10.place_order failed market=%s side=%s type=%s",
+                    order.market,
+                    order.side,
+                    order.order_type,
+                )
+            raise
         placed_data = placed_order.data if hasattr(placed_order, "data") else None
         if placed_data is None:
             raise ExchangeError("Extended order placement returned no data.")

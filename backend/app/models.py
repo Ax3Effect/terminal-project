@@ -534,6 +534,7 @@ class StrategySummary(SQLModel):
     status: str
     market: str
     inventory: dict[str, str]
+    error_message: str | None = Field(default=None, alias="errorMessage")
     hedge_tolerance: str = Field(alias="hedgeTolerance")
     current_deviation: str = Field(alias="currentDeviation")
     pnl: dict[str, Any]

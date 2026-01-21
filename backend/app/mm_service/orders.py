@@ -5,13 +5,16 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlmodel import Session
+import logging
 
 from app.core.db import engine
+from app.core.config import settings
 from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLimitError
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import OrderRequest
 from app.models import Exchange, ExchangeCredential
 
+logger = logging.getLogger("app.mm_service.orders")
 
 def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "model_dump"):
@@ -24,6 +27,10 @@ def _serialize(item: Any) -> dict[str, Any]:
 async def get_open_orders(
     credential_id: uuid.UUID, *, market: str | None = None
 ) -> dict[str, Any]:
+    if settings.MM_BOT_DEBUG:
+        logger.debug(
+            "mm.get_open_orders credential=%s market=%s", credential_id, market
+        )
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
@@ -56,6 +63,12 @@ async def get_open_orders(
 async def get_trade_history(
     credential_id: uuid.UUID, *, market: str | None = None
 ) -> dict[str, Any]:
+    if settings.MM_BOT_DEBUG:
+        logger.debug(
+            "mm.get_trade_history credential=%s market=%s", credential_id, market
+        )
+    if market is None:
+        return {"ok": False, "reason": "market_required"}
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
@@ -67,13 +80,7 @@ async def get_trade_history(
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
-            if market:
-                fills = await connector.get_fills(market=market)
-            else:
-                markets = await connector.list_markets()
-                fills = []
-                for entry in markets:
-                    fills.extend(await connector.get_fills(market=entry.symbol))
+            fills = await connector.get_fills(market=market)
     except AuthenticationError:
         return {"ok": False, "reason": "invalid_credentials"}
     except RateLimitError:
@@ -92,6 +99,16 @@ async def get_trade_history(
 
 
 async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str, Any]:
+    if settings.MM_BOT_DEBUG:
+        logger.debug(
+            "mm.place_order credential=%s market=%s side=%s type=%s size=%s price=%s",
+            credential_id,
+            order.market,
+            order.side,
+            order.order_type,
+            order.size,
+            order.price,
+        )
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:

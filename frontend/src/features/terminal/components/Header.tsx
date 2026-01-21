@@ -11,6 +11,7 @@ interface HeaderProps {
 
 // Execution submenu items
 const EXECUTION_SUBMENU = [
+    { id: 'factory', label: 'Strategy Factory' },
     { id: 'hedged-mm', label: 'Hedged Market Making' },
     { id: 'funding-arb', label: 'Funding Arbitrage' },
 ];

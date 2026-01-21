@@ -11,6 +11,8 @@ from typing import Any
 from sqlmodel import Session, select
 
 from app.core.db import engine
+from decimal import Decimal
+
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.exchanges.service import ExchangeService
 from app.models import BotRun, BotStatus, Exchange, ExchangeCredential, Strategy, StrategyLeg
@@ -58,21 +60,36 @@ def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
         session.commit()
 
 
+def _to_decimal(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except Exception:
+        return None
+
+
 def _build_mm_config(config: dict[str, Any]) -> GridStrategyConfig | None:
     market = config.get("market")
-    order_size = config.get("order_size")
+    order_size = _to_decimal(config.get("order_size"))
     if not market or not order_size:
         return None
-    spacing_bps = config.get("spacing_bps", config.get("price_offset_bps", 30))
+    spacing_bps = _to_decimal(
+        config.get("spacing_bps", config.get("price_offset_bps", 30))
+    ) or Decimal("30")
+    reprice_tolerance_bps = _to_decimal(config.get("reprice_tolerance_bps", 5)) or Decimal(
+        "5"
+    )
+    price_increment = _to_decimal(config.get("price_increment"))
     return GridStrategyConfig(
         market=str(market),
         levels=int(config.get("levels", 6)),
         spacing_bps=spacing_bps,
         order_size=order_size,
-        reprice_tolerance_bps=config.get("reprice_tolerance_bps", 5),
+        reprice_tolerance_bps=reprice_tolerance_bps,
         post_only=bool(config.get("post_only", True)),
         reduce_only=bool(config.get("reduce_only", False)),
-        price_increment=config.get("price_increment"),
+        price_increment=price_increment,
         cooldown_seconds=float(config.get("cooldown_seconds", 8)),
     )
 

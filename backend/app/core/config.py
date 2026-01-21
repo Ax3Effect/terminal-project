@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     MM_BOT_URL: str = "http://mm-bot:9000"
     MM_BOT_TOKEN: str | None = None
     MM_BOT_WORKER_ID: str | None = None
+    MM_BOT_DEBUG: bool = False
     POSTGRES_SERVER: str
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str

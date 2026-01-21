@@ -4,6 +4,21 @@ from app.models import StrategyTemplate
 
 STRATEGY_TEMPLATES: list[StrategyTemplate] = [
     StrategyTemplate(
+        id="grid",
+        title="Grid Strategy",
+        subtitle="Range-Bound Market Making",
+        venues=["Extended Exchange"],
+        type="MARKET_MAKING",
+        risk_level="MEDIUM",
+        min_capital=50,
+        est_yield="Spread Capture",
+        description=(
+            "Places layered buy/sell orders inside a defined price range to capture "
+            "micro-spreads while markets chop."
+        ),
+        infra_req="Global",
+    ),
+    StrategyTemplate(
         id="strat-01",
         title="Cross-Venue Basis",
         subtitle="Perp-Perp Arbitrage",

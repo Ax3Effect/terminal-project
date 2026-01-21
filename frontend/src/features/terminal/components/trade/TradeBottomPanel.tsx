@@ -85,6 +85,7 @@ interface Strategy {
     market: string;
     status: 'Running' | 'Paused' | 'Stopped';
     inventory: { token: string; symbol: string; usd: string };
+    errorMessage?: string | null;
     hedgeTolerance: string;
     currentDeviation: string;
     pnl: { value: string; percent: string; isPositive: boolean };
@@ -97,6 +98,7 @@ interface BackendStrategySummary {
     market: string;
     status: string;
     inventory?: { token?: string; symbol?: string; usd?: string };
+    errorMessage?: string | null;
     hedgeTolerance?: string;
     currentDeviation?: string;
     pnl?: { value?: string; percent?: string; isPositive?: boolean };
@@ -427,7 +429,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             fetchWithAuth(
                 `/api/v1/strategies/summary${credentialId ? `?credential_id=${credentialId}` : ''}`,
             ),
-        enabled: Boolean(credentialId),
+        enabled: true,
         staleTime: 15_000,
         refetchInterval: 30_000,
     });
@@ -560,6 +562,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 symbol: item.inventory?.symbol ?? parseSymbol(item.market ?? ''),
                 usd: item.inventory?.usd ?? '$0.00',
             },
+            errorMessage: item.errorMessage ?? null,
             hedgeTolerance: item.hedgeTolerance ?? '1.00%',
             currentDeviation: item.currentDeviation ?? '0.00%',
             pnl: {
@@ -761,12 +764,12 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
         [isVariational],
     );
     const currentData = useMemo(
-        () => (
-            credentialId
-                ? snapshotData
-                : currentMockData
-        ),
-        [credentialId, snapshotData, currentMockData],
+        () => ({
+            ...currentMockData,
+            ...(credentialId ? snapshotData : {}),
+            strategies: normalizedStrategies,
+        }),
+        [credentialId, snapshotData, currentMockData, normalizedStrategies],
     );
 
     // 2. Real-time Price Subscription for Positions - USE ORDERBOOK LIKE TradeOrderbook.tsx
@@ -833,10 +836,17 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 header: 'Status',
                 accessor: 'status',
                 render: (row: Strategy) => (
-                    <span className="text-long bg-long/20 px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit">
-                        <div className="w-1.5 h-1.5 rounded-full bg-long"></div>
-                        {row.status}
-                    </span>
+                    <div className="flex flex-col">
+                        <span className={`${row.errorMessage ? 'text-short bg-short/20' : 'text-long bg-long/20'} px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit`}>
+                            <div className={`w-1.5 h-1.5 rounded-full ${row.errorMessage ? 'bg-short' : 'bg-long'}`}></div>
+                            {row.status}
+                        </span>
+                        {row.errorMessage && (
+                            <span className="text-2xs text-short mt-1 max-w-[220px] truncate" title={row.errorMessage}>
+                                {row.errorMessage}
+                            </span>
+                        )}
+                    </div>
                 )
             },
             { header: 'Market', accessor: 'market', className: 'text-text-secondary' },

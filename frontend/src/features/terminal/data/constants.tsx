@@ -69,6 +69,18 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
 
 export const STRATEGIES: Strategy[] = [
   {
+    id: 'grid',
+    title: 'Grid Strategy',
+    subtitle: 'Range-Bound Market Making',
+    venues: ['Extended Exchange'],
+    type: 'MARKET_MAKING',
+    riskLevel: 'MED',
+    minCapital: 50,
+    estYield: 'Spread Capture',
+    description: 'Places layered buy/sell orders inside a defined price range to capture micro-spreads while markets chop.',
+    infraReq: 'Global'
+  },
+  {
     id: 'strat-01',
     title: 'Cross-Venue Basis',
     subtitle: 'Perp-Perp Arbitrage',

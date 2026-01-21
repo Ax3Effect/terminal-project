@@ -83,7 +83,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
     const [wizardExchange, setWizardExchange] = useState('extended');
     const [wizardCredentialId, setWizardCredentialId] = useState('');
     const [wizardMarket, setWizardMarket] = useState('');
-    const [wizardOrderSize, setWizardOrderSize] = useState('');
+    const [wizardBudget, setWizardBudget] = useState('');
     const [wizardLevels, setWizardLevels] = useState('6');
     const [wizardSpacing, setWizardSpacing] = useState('25');
     const [wizardError, setWizardError] = useState<string | null>(null);
@@ -129,7 +129,7 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
         setWizardExchange(preferredExchange);
         setWizardCredentialId('');
         setWizardMarket('');
-        setWizardOrderSize('');
+        setWizardBudget('');
         setWizardLevels('6');
         setWizardSpacing('25');
         setWizardError(null);
@@ -184,9 +184,9 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             return;
         }
         const normalizedMarket = normalizeMarket(wizardMarket);
-        const orderSize = Number(wizardOrderSize);
-        if (!Number.isFinite(orderSize) || orderSize <= 0) {
-            setWizardError('Order size must be greater than 0.');
+        const budget = Number(wizardBudget);
+        if (!Number.isFinite(budget) || budget <= 0) {
+            setWizardError('Budget must be greater than 0.');
             return;
         }
         const levels = Number(wizardLevels);
@@ -202,41 +202,21 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
 
         setWizardSubmitting(true);
         try {
-            const config = {
-                market: normalizedMarket,
-                levels,
-                spacing_bps: spacing,
-                order_size: orderSize,
-                post_only: true,
-                reduce_only: false,
-                reprice_tolerance_bps: 5,
-                cooldown_seconds: 8,
-                dry_run: false,
-            };
-            await fetchWithAuth('/api/v1/strategies/validate', {
+            await fetchWithAuth('/api/v1/strategies/quick-start', {
                 method: 'POST',
                 body: JSON.stringify({
                     exchange_slug: wizardExchange,
-                    strategy_type: 'grid',
+                    market: normalizedMarket,
+                    budget,
+                    name: `${showWizard.title} ${wizardMarket}`,
+                    template_key: showWizard.id,
+                    levels,
+                    spacing_bps: spacing,
+                    post_only: true,
+                    reduce_only: false,
                     credential_id: wizardCredentialId,
-                    config,
+                    auto_start: true,
                 }),
-            });
-            const created = await fetchWithAuth<{ id: string }>(
-                '/api/v1/strategies',
-                {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        exchange_slug: wizardExchange,
-                        name: `${showWizard.title} ${wizardMarket}`,
-                        strategy_type: 'grid',
-                        credential_id: wizardCredentialId,
-                        config,
-                    }),
-                },
-            );
-            await fetchWithAuth(`/api/v1/strategies/${created.id}/start`, {
-                method: 'POST',
             });
             setWizardSuccess('Strategy deployed and running.');
             setTimeout(() => {
@@ -479,15 +459,15 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Order Size (Contracts)</label>
+                                    <label className="text-xs text-text-muted uppercase mb-2 block">Budget (USDC)</label>
                                     <input
                                         type="number"
                                         min="0"
                                         step="any"
-                                        value={wizardOrderSize}
-                                        onChange={(event) => setWizardOrderSize(event.target.value)}
+                                        value={wizardBudget}
+                                        onChange={(event) => setWizardBudget(event.target.value)}
                                         className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
-                                        placeholder="0.05"
+                                        placeholder={showWizard.minCapital.toString()}
                                     />
                                 </div>
                                 <div>

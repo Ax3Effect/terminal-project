@@ -4,6 +4,7 @@ from decimal import Decimal, ROUND_DOWN
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlmodel import select
 
@@ -41,6 +42,7 @@ class QuickStartStrategy(BaseModel):
     market: str
     budget: Decimal = Field(gt=0)
     name: str | None = None
+    template_key: str | None = None
     levels: int = Field(default=6, ge=2, le=12)
     spacing_bps: Decimal = Field(default=Decimal("25"), gt=0)
     post_only: bool = True
@@ -125,10 +127,16 @@ def _as_decimal(value: object, field: str) -> Decimal:
         raise HTTPException(status_code=400, detail=f"Invalid {field}") from exc
 
 
+def _json_safe_config(config: dict[str, Any]) -> dict[str, Any]:
+    return jsonable_encoder(config, custom_encoder={Decimal: lambda value: str(value)})
+
+
 def _format_duration(started_at: datetime | None) -> str:
     if not started_at:
         return "—"
     now = datetime.now(timezone.utc)
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
     delta = now - started_at
     days = delta.days
     hours = delta.seconds // 3600
@@ -430,6 +438,7 @@ async def list_strategy_summary(
                     "symbol": symbol,
                     "usd": _format_number(notional_value, 2),
                 },
+                error_message=run.error_message if run and run.status == BotStatus.ERROR else None,
                 hedge_tolerance="1.00%",
                 current_deviation="0.00%",
                 pnl={
@@ -485,7 +494,7 @@ def create_strategy(
         template_key=strategy_in.template_key,
         strategy_type=strategy_in.strategy_type,
         credential_id=strategy_in.credential_id,
-        config=strategy_in.config,
+        config=_json_safe_config(strategy_in.config),
         status=StrategyStatus.DRAFT,
     )
     session.add(strategy)
@@ -551,9 +560,10 @@ async def quick_start_strategy(
         user_id=current_user.id,
         exchange_id=exchange.id,
         name=name,
+        template_key=payload.template_key,
         strategy_type="grid",
         credential_id=credential.id,
-        config=strategy_config,
+        config=_json_safe_config(strategy_config),
         status=StrategyStatus.DRAFT,
     )
     session.add(strategy)
@@ -610,6 +620,8 @@ def update_strategy(
     if _kill_switch_enabled(session):
         raise HTTPException(status_code=403, detail="Kill switch active")
     update_data = strategy_in.model_dump(exclude_unset=True)
+    if "config" in update_data and update_data["config"] is not None:
+        update_data["config"] = _json_safe_config(update_data["config"])
     if "credential_id" in update_data and update_data["credential_id"]:
         credential = session.get(ExchangeCredential, update_data["credential_id"])
         if (
