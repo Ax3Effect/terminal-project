@@ -1,8 +1,28 @@
 {
   "private": true,
-  "description": "CL v30.3.0 (internal id 913720ecd6e096f04e940369d0a95b60464ec3a1 @ 2026-01-21T13:03:26.545Z)",
-  "type": "module",
-  "main": "charting_library.cjs.js",
-  "module": "charting_library.esm.js",
+  "main": "charting_library/charting_library.cjs.js",
+  "exports": {
+    ".": {
+      "types": "./charting_library.d.ts",
+      "import": "./charting_library/charting_library.esm.js",
+      "require": "./charting_library/charting_library.cjs.js"
+    },
+    "./datafeeds/udf": {
+      "types": "./datafeeds/udf/types.d.ts",
+      "default": "./datafeeds/udf/lib/udf-compatible-datafeed.js"
+    }
+  },
+  "module": "charting_library/charting_library.esm.js",
+  "files": [
+    "charting_library/",
+    "datafeeds/",
+    "/*.d.ts"
+  ],
+  "bugs": {
+    "url": "https://github.com/tradingview/charting_library/issues"
+  },
+  "homepage": "https://www.tradingview.com/charting-library-docs",
+  "name": "charting_library",
+  "version": "30.2.0",
   "types": "charting_library.d.ts"
 }
