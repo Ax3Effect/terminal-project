@@ -12,6 +12,9 @@ import type { ExchangeAccount } from '../../types/types';
 interface Position {
     id: string;
     market: string;
+    side?: 'long' | 'short';
+    sizeValue?: number;
+    markPriceValue?: number;
     size: { token: string; symbol: string; usd: string };
     entryPrice: string;
     oraclePrice: string;
@@ -152,6 +155,8 @@ interface BackendOrder {
     size?: number | string | null;
     filled_size?: number | string | null;
     filledSize?: number | string | null;
+    reduce_only?: boolean | null;
+    reduceOnly?: boolean | null;
     created_at?: string | null;
     updated_at?: string | null;
 }
@@ -309,7 +314,7 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
 
 const requestWithAuth = async <T,>(
     path: string,
-    options: { method?: string; body?: unknown } = {},
+    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
 ): Promise<T> => {
     const token =
         typeof OpenAPI.TOKEN === 'function'
@@ -344,6 +349,11 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
     const [cancelAllLoading, setCancelAllLoading] = useState(false);
     const [cancelAllConfirmOpen, setCancelAllConfirmOpen] = useState(false);
     const [cancelError, setCancelError] = useState<string | null>(null);
+    const [closeLoadingId, setCloseLoadingId] = useState<string | null>(null);
+    const [reverseConfirm, setReverseConfirm] = useState<{ open: boolean; row: Position | null }>({
+        open: false,
+        row: null,
+    });
 
     // TP/SL Modal State
     const [tpSlModal, setTpSlModal] = useState<{
@@ -449,6 +459,95 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
         return market;
     };
 
+    const getCloseSide = (row: Position): 'buy' | 'sell' => {
+        const inferred = (row.sizeValue ?? 0) < 0 ? 'short' : 'long';
+        const side = row.side ?? inferred;
+        return side === 'short' ? 'buy' : 'sell';
+    };
+
+    const handleCloseMarket = async (row: Position) => {
+        if (!credentialId) return;
+        const size = Math.abs(row.sizeValue ?? 0);
+        if (!size) return;
+        setCloseLoadingId(row.id);
+        setCancelError(null);
+        try {
+            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                method: 'POST',
+                body: {
+                    market: row.market,
+                    side: getCloseSide(row),
+                    order_type: 'market',
+                    size,
+                    reduce_only: true,
+                },
+            });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to close position';
+            setCancelError(message);
+        } finally {
+            setCloseLoadingId(null);
+        }
+    };
+
+    const handleCloseLimit = async (row: Position) => {
+        if (!credentialId) return;
+        const size = Math.abs(row.sizeValue ?? 0);
+        if (!size) return;
+        const price = row.markPriceValue ?? toNumber(row.oraclePrice);
+        if (!price) return;
+        setCloseLoadingId(row.id);
+        setCancelError(null);
+        try {
+            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                method: 'POST',
+                body: {
+                    market: row.market,
+                    side: getCloseSide(row),
+                    order_type: 'limit',
+                    price,
+                    size,
+                    reduce_only: true,
+                },
+            });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to place close limit';
+            setCancelError(message);
+        } finally {
+            setCloseLoadingId(null);
+        }
+    };
+
+    const handleReverse = async (row: Position) => {
+        if (!credentialId) return;
+        const size = Math.abs(row.sizeValue ?? 0);
+        if (!size) return;
+        setCloseLoadingId(row.id);
+        setCancelError(null);
+        try {
+            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                method: 'POST',
+                body: {
+                    market: row.market,
+                    side: getCloseSide(row),
+                    order_type: 'market',
+                    size: size * 2,
+                    reduce_only: false,
+                },
+            });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to reverse position';
+            setCancelError(message);
+        } finally {
+            setCloseLoadingId(null);
+        }
+    };
+
     const normalizedStrategies = useMemo<Strategy[]>(() => {
         const items = strategiesQuery.data ?? [];
         return items.map((item, index) => ({
@@ -489,9 +588,21 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             const pnlValue = toNumber(pos.unrealized_pnl);
             const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;
             const isPositive = pnlValue >= 0;
+            const side = typeof pos.side === 'string'
+                ? pos.side.toLowerCase().includes('short')
+                    ? 'short'
+                    : pos.side.toLowerCase().includes('sell')
+                        ? 'short'
+                        : 'long'
+                : size < 0
+                    ? 'short'
+                    : 'long';
             return {
                 id: `${pos.market}-${idx}`,
                 market: pos.market,
+                side,
+                sizeValue: size,
+                markPriceValue: markPrice,
                 size: {
                     token: formatAmount(size, 4),
                     symbol,
@@ -868,12 +979,27 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             {
                 header: 'Close By',
                 accessor: 'actions',
-                render: () => (
+                render: (row: Position) => (
                     <div className="flex space-x-1.5">
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">Limit</button>
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">Market</button>
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors">
-
+                        <button
+                            onClick={() => handleCloseLimit(row)}
+                            disabled={closeLoadingId === row.id}
+                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            Limit
+                        </button>
+                        <button
+                            onClick={() => handleCloseMarket(row)}
+                            disabled={closeLoadingId === row.id}
+                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            Market
+                        </button>
+                        <button
+                            onClick={() => setReverseConfirm({ open: true, row })}
+                            disabled={closeLoadingId === row.id}
+                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
                             Reverse
                         </button>
                     </div>
@@ -1221,6 +1347,40 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             >
                 <div className="text-2xs text-text-muted">
                     This will cancel all open orders{marketParam ? ` for ${marketParam}` : ''}.
+                </div>
+            </Modal>
+
+            {/* Reverse Confirmation */}
+            <Modal
+                isOpen={reverseConfirm.open}
+                onClose={() => setReverseConfirm({ open: false, row: null })}
+                title="Reverse position"
+                subtitle={reverseConfirm.row ? reverseConfirm.row.market : undefined}
+                size="sm"
+                footer={
+                    <>
+                        <ModalButton
+                            variant="secondary"
+                            onClick={() => setReverseConfirm({ open: false, row: null })}
+                        >
+                            Cancel
+                        </ModalButton>
+                        <ModalButton
+                            variant="primary"
+                            onClick={async () => {
+                                if (reverseConfirm.row) {
+                                    await handleReverse(reverseConfirm.row);
+                                }
+                                setReverseConfirm({ open: false, row: null });
+                            }}
+                        >
+                            Reverse
+                        </ModalButton>
+                    </>
+                }
+            >
+                <div className="text-2xs text-text-muted">
+                    This will close and reverse the position at market (2x size).
                 </div>
             </Modal>
         </>

@@ -45,7 +45,7 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
 
 const requestWithAuth = async <T,>(
     path: string,
-    options: { method?: string; body?: unknown } = {},
+    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
 ): Promise<T> => {
     const token =
         typeof OpenAPI.TOKEN === 'function'
