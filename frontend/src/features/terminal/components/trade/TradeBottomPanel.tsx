@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { Inbox } from 'lucide-react';
+import { Inbox, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
@@ -351,7 +351,9 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
     const [cancelAllLoading, setCancelAllLoading] = useState(false);
     const [cancelAllConfirmOpen, setCancelAllConfirmOpen] = useState(false);
     const [cancelError, setCancelError] = useState<string | null>(null);
+    const [strategyError, setStrategyError] = useState<string | null>(null);
     const [closeLoadingId, setCloseLoadingId] = useState<string | null>(null);
+    const [strategyActionId, setStrategyActionId] = useState<string | null>(null);
     const [reverseConfirm, setReverseConfirm] = useState<{ open: boolean; row: Position | null }>({
         open: false,
         row: null,
@@ -547,6 +549,50 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             setCancelError(message);
         } finally {
             setCloseLoadingId(null);
+        }
+    };
+
+    const handleStrategyStop = async (row: Strategy) => {
+        setStrategyActionId(row.id);
+        setStrategyError(null);
+        try {
+            await requestWithAuth(`/api/v1/strategies/${row.id}/stop`, { method: 'POST' });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to stop strategy';
+            setStrategyError(message);
+        } finally {
+            setStrategyActionId(null);
+        }
+    };
+
+    const handleStrategyResume = async (row: Strategy) => {
+        setStrategyActionId(row.id);
+        setStrategyError(null);
+        try {
+            await requestWithAuth(`/api/v1/strategies/${row.id}/start`, { method: 'POST' });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to start strategy';
+            setStrategyError(message);
+        } finally {
+            setStrategyActionId(null);
+        }
+    };
+
+    const handleStrategyDelete = async (row: Strategy) => {
+        const confirmed = window.confirm(`Delete strategy "${row.name}"? This cannot be undone.`);
+        if (!confirmed) return;
+        setStrategyActionId(row.id);
+        setStrategyError(null);
+        try {
+            await requestWithAuth(`/api/v1/strategies/${row.id}`, { method: 'DELETE' });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to delete strategy';
+            setStrategyError(message);
+        } finally {
+            setStrategyActionId(null);
         }
     };
 
@@ -894,10 +940,36 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             {
                 header: 'Actions',
                 accessor: 'actions',
-                render: () => (
+                render: (row: Strategy) => (
                     <div className="flex space-x-2">
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors">Config</button>
-                        <button className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors">Stop</button>
+                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors">
+                            Config
+                        </button>
+                        {row.status === 'Running' ? (
+                            <button
+                                onClick={() => handleStrategyStop(row)}
+                                disabled={strategyActionId === row.id}
+                                className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {strategyActionId === row.id ? 'Stopping...' : 'Stop'}
+                            </button>
+                        ) : (
+                            <button
+                                onClick={() => handleStrategyResume(row)}
+                                disabled={strategyActionId === row.id}
+                                className="px-2 py-1 bg-long/10 hover:bg-long/20 text-long rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {strategyActionId === row.id ? 'Starting...' : 'Resume'}
+                            </button>
+                        )}
+                        <button
+                            onClick={() => handleStrategyDelete(row)}
+                            disabled={strategyActionId === row.id}
+                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            aria-label="Delete strategy"
+                        >
+                            <Trash2 className="w-3 h-3" />
+                        </button>
                     </div>
                 )
             }
@@ -1201,7 +1273,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 showViewToggle={true}
                 className="h-full"
             >
-                <div className="h-full overflow-auto p-0">
+                <div className="h-full p-0">
                     {activePanel === 'open-orders' && (
                         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
                             <span className="text-2xs text-text-muted">
@@ -1222,6 +1294,11 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                     {cancelError && (
                         <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
                             {cancelError}
+                        </div>
+                    )}
+                    {activePanel === 'strategies' && strategyError && (
+                        <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
+                            {strategyError}
                         </div>
                     )}
                     <table className="w-full text-left text-xs ">

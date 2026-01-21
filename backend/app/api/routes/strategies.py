@@ -32,6 +32,7 @@ from app.models import (
     StrategySummary,
     StrategyUpdate,
     RiskState,
+    Message,
 )
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
@@ -100,6 +101,17 @@ def _normalize_market(market: str) -> str:
 
 def _markets_match(left: str, right: str) -> bool:
     return _normalize_market(left) == _normalize_market(right)
+
+
+def _is_stale_heartbeat(
+    heartbeat_at: datetime | None, *, threshold_seconds: int = 45
+) -> bool:
+    if not heartbeat_at:
+        return False
+    now = datetime.now(timezone.utc)
+    if heartbeat_at.tzinfo is None:
+        heartbeat_at = heartbeat_at.replace(tzinfo=timezone.utc)
+    return (now - heartbeat_at).total_seconds() > threshold_seconds
 
 
 def _resolve_credential(
@@ -374,9 +386,12 @@ async def list_strategy_summary(
     for strategy in strategies:
         run = latest_run.get(strategy.id)
         status = "Stopped"
+        stale_run = False
         if run:
             if run.status == BotStatus.RUNNING:
-                status = "Running"
+                heartbeat = run.last_heartbeat_at or run.started_at
+                stale_run = _is_stale_heartbeat(heartbeat)
+                status = "Paused" if stale_run else "Running"
             elif run.status == BotStatus.ERROR:
                 status = "Paused"
             elif run.status == BotStatus.STOPPED:
@@ -438,7 +453,13 @@ async def list_strategy_summary(
                     "symbol": symbol,
                     "usd": _format_number(notional_value, 2),
                 },
-                error_message=run.error_message if run and run.status == BotStatus.ERROR else None,
+                error_message=(
+                    run.error_message
+                    if run and run.status == BotStatus.ERROR
+                    else "Heartbeat stale"
+                    if stale_run
+                    else None
+                ),
                 hedge_tolerance="1.00%",
                 current_deviation="0.00%",
                 pnl={
@@ -755,3 +776,34 @@ async def stop_strategy(
     except MmBotError as exc:
         raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
     return bot_run
+
+
+@router.delete("/{strategy_id}", response_model=Message)
+async def delete_strategy(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    strategy_id: uuid.UUID,
+) -> Message:
+    strategy = session.get(Strategy, strategy_id)
+    if not strategy or strategy.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    running = session.exec(
+        select(BotRun)
+        .where(BotRun.strategy_id == strategy.id)
+        .where(BotRun.status == BotStatus.RUNNING)
+    ).first()
+    if strategy.status == StrategyStatus.ACTIVE:
+        raise HTTPException(status_code=400, detail="Stop strategy before deleting")
+    if running is not None:
+        running.status = BotStatus.STOPPED
+        running.stopped_at = datetime.now(timezone.utc)
+        session.add(running)
+        session.commit()
+        try:
+            await stop_run(str(running.id))
+        except MmBotError:
+            # Best-effort stop; still allow delete for paused/stale runs.
+            pass
+    session.delete(strategy)
+    session.commit()
+    return Message(message="deleted")

@@ -77,7 +77,7 @@ const TablePanel = ({
             </div>
 
             {/* Content */}
-            <div className="bg-bg-primary min-h-[300px] flex-1 min-h-0 overflow-hidden">
+            <div className="bg-bg-primary flex-1 min-h-0 overflow-auto">
                 {children}
             </div>
         </div>
