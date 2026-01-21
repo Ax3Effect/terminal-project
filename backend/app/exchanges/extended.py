@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterable
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_DOWN
 import logging
 from typing import Any, Literal
 
@@ -43,6 +43,8 @@ class ExtendedExchangeConnector(ExchangeConnector):
         self.environment = environment
         self._client: Any | None = None
         self._config: Any | None = None
+        self._markets_cache: list[Market] | None = None
+        self._markets_cache_at: datetime | None = None
 
     @classmethod
     def from_settings(cls) -> "ExtendedExchangeConnector":
@@ -102,8 +104,18 @@ class ExtendedExchangeConnector(ExchangeConnector):
         )
 
     async def list_markets(self) -> list[Market]:
+        return await self._load_markets()
+
+    async def _load_markets(self) -> list[Market]:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
+        now = datetime.now(timezone.utc)
+        if (
+            self._markets_cache
+            and self._markets_cache_at
+            and now - self._markets_cache_at < timedelta(seconds=60)
+        ):
+            return self._markets_cache
         response = await self._client.markets_info.get_markets()
         markets: list[Market] = []
         for market in response.data or []:
@@ -118,7 +130,43 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     raw=market.model_dump(),
                 )
             )
+        self._markets_cache = markets
+        self._markets_cache_at = now
         return markets
+
+    @staticmethod
+    def _as_decimal(value: Any) -> Decimal | None:
+        if value is None:
+            return None
+        try:
+            return Decimal(str(value))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _round_down(value: Decimal, step: Decimal | None) -> Decimal:
+        if step is None or step == 0:
+            return value
+        return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
+
+    @classmethod
+    def _apply_size_rules(
+        cls,
+        *,
+        size: Decimal,
+        min_size: Decimal | None,
+        step: Decimal | None,
+        precision: int | None,
+    ) -> Decimal:
+        adjusted = cls._round_down(size, step)
+        if precision is not None:
+            quant = Decimal(1) / (Decimal(10) ** precision)
+            adjusted = adjusted.quantize(quant, rounding=ROUND_DOWN)
+        if min_size is not None and adjusted < min_size:
+            raise ValueError("Order size below market minimum")
+        if adjusted <= 0:
+            raise ValueError("Order size is too small")
+        return adjusted
 
     async def get_ticker(self, market: str) -> Ticker:
         if self._client is None:
@@ -388,6 +436,34 @@ class ExtendedExchangeConnector(ExchangeConnector):
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
         post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
+        try:
+            markets = await self._load_markets()
+            market_info = next(
+                (entry for entry in markets if entry.symbol == order.market), None
+            )
+            if market_info:
+                raw = market_info.raw or {}
+                trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
+                min_size = self._as_decimal(
+                    trading.get("min_order_size") or trading.get("minOrderSize")
+                )
+                step = self._as_decimal(
+                    trading.get("min_order_size_change")
+                    or trading.get("minOrderSizeChange")
+                )
+                precision_val = raw.get("asset_precision", raw.get("assetPrecision"))
+                precision = int(precision_val) if precision_val is not None else None
+                order.size = self._apply_size_rules(
+                    size=Decimal(order.size),
+                    min_size=min_size,
+                    step=step,
+                    precision=precision,
+                )
+        except ValueError:
+            raise
+        except Exception:
+            if settings.MM_BOT_DEBUG:
+                logger.exception("x10.place_order size normalization failed")
         try:
             placed_order = await self._client.place_order(
                 market_name=order.market,

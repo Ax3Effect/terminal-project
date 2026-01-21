@@ -25,6 +25,15 @@ interface AccountSnapshot {
     reason?: string;
 }
 
+interface MarketInfo {
+    symbol: string;
+    raw?: Record<string, any>;
+}
+
+interface MarketsResponse {
+    items: MarketInfo[];
+}
+
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
         typeof OpenAPI.TOKEN === 'function'
@@ -107,6 +116,13 @@ const TradeOrderForm = ({
         refetchInterval: 15_000,
     });
 
+    const marketsQuery = useQuery<MarketsResponse, Error>({
+        queryKey: ['terminal', 'markets', activeExchange.id],
+        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
+        enabled: Boolean(activeExchange?.id),
+        staleTime: 60_000,
+    });
+
     const toNumber = (value: number | string | undefined): number => {
         if (value === undefined) return 0;
         if (typeof value === 'number') return value;
@@ -115,9 +131,18 @@ const TradeOrderForm = ({
         return Number.isFinite(parsed) ? parsed : 0;
     };
 
+    const parseNumberSafe = (value: number | string | undefined): number | null => {
+        if (value === undefined) return null;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+        const cleaned = value.replace(/[$,]/g, '');
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : null;
+    };
+
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
     const asset = activeTicker.pair.split('/')[0];
+    const marketSymbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
     const fallbackBalance = parseFloat(
         (activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''),
     );
@@ -134,6 +159,34 @@ const TradeOrderForm = ({
         snapshotQuery.data?.ok
             ? (availableBalance > 0 ? availableBalance : totalBalance)
             : fallbackBalance;
+
+    const marketRules = (() => {
+        const items = marketsQuery.data?.items || [];
+        const entry = items.find(item => item.symbol === marketSymbol);
+        if (!entry) return null;
+        const raw = entry.raw || {};
+        const trading =
+            (raw.trading_config as Record<string, unknown> | undefined) ||
+            (raw.tradingConfig as Record<string, unknown> | undefined) ||
+            {};
+        const assetPrecision =
+            (raw.asset_precision as number | undefined) ??
+            (raw.assetPrecision as number | undefined) ??
+            null;
+        const minOrderSize =
+            (trading.min_order_size as string | number | undefined) ??
+            (trading.minOrderSize as string | number | undefined) ??
+            null;
+        const minOrderSizeChange =
+            (trading.min_order_size_change as string | number | undefined) ??
+            (trading.minOrderSizeChange as string | number | undefined) ??
+            null;
+        return {
+            assetPrecision: assetPrecision === null ? null : Number(assetPrecision),
+            minOrderSize,
+            minOrderSizeChange,
+        };
+    })();
 
     // Calculations
     const currentPrice = parseFloat(activeTicker.price.replace(/,/g, ''));
@@ -241,6 +294,40 @@ const TradeOrderForm = ({
         const sizeValue =
             amountMode === 'USD' ? amountValue / executionPrice : amountValue;
 
+        const normalizeSize = (value: number) => {
+            if (!marketRules) return { size: value, error: null as string | null };
+            let adjusted = value;
+            const step = parseNumberSafe(marketRules.minOrderSizeChange ?? undefined);
+            if (step && step > 0) {
+                adjusted = Math.floor(adjusted / step + 1e-12) * step;
+            }
+            const precision = marketRules.assetPrecision;
+            if (typeof precision === 'number' && Number.isFinite(precision)) {
+                const factor = 10 ** precision;
+                adjusted = Math.floor(adjusted * factor + 1e-12) / factor;
+            }
+            const minSize = parseNumberSafe(marketRules.minOrderSize ?? undefined);
+            if (minSize && adjusted < minSize) {
+                return {
+                    size: adjusted,
+                    error: `Order size below minimum (${minSize}).`,
+                };
+            }
+            if (adjusted <= 0) {
+                return {
+                    size: adjusted,
+                    error: 'Order size is too small after rounding.',
+                };
+            }
+            return { size: adjusted, error: null };
+        };
+
+        const normalized = normalizeSize(sizeValue);
+        if (normalized.error) {
+            setSubmitError(normalized.error);
+            return;
+        }
+
         setIsSubmitting(true);
         try {
             const response = await requestWithAuth<{
@@ -254,7 +341,7 @@ const TradeOrderForm = ({
                     side,
                     order_type: orderTypeValue,
                     price: priceValue,
-                    size: sizeValue,
+                    size: normalized.size,
                     time_in_force: 'gtc',
                     post_only: orderTypeValue === 'market' ? false : postOnly,
                     reduce_only: reduceOnly,
