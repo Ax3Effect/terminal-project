@@ -131,9 +131,22 @@ const initConnectors = () => {
 
 initConnectors();
 
+const normalizeExchangeKey = (exchangeName: string): string => {
+  const key = exchangeName.toLowerCase();
+  if (key.includes("extended")) return "extended";
+  if (key.includes("variational")) return "variational-omni";
+  if (key.includes("lighter")) return "lighter";
+  if (key.includes("binance")) return "binance";
+  return exchangeName;
+};
+
 const getConnector = (exchangeName: string): BaseExchange => {
-  const connector = connectors.get(exchangeName);
-  if (connector) return connector;
+  const direct = connectors.get(exchangeName);
+  if (direct) return direct;
+
+  const normalizedKey = normalizeExchangeKey(exchangeName);
+  const normalized = connectors.get(normalizedKey);
+  if (normalized) return normalized;
 
   return new EmptyConnector({
     name: exchangeName,

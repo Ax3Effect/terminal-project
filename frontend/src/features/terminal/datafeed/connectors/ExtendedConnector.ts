@@ -66,7 +66,8 @@ export class ExtendedConnector extends BaseExchange {
     try {
       const data = await this.fetchJson<any>(url);
 
-      if (data.status !== "OK" || !data.data || data.data.length === 0) {
+      const status = String(data.status || "").toLowerCase();
+      if (status !== "ok" || !data.data || data.data.length === 0) {
         return [];
       }
 
@@ -91,7 +92,8 @@ export class ExtendedConnector extends BaseExchange {
     const url = `${this.config.apiUrl}/info/markets/${symbol}/orderbook`;
     try {
       const res = await this.fetchJson<any>(url);
-      if (res.status !== "OK" || !res.data) {
+      const status = String(res.status || "").toLowerCase();
+      if (status !== "ok" || !res.data) {
         throw new Error("Invalid orderbook response");
       }
 
@@ -120,7 +122,8 @@ export class ExtendedConnector extends BaseExchange {
     const url = `${this.config.apiUrl}/info/markets/${symbol}/stats`;
     try {
       const res = await this.fetchJson<any>(url);
-      if (res.status !== "OK" || !res.data) {
+      const status = String(res.status || "").toLowerCase();
+      if (status !== "ok" || !res.data) {
         throw new Error("Invalid stats response");
       }
 
@@ -142,7 +145,8 @@ export class ExtendedConnector extends BaseExchange {
     const url = `${this.config.apiUrl}/info/markets/${symbol}/stats`;
     try {
       const res = await this.fetchJson<any>(url);
-      if (res.status !== "OK" || !res.data) {
+      const status = String(res.status || "").toLowerCase();
+      if (status !== "ok" || !res.data) {
         throw new Error("Invalid stats response");
       }
       return res.data;
