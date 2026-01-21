@@ -792,8 +792,6 @@ async def delete_strategy(
         .where(BotRun.strategy_id == strategy.id)
         .where(BotRun.status == BotStatus.RUNNING)
     ).first()
-    if strategy.status == StrategyStatus.ACTIVE:
-        raise HTTPException(status_code=400, detail="Stop strategy before deleting")
     if running is not None:
         running.status = BotStatus.STOPPED
         running.stopped_at = datetime.now(timezone.utc)
@@ -804,6 +802,11 @@ async def delete_strategy(
         except MmBotError:
             # Best-effort stop; still allow delete for paused/stale runs.
             pass
+    if strategy.status == StrategyStatus.ACTIVE:
+        strategy.status = StrategyStatus.PAUSED
+        strategy.updated_at = datetime.now(timezone.utc)
+        session.add(strategy)
+        session.commit()
     session.delete(strategy)
     session.commit()
     return Message(message="deleted")
