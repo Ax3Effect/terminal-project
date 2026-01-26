@@ -568,22 +568,28 @@ const Keys = () => {
 
                                             {selectedExchange.requiredFields.includes('public_key') && (
                                                 <div>
-                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">Public Key <span className="text-red-400">*</span></label>
-                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder="Enter your public key" required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
+                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
+                                                        {selectedExchange.slug === 'extended' ? 'Stark Key Public' : 'Public Key'} <span className="text-red-400">*</span>
+                                                    </label>
+                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key public' : 'Enter your public key'} required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
                                                 </div>
                                             )}
 
                                             {selectedExchange.requiredFields.includes('private_key') && (
                                                 <div>
-                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">Private Key <span className="text-red-400">*</span></label>
-                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder="Enter your private key" required rows={3} className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono resize-none" />
+                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
+                                                        {selectedExchange.slug === 'extended' ? 'Stark Key Private' : 'Private Key'} <span className="text-red-400">*</span>
+                                                    </label>
+                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key private' : 'Enter your private key'} required rows={3} className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono resize-none" />
                                                 </div>
                                             )}
 
                                             {selectedExchange.requiredFields.includes('vault') && (
                                                 <div>
-                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">Vault ID <span className="text-red-400">*</span></label>
-                                                    <input type="number" value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder="Enter your vault ID" required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
+                                                    <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
+                                                        {selectedExchange.slug === 'extended' ? 'Vault Number' : 'Vault ID'} <span className="text-red-400">*</span>
+                                                    </label>
+                                                    <input type="number" value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your vault number' : 'Enter your vault ID'} required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
                                                 </div>
                                             )}
 
