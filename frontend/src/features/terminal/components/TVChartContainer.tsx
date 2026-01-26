@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type {
   ChartingLibraryFeatureset,
   ChartingLibraryWidgetOptions,
+  IOrderLineAdapter,
+  IPositionLineAdapter,
   LanguageCode,
   ResolutionString,
 } from "charting_library";
+import { LineStyle } from "charting_library";
 import { widget } from "charting_library";
 import { ExtendedDatafeed } from "../datafeed/Datafeed";
 import { colors } from "../styles/theme";
@@ -49,11 +52,11 @@ export const TVChartContainer = ({
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
   const chartReadyRef = useRef(false);
-  const orderLinesRef = useRef(new Map<string, string>());
+  const orderLinesRef = useRef(new Map<string, IOrderLineAdapter>());
   const orderMetaRef = useRef(
     new Map<string, { price: number; size: string; side: string; reduceOnly: boolean }>()
   );
-  const positionLinesRef = useRef(new Map<string, string>());
+  const positionLinesRef = useRef(new Map<string, IPositionLineAdapter>());
   const positionMetaRef = useRef(new Map<string, { price: number; size: string; side: string }>());
   const lastSymbolRef = useRef<string | null>(null);
   const [cssUrl, setCssUrl] = useState<string>("");
@@ -247,20 +250,27 @@ export const TVChartContainer = ({
   useEffect(() => {
     if (!tvWidgetRef.current || !chartReadyRef.current) return;
 
-    let cancelled = false;
     const chart = tvWidgetRef.current.activeChart();
 
-    const removeLine = (id: string) => {
+    const removeOrderLine = (line: IOrderLineAdapter) => {
       try {
-        chart.removeEntity(id, { disableUndo: true });
+        line.remove();
+      } catch (error) {
+        // Ignore removal errors for stale entities
+      }
+    };
+
+    const removePositionLine = (line: IPositionLineAdapter) => {
+      try {
+        line.remove();
       } catch (error) {
         // Ignore removal errors for stale entities
       }
     };
 
     const clearAllLines = () => {
-      orderLinesRef.current.forEach((entityId) => removeLine(entityId));
-      positionLinesRef.current.forEach((entityId) => removeLine(entityId));
+      orderLinesRef.current.forEach((line) => removeOrderLine(line));
+      positionLinesRef.current.forEach((line) => removePositionLine(line));
       orderLinesRef.current.clear();
       orderMetaRef.current.clear();
       positionLinesRef.current.clear();
@@ -286,7 +296,45 @@ export const TVChartContainer = ({
       return normalized === "buy" || normalized === "long";
     };
 
-    const syncLines = async () => {
+    const styleOrderLine = (
+      line: IOrderLineAdapter,
+      options: { price: number; label: string; quantity: string; color: string }
+    ) => {
+      line
+        .setPrice(options.price)
+        .setText(options.label)
+        .setQuantity(options.quantity)
+        .setLineColor(options.color)
+        .setLineStyle(LineStyle.Dashed)
+        .setLineWidth(2)
+        .setBodyTextColor(options.color)
+        .setQuantityTextColor(options.color)
+        .setBodyBorderColor(options.color)
+        .setQuantityBorderColor(options.color)
+        .setExtendLeft(true)
+        .setEditable(false)
+        .setCancellable(false);
+    };
+
+    const stylePositionLine = (
+      line: IPositionLineAdapter,
+      options: { price: number; label: string; quantity: string; color: string }
+    ) => {
+      line
+        .setPrice(options.price)
+        .setText(options.label)
+        .setQuantity(options.quantity)
+        .setLineColor(options.color)
+        .setLineStyle(LineStyle.Dashed)
+        .setLineWidth(3)
+        .setBodyTextColor(options.color)
+        .setQuantityTextColor(options.color)
+        .setBodyBorderColor(options.color)
+        .setQuantityBorderColor(options.color)
+        .setExtendLeft(true);
+    };
+
+    const syncLines = () => {
       const symbol = getSymbolString(activeExchange, activeTicker);
       if (lastSymbolRef.current !== symbol) {
         clearAllLines();
@@ -296,17 +344,17 @@ export const TVChartContainer = ({
       const currentOrders = new Map(openOrders.map((order) => [order.id, order]));
       const currentPositions = new Map(positions.map((pos) => [pos.id, pos]));
 
-      orderLinesRef.current.forEach((entityId, orderId) => {
+      orderLinesRef.current.forEach((line, orderId) => {
         if (!currentOrders.has(orderId)) {
-          removeLine(entityId);
+          removeOrderLine(line);
           orderLinesRef.current.delete(orderId);
           orderMetaRef.current.delete(orderId);
         }
       });
 
-      positionLinesRef.current.forEach((entityId, positionId) => {
+      positionLinesRef.current.forEach((line, positionId) => {
         if (!currentPositions.has(positionId)) {
-          removeLine(entityId);
+          removePositionLine(line);
           positionLinesRef.current.delete(positionId);
           positionMetaRef.current.delete(positionId);
         }
@@ -314,7 +362,15 @@ export const TVChartContainer = ({
 
       for (const order of openOrders) {
         const price = parseNumber(order.price);
-        if (price === null) continue;
+        if (price === null) {
+          const existing = orderLinesRef.current.get(order.id);
+          if (existing) {
+            removeOrderLine(existing);
+            orderLinesRef.current.delete(order.id);
+            orderMetaRef.current.delete(order.id);
+          }
+          continue;
+        }
         const sizeText = formatValue(order.size);
         const side = order.side || "";
         const reduceOnly = Boolean(order.reduceOnly);
@@ -324,42 +380,26 @@ export const TVChartContainer = ({
           continue;
         }
 
-        const existingId = orderLinesRef.current.get(order.id);
-        if (existingId) {
-          removeLine(existingId);
-          orderLinesRef.current.delete(order.id);
-          orderMetaRef.current.delete(order.id);
-        }
-
         const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
-        const label = `${isLongSide(side) ? "BUY" : "SELL"} ${sizeText}${reduceOnly ? " RO" : ""}`;
-        const now = Math.floor(Date.now() / 1000);
-        const entityId = await chart.createShape(
-          { time: now, price },
-          {
-            shape: "horizontal_line",
-            text: label.trim(),
-            lock: true,
-            disableSelection: true,
-            disableSave: true,
-            disableUndo: true,
-            zOrder: "top",
-            overrides: {
-              "linetoolhorzline.linecolor": lineColor,
-              "linetoolhorzline.linewidth": 2,
-              "linetoolhorzline.textcolor": lineColor,
-              "linetoolhorzline.showPrice": true,
-            },
-          }
-        );
-        if (cancelled) return;
-        orderLinesRef.current.set(order.id, entityId);
+        const label = `${isLongSide(side) ? "BUY" : "SELL"}${reduceOnly ? " RO" : ""}`.trim();
+        const existingLine = orderLinesRef.current.get(order.id);
+        const line = existingLine ?? chart.createOrderLine({ disableUndo: true });
+        styleOrderLine(line, { price, label, quantity: sizeText, color: lineColor });
+        orderLinesRef.current.set(order.id, line);
         orderMetaRef.current.set(order.id, meta);
       }
 
       for (const position of positions) {
         const price = parseNumber(position.entryPrice);
-        if (price === null) continue;
+        if (price === null) {
+          const existing = positionLinesRef.current.get(position.id);
+          if (existing) {
+            removePositionLine(existing);
+            positionLinesRef.current.delete(position.id);
+            positionMetaRef.current.delete(position.id);
+          }
+          continue;
+        }
         const sizeText = formatValue(position.size);
         const side = position.side || "";
         const meta = { price, size: sizeText, side };
@@ -368,47 +408,21 @@ export const TVChartContainer = ({
           continue;
         }
 
-        const existingId = positionLinesRef.current.get(position.id);
-        if (existingId) {
-          removeLine(existingId);
-          positionLinesRef.current.delete(position.id);
-          positionMetaRef.current.delete(position.id);
-        }
-
         const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
-        const label = `POS ${isLongSide(side) ? "LONG" : "SHORT"} ${sizeText}`;
-        const now = Math.floor(Date.now() / 1000);
-        const entityId = await chart.createShape(
-          { time: now, price },
-          {
-            shape: "horizontal_line",
-            text: label.trim(),
-            lock: true,
-            disableSelection: true,
-            disableSave: true,
-            disableUndo: true,
-            zOrder: "top",
-            overrides: {
-              "linetoolhorzline.linecolor": lineColor,
-              "linetoolhorzline.linewidth": 3,
-              "linetoolhorzline.textcolor": lineColor,
-              "linetoolhorzline.showPrice": true,
-            },
-          }
-        );
-        if (cancelled) return;
-        positionLinesRef.current.set(position.id, entityId);
+        const label = `POS ${isLongSide(side) ? "LONG" : "SHORT"}`.trim();
+        const existingLine = positionLinesRef.current.get(position.id);
+        const line = existingLine ?? chart.createPositionLine({ disableUndo: true });
+        stylePositionLine(line, { price, label, quantity: sizeText, color: lineColor });
+        positionLinesRef.current.set(position.id, line);
         positionMetaRef.current.set(position.id, meta);
       }
     };
 
-    syncLines().catch((error) => {
+    try {
+      syncLines();
+    } catch (error) {
       console.error("Failed to sync chart lines", error);
-    });
-
-    return () => {
-      cancelled = true;
-    };
+    }
   }, [activeExchange.name, activeTicker.pair, openOrders, positions]);
 
   return <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />;

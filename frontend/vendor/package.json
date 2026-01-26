@@ -23,6 +23,6 @@
   },
   "homepage": "https://www.tradingview.com/charting-library-docs",
   "name": "charting_library",
-  "version": "30.3.0",
+  "version": "28.5.0",
   "types": "charting_library.d.ts"
 }
