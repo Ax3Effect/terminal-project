@@ -72,10 +72,21 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
     });
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
-    const assets = useMemo(
+    const [assetSearch, setAssetSearch] = useState('');
+    const assetsByOi = useMemo(
         () => [...new Set((tickers as TickerRow[]).map(t => t.pair.split('/')[0]))],
         [tickers],
     );
+    const assetsSorted = useMemo(
+        () => [...assetsByOi].sort((a, b) => a.localeCompare(b)),
+        [assetsByOi],
+    );
+    const topAssets = useMemo(() => assetsByOi.slice(0, 8), [assetsByOi]);
+    const assetSearchValue = assetSearch.trim().toLowerCase();
+    const filteredAssets = useMemo(() => {
+        if (!assetSearchValue) return assetsSorted;
+        return assetsSorted.filter(asset => asset.toLowerCase().includes(assetSearchValue));
+    }, [assetsSorted, assetSearchValue]);
 
     // Get selected exchanges
     const longEx = exchangeAccounts.find(e => e.id === config.longExchange);
@@ -157,20 +168,54 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
                                 </button>
                                 {assetDropdownOpen && (
-                                    <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-30 max-h-48 overflow-y-auto">
-                                        {assets.map(asset => (
-                                            <button
-                                                key={asset}
-                                                onClick={() => {
-                                                    setConfig({ ...config, asset });
-                                                    setAssetDropdownOpen(false);
-                                                }}
-                                                className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
-                                                    }`}
-                                            >
-                                                {asset}/USD
-                                            </button>
-                                        ))}
+                                    <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-30 max-h-64 overflow-y-auto">
+                                        <div className="sticky top-0 bg-bg-dropdown border-b border-border p-2">
+                                            <input
+                                                value={assetSearch}
+                                                onChange={(event) => setAssetSearch(event.target.value)}
+                                                placeholder="Search markets"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-bg-input border border-border rounded-md text-text-primary placeholder:text-text-muted"
+                                            />
+                                        </div>
+                                        <div className="py-1">
+                                            {!assetSearchValue && topAssets.length > 0 && (
+                                                <div className="px-3 py-1 text-2xs uppercase text-text-muted">Top Markets</div>
+                                            )}
+                                            {!assetSearchValue && topAssets.map(asset => (
+                                                <button
+                                                    key={`top-${asset}`}
+                                                    onClick={() => {
+                                                        setConfig({ ...config, asset });
+                                                        setAssetDropdownOpen(false);
+                                                        setAssetSearch('');
+                                                    }}
+                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
+                                                        }`}
+                                                >
+                                                    {asset}/USD
+                                                </button>
+                                            ))}
+                                            {!assetSearchValue && (
+                                                <div className="px-3 py-1 text-2xs uppercase text-text-muted">All Markets</div>
+                                            )}
+                                            {filteredAssets.length === 0 && (
+                                                <div className="px-3 py-2 text-xs text-text-muted">No matches</div>
+                                            )}
+                                            {filteredAssets.map(asset => (
+                                                <button
+                                                    key={asset}
+                                                    onClick={() => {
+                                                        setConfig({ ...config, asset });
+                                                        setAssetDropdownOpen(false);
+                                                        setAssetSearch('');
+                                                    }}
+                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
+                                                        }`}
+                                                >
+                                                    {asset}/USD
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
                                 )}
                             </div>

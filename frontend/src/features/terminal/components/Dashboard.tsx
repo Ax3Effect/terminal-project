@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
+    ChevronDown,
     ChevronRight,
     Database,
     Cpu,
@@ -92,6 +93,20 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
     const [wizardCredentials, setWizardCredentials] = useState<ExchangeCredential[]>([]);
     const [wizardMarkets, setWizardMarkets] = useState<MarketInfo[]>([]);
     const [wizardLoading, setWizardLoading] = useState(false);
+    const [wizardMarketOpen, setWizardMarketOpen] = useState(false);
+    const [wizardMarketSearch, setWizardMarketSearch] = useState('');
+
+    const wizardMarketSearchValue = wizardMarketSearch.trim().toLowerCase();
+    const wizardMarketsSorted = useMemo(
+        () => [...wizardMarkets].sort((a, b) => a.symbol.localeCompare(b.symbol)),
+        [wizardMarkets],
+    );
+    const wizardMarketsFiltered = useMemo(() => {
+        if (!wizardMarketSearchValue) return wizardMarketsSorted;
+        return wizardMarketsSorted.filter((market) =>
+            market.symbol.toLowerCase().includes(wizardMarketSearchValue),
+        );
+    }, [wizardMarketsSorted, wizardMarketSearchValue]);
 
     const venueToSlug = (venue: string) => {
         const normalized = venue.toLowerCase();
@@ -446,18 +461,59 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 </div>
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Market</label>
-                                    <select
-                                        value={wizardMarket}
-                                        onChange={(event) => setWizardMarket(event.target.value)}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
-                                    >
-                                        <option value="">{wizardLoading ? 'Loading markets...' : 'Select market'}</option>
-                                        {wizardMarkets.map((market) => (
-                                            <option key={market.symbol} value={market.symbol}>
-                                                {market.symbol}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setWizardMarketOpen((open) => !open)}
+                                            className="w-full flex items-center justify-between bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                        >
+                                            <span className={wizardMarket ? 'text-white' : 'text-text-muted'}>
+                                                {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
+                                            </span>
+                                            <ChevronDown
+                                                className={`w-4 h-4 text-text-muted transition-transform ${wizardMarketOpen ? 'rotate-180' : ''}`}
+                                            />
+                                        </button>
+                                        {wizardMarketOpen && (
+                                            <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border shadow-xl z-40 max-h-64 overflow-y-auto">
+                                                <div className="sticky top-0 bg-bg-dropdown border-b border-border p-2">
+                                                    <input
+                                                        value={wizardMarketSearch}
+                                                        onChange={(event) => setWizardMarketSearch(event.target.value)}
+                                                        placeholder="Search markets"
+                                                        className="w-full px-2.5 py-1.5 text-xs bg-bg-input border border-border rounded-md text-text-primary placeholder:text-text-muted"
+                                                    />
+                                                </div>
+                                                <div className="py-1">
+                                                    {wizardLoading && (
+                                                        <div className="px-3 py-2 text-xs text-text-muted">Loading markets…</div>
+                                                    )}
+                                                    {!wizardLoading && wizardMarketsFiltered.length === 0 && (
+                                                        <div className="px-3 py-2 text-xs text-text-muted">No matches</div>
+                                                    )}
+                                                    {!wizardLoading &&
+                                                        wizardMarketsFiltered.map((market) => (
+                                                            <button
+                                                                key={market.symbol}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setWizardMarket(market.symbol);
+                                                                    setWizardMarketOpen(false);
+                                                                    setWizardMarketSearch('');
+                                                                }}
+                                                                className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${
+                                                                    wizardMarket === market.symbol
+                                                                        ? 'text-brand-400 bg-bg-hover'
+                                                                        : 'text-text-secondary'
+                                                                }`}
+                                                            >
+                                                                {market.symbol}
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
 
