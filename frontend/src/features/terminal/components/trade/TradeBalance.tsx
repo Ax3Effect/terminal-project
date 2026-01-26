@@ -3,6 +3,7 @@ import { ChevronsUpDown, Check } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
+import { Button } from '@/components/ui/button';
 
 interface TradeBalanceProps {
     activeExchange: ExchangeAccount;
@@ -208,15 +209,15 @@ const TradeBalance = ({
             <div className="flex justify-between items-center mb-4">
                 <span className="text-2xs uppercase font-medium text-text-muted">Account</span>
                 <div className="relative">
-                    <button
+                    <Button
                         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                        className="flex items-center gap-1.5 bg-bg-hover hover:bg-bg-hoverAlt border border-border rounded-lg px-2 py-1 transition-colors group"
+                        className="h-7 flex items-center gap-1.5 bg-bg-hover hover:bg-bg-hoverAlt border border-border rounded-lg px-2 py-1 transition-colors group"
                     >
                         <span className="text-2xs font-medium text-long group-hover:text-brand-400 transition-colors">
                             {accountPrefix}:{selectedLabel}
                         </span>
                         <ChevronsUpDown className="w-2.5 h-2.5 text-text-muted group-hover:text-text-primary" />
-                    </button>
+                    </Button>
 
                     {/* Dropdown */}
                     {isDropdownOpen && (
@@ -232,13 +233,15 @@ const TradeBalance = ({
                                     </div>
                                 )}
                                 {exchangeCredentials.map(credential => (
-                                    <button
+                                    <Button
                                         key={credential.id}
                                         onClick={() => {
                                             setCredentialId(credential.id);
                                             setIsDropdownOpen(false);
                                         }}
-                                        className={`w-full flex items-center justify-between px-3 py-2 text-2xs hover:bg-bg-hover transition-colors ${credentialId === credential.id ? 'text-brand-400' : 'text-text-secondary'
+                                        variant="ghost"
+                                        size="sm"
+                                        className={`w-full justify-between px-3 py-2 text-2xs hover:bg-bg-hover transition-colors ${credentialId === credential.id ? 'text-brand-400' : 'text-text-secondary'
                                             }`}
                                     >
                                         <div className="flex flex-col items-start">
@@ -248,7 +251,7 @@ const TradeBalance = ({
                                         {credentialId === credential.id && (
                                             <Check className="w-3.5 h-3.5 text-brand-400" />
                                         )}
-                                    </button>
+                                    </Button>
                                 ))}
                             </div>
                         </>

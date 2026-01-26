@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Button } from '@/components/ui/button';
 
 interface TradeOrderFormProps {
     activeTicker?: TickerRow;
@@ -423,13 +424,15 @@ const TradeOrderForm = ({
                 {/* Percentage Labels */}
                 <div className="flex justify-between mt-1 px-0.5">
                     {ticks.map(tick => (
-                        <button
+                        <Button
                             key={tick}
                             onClick={() => setSliderVal(tick)}
-                            className={`text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
+                            variant="ghost"
+                            size="sm"
+                            className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
                         >
                             {tick}%
-                        </button>
+                        </Button>
                     ))}
                 </div>
             </div>
@@ -449,19 +452,19 @@ const TradeOrderForm = ({
                     <div className="flex flex-col gap-3">
                         {/* Margin Mode & Leverage */}
                         <div className="flex items-center justify-between">
-                            <button
+                            <Button
                                 onClick={toggleMarginMode}
-                                className="bg-bg-input hover:bg-white/10 text-white  text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
+                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-bg-input hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
                             >
                                 {marginMode}
-                            </button>
+                            </Button>
 
-                            <button
+                            <Button
                                 onClick={() => setIsLeverageModalOpen(true)}
-                                className="bg-bg-input hover:bg-white/10 text-white text-2xs font-bold px-3 py-1.5 rounded-xl transition-colors border border-border active:scale-95"
+                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-bg-input hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
                             >
                                 {leverage}x
-                            </button>
+                            </Button>
                         </div>
                         {/* 1. Order Type Selector (Top) */}
                         <Tabs value={orderType} onValueChange={value => setOrderType(value)}>
@@ -504,12 +507,15 @@ const TradeOrderForm = ({
                                 <div className="space-y-1">
                                     <div className="flex justify-between text-2xs text-text-muted px-1">
                                         <span>Price</span>
-                                        <span
-                                            className="cursor-pointer hover:text-brand-400 decoration-dotted underline"
+                                        <Button
+                                            type="button"
+                                            variant="link"
+                                            size="sm"
+                                            className="h-auto px-0 text-2xs font-medium text-text-muted hover:text-brand-400"
                                             onClick={handleSetLastPrice}
                                         >
                                             Last
-                                        </span>
+                                        </Button>
                                     </div>
                                     <div className="relative group">
                                         <Input
@@ -529,18 +535,24 @@ const TradeOrderForm = ({
                                 <div className="flex justify-between  text-2xs text-text-muted px-1">
                                     <span>Amount</span>
                                     <div className="flex gap-2">
-                                        <span
-                                            className={`cursor-pointer hover:text-white ${amountMode === 'ASSET' ? 'text-brand-400 font-bold' : ''}`}
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-brand-400 font-bold' : 'text-text-muted hover:text-white'}`}
                                             onClick={() => setAmountMode('ASSET')}
                                         >
                                             {asset}
-                                        </span>
-                                        <span
-                                            className={`cursor-pointer hover:text-white ${amountMode === 'USD' ? 'text-brand-400 font-bold' : ''}`}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-brand-400 font-bold' : 'text-text-muted hover:text-white'}`}
                                             onClick={() => setAmountMode('USD')}
                                         >
                                             USD
-                                        </span>
+                                        </Button>
                                     </div>
                                 </div>
                                 <div className="relative group">
@@ -684,20 +696,20 @@ const TradeOrderForm = ({
 
                         {/* Buy / Sell Buttons */}
                         <div className="grid grid-cols-2 gap-3">
-                            <button
+                            <Button
                                 disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder('buy')}
-                                className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
+                                className="h-11 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
                             >
                                 {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                                 disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder('sell')}
-                                className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
+                                className="h-11 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
                             >
                                 {isSubmitting ? 'Submitting...' : 'SELL / SHORT'}
-                            </button>
+                            </Button>
                         </div>
                     </div>
                 </div>
@@ -729,16 +741,16 @@ const TradeOrderForm = ({
                         {/* Presets */}
                         <div className="grid grid-cols-5 gap-2">
                             {[5, 10, 25, 50, 100].map(val => (
-                                <button
+                                <Button
                                     key={val}
                                     onClick={() => setLeverage(val)}
-                                    className={`py-1.5 rounded-xl text-xs font-bold transition-all ${leverage === val
+                                    className={`h-7 rounded-xl text-xs font-bold transition-all ${leverage === val
                                         ? 'bg-brand-500 text-black shadow-lg shadow-brand-500/20'
                                         : 'bg-bg-input text-text-muted hover:bg-bg-hover hover:text-white'
                                         }`}
                                 >
                                     {val}x
-                                </button>
+                                </Button>
                             ))}
                         </div>
 
@@ -754,12 +766,12 @@ const TradeOrderForm = ({
                         </div>
 
                         {/* Confirm Button */}
-                        <button
+                        <Button
                             onClick={() => setIsLeverageModalOpen(false)}
-                            className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
+                            className="w-full h-11 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
                         >
                             Confirm
-                        </button>
+                        </Button>
                     </div>
                 </DialogContent>
             </Dialog>

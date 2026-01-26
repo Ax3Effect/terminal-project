@@ -19,6 +19,7 @@ import {
     X
 } from 'lucide-react';
 import { OpenAPI } from '@/client';
+import { Button } from '@/components/ui/button';
 
 // Types for API Keys
 interface ExchangeCredential {
@@ -288,7 +289,7 @@ const Keys = () => {
 
                 {/* Tabs */}
                 <div className="flex gap-2 mb-6">
-                    <button
+                    <Button
                         onClick={() => setActiveTab('list')}
                         className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors
                                    ${activeTab === 'list'
@@ -297,8 +298,8 @@ const Keys = () => {
                     >
                         <Wallet className="w-4 h-4" />
                         My Accounts ({credentials.length})
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         onClick={() => { setActiveTab('add'); resetForm(); }}
                         className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors
                                    ${activeTab === 'add'
@@ -307,7 +308,7 @@ const Keys = () => {
                     >
                         <Plus className="w-4 h-4" />
                         Add New Key
-                    </button>
+                    </Button>
                 </div>
 
                 {activeTab === 'list' ? (
@@ -330,13 +331,13 @@ const Keys = () => {
                                 <p className="text-text-muted text-sm mb-8 max-w-md mx-auto">
                                     Add your exchange API keys to start trading. Your keys are encrypted and stored securely.
                                 </p>
-                                <button
+                                <Button
                                     onClick={() => setActiveTab('add')}
                                     className="px-8 py-3.5 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-colors inline-flex items-center gap-2"
                                 >
                                     <Plus className="w-5 h-5" />
                                     Add Your First API Key
-                                </button>
+                                </Button>
                             </div>
                         ) : (
                             <div className="space-y-4">
@@ -348,7 +349,7 @@ const Keys = () => {
                                     return (
                                         <div key={exchangeSlug} className="bg-bg-primary border border-border rounded-xl overflow-hidden">
                                             {/* Exchange Header - Clickable */}
-                                            <button
+                                            <Button
                                                 onClick={() => toggleExchangeCollapse(exchangeSlug)}
                                                 className="w-full px-4 py-3 border-b border-border bg-bg-secondary/50 flex items-center justify-between hover:bg-bg-hover/30 transition-colors"
                                             >
@@ -375,7 +376,7 @@ const Keys = () => {
                                                         <Plus className="w-3 h-3" />
                                                     </span>
                                                 </div>
-                                            </button>
+                                            </Button>
 
                                             {/* Table */}
                                             {!isCollapsed && (
@@ -407,13 +408,13 @@ const Keys = () => {
                                                                                     autoFocus
                                                                                     onKeyDown={(e) => { if (e.key === 'Enter') handleSaveEdit(cred.id); if (e.key === 'Escape') handleCancelEdit(); }}
                                                                                 />
-                                                                                <button onClick={() => handleSaveEdit(cred.id)} className="p-1 text-green-400 hover:text-green-300"><Check className="w-4 h-4" /></button>
-                                                                                <button onClick={handleCancelEdit} className="p-1 text-red-400 hover:text-red-300"><X className="w-4 h-4" /></button>
+                                                                                <Button variant="ghost" size="icon-sm" onClick={() => handleSaveEdit(cred.id)} className="p-1 text-green-400 hover:text-green-300"><Check className="w-4 h-4" /></Button>
+                                                                                <Button variant="ghost" size="icon-sm" onClick={handleCancelEdit} className="p-1 text-red-400 hover:text-red-300"><X className="w-4 h-4" /></Button>
                                                                             </div>
                                                                         ) : (
                                                                             <div className="flex items-center gap-2">
                                                                                 <span className="text-sm font-medium text-white">{cred.label || 'Unnamed'}</span>
-                                                                                <button onClick={() => handleStartEdit(cred)} className="p-1 text-text-muted hover:text-brand-400 opacity-0 group-hover:opacity-100 transition-opacity"><Pencil className="w-3 h-3" /></button>
+                                                                                <Button variant="ghost" size="icon-sm" onClick={() => handleStartEdit(cred)} className="p-1 text-text-muted hover:text-brand-400 opacity-0 group-hover:opacity-100 transition-opacity"><Pencil className="w-3 h-3" /></Button>
                                                                             </div>
                                                                         )}
                                                                     </td>
@@ -430,22 +431,22 @@ const Keys = () => {
                                                                     </td>
                                                                     <td className="px-4 py-3">
                                                                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                                            <button
+                                                                            <Button
                                                                                 onClick={() => handleValidate(cred.id)}
                                                                                 disabled={validatingId === cred.id}
                                                                                 className="p-1.5 rounded bg-bg-input hover:bg-bg-hover text-text-muted hover:text-brand-400 transition-colors disabled:opacity-50"
                                                                                 title="Test connection"
                                                                             >
                                                                                 <RefreshCw className={`w-3.5 h-3.5 ${validatingId === cred.id ? 'animate-spin' : ''}`} />
-                                                                            </button>
-                                                                            <button
+                                                                            </Button>
+                                                                            <Button
                                                                                 onClick={() => handleDelete(cred.id)}
                                                                                 disabled={deletingId === cred.id}
                                                                                 className="p-1.5 rounded bg-bg-input hover:bg-red-900/20 text-text-muted hover:text-red-400 transition-colors disabled:opacity-50"
                                                                                 title="Delete"
                                                                             >
                                                                                 <Trash2 className="w-3.5 h-3.5" />
-                                                                            </button>
+                                                                            </Button>
                                                                         </div>
                                                                     </td>
                                                                 </tr>
@@ -476,7 +477,7 @@ const Keys = () => {
                                         const isSelected = selectedExchange?.slug === exchange.slug;
 
                                         return (
-                                            <button
+                                            <Button
                                                 key={exchange.slug}
                                                 onClick={() => { setSelectedExchange(exchange); setError(null); setSuccessMessage(null); }}
                                                 className={`w-full p-3 rounded-xl border transition-colors text-left flex items-center gap-3
@@ -497,7 +498,7 @@ const Keys = () => {
                                                     <span className="text-2xs text-text-muted line-clamp-1">{exchange.description}</span>
                                                 </div>
                                                 {isSelected && <CheckCircle className="w-5 h-5 text-brand-400 shrink-0" />}
-                                            </button>
+                                            </Button>
                                         );
                                     })}
                                 </div>
@@ -593,18 +594,18 @@ const Keys = () => {
                                                 </div>
                                             )}
 
-                                            <button type="button" onClick={() => setShowSecrets(!showSecrets)} className="flex items-center gap-2 text-xs text-text-muted hover:text-text-secondary transition-colors">
+                                            <Button type="button" variant="ghost" size="sm" onClick={() => setShowSecrets(!showSecrets)} className="h-auto px-0 flex items-center gap-2 text-xs text-text-muted hover:text-text-secondary transition-colors">
                                                 {showSecrets ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                                 {showSecrets ? 'Hide' : 'Show'} secrets
-                                            </button>
+                                            </Button>
                                         </div>
 
                                         {/* Form Footer */}
                                         <div className="px-6 py-4 border-t border-border bg-bg-secondary/50 flex gap-3">
-                                            <button type="button" onClick={() => { resetForm(); setActiveTab('list'); }} className="px-6 py-3 border border-border rounded-xl text-text-secondary hover:text-white hover:border-text-muted transition-colors font-bold">Cancel</button>
-                                            <button type="submit" disabled={isSubmitting} className="flex-1 py-3 bg-brand-500 hover:bg-brand-400 rounded-xl text-black font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                                            <Button type="button" onClick={() => { resetForm(); setActiveTab('list'); }} className="px-6 py-3 border border-border rounded-xl text-text-secondary hover:text-white hover:border-text-muted transition-colors font-bold">Cancel</Button>
+                                            <Button type="submit" disabled={isSubmitting} className="flex-1 py-3 bg-brand-500 hover:bg-brand-400 rounded-xl text-black font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                                                 {isSubmitting ? (<><RefreshCw className="w-4 h-4 animate-spin" />Connecting...</>) : (<><Plus className="w-4 h-4" />Add API Key</>)}
-                                            </button>
+                                            </Button>
                                         </div>
                                     </form>
                                 )}

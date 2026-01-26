@@ -815,21 +815,21 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                 render: (row: Strategy) => (
                     <div className="flex items-center gap-2">
                         {row.status === 'Running' ? (
-                            <button
+                            <Button
                                 onClick={() => handleStrategyStop(row)}
                                 disabled={strategyActionId === row.id}
-                                className="px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="h-7 px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {strategyActionId === row.id ? 'Stopping...' : 'Stop'}
-                            </button>
+                            </Button>
                         ) : (
-                            <button
+                            <Button
                                 onClick={() => handleStrategyResume(row)}
                                 disabled={strategyActionId === row.id}
-                                className="px-2 py-1 bg-long/10 hover:bg-long/20 text-long rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="h-7 px-2 py-1 bg-long/10 hover:bg-long/20 text-long rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {strategyActionId === row.id ? 'Starting...' : 'Resume'}
-                            </button>
+                            </Button>
                         )}
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -869,12 +869,14 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                     // Strip exchange prefix like "Variational Omni Exchange:" or "Extended Exchange:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
                     return onSelectMarket ? (
-                        <button
+                        <Button
                             onClick={() => onSelectMarket(market)}
-                            className="text-text-primary hover:text-brand-400 underline-offset-4 hover:underline transition-colors"
+                            variant="link"
+                            size="sm"
+                            className="h-auto px-0 text-text-primary hover:text-brand-400 underline-offset-4 hover:underline"
                         >
                             {market}
-                        </button>
+                        </Button>
                     ) : (
                         market
                     );
@@ -937,20 +939,22 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                 header: 'TP/SL',
                 accessor: 'tpSl',
                 render: (row: Position) => row.tpSl ? (
-                    <button
+                    <Button
                         onClick={() => openTpSlModal(row)}
-                        className="flex flex-col text-2xs font-medium hover:opacity-80 transition-opacity"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto px-0 flex flex-col text-2xs font-medium hover:opacity-80"
                     >
                         <span className="text-long">TP: {row.tpSl.tp}</span>
                         <span className="text-short">SL: {row.tpSl.sl}</span>
-                    </button>
+                    </Button>
                 ) : (
-                    <button
+                    <Button
                         onClick={() => openTpSlModal(row)}
-                        className="px-2 py-1 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 hover:text-brand-300 rounded-lg text-2xs font-medium transition-colors"
+                        className="h-7 px-2 py-1 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 hover:text-brand-300 rounded-lg text-2xs font-medium transition-colors"
                     >
                         Add+
-                    </button>
+                    </Button>
                 )
             },
             {
@@ -958,27 +962,27 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                 accessor: 'actions',
                 render: (row: Position) => (
                     <div className="flex space-x-1.5">
-                        <button
+                        <Button
                             onClick={() => handleCloseLimit(row)}
                             disabled={closeLoadingId === row.id}
-                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Limit
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                             onClick={() => handleCloseMarket(row)}
                             disabled={closeLoadingId === row.id}
-                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Market
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                             onClick={() => setReverseConfirm({ open: true, row })}
                             disabled={closeLoadingId === row.id}
-                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Reverse
-                        </button>
+                        </Button>
                     </div>
                 )
             }
@@ -1013,13 +1017,15 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                 header: 'Action',
                 accessor: 'action',
                 render: (row: OpenOrder) => (
-                    <button
+                    <Button
                         onClick={() => handleCancelOrder(row.id)}
                         disabled={cancelingOrderId === row.id}
-                        className="px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 py-1 text-short hover:text-red-300 hover:bg-short/10 rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {cancelingOrderId === row.id ? 'Canceling...' : 'Cancel'}
-                    </button>
+                    </Button>
                 )
             }
         ],
@@ -1125,7 +1131,13 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                 header: 'Action',
                 accessor: 'action',
                 render: () => (
-                    <button className="text-brand-400 hover:text-brand-300 text-2xs underline">Details</button>
+                    <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto px-0 text-brand-400 hover:text-brand-300 text-2xs underline"
+                    >
+                        Details
+                    </Button>
                 )
             }
         ]
@@ -1174,16 +1186,16 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                             <span className="text-2xs text-text-muted">
                                 {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
                             </span>
-                            <button
+                            <Button
                                 onClick={() => {
                                     setCancelError(null);
                                     setCancelAllConfirmOpen(true);
                                 }}
                                 disabled={cancelAllLoading || currentData.openOrders.length === 0}
-                                className="px-3 py-1 rounded-lg text-2xs font-medium text-short bg-short/10 hover:bg-short/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="h-7 px-3 py-1 rounded-lg text-2xs font-medium text-short bg-short/10 hover:bg-short/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {cancelAllLoading ? 'Canceling...' : 'Cancel All'}
-                            </button>
+                            </Button>
                         </div>
                     )}
                     {cancelError && (
@@ -1208,18 +1220,20 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                         </div>
                     )}
                     <Table className="w-full text-left text-xs">
-                        <TableHeader className="bg-bg-primary sticky top-0 z-10">
-                            <TableRow>
-                                {activeColumns.map((col: any, index: number) => (
-                                    <TableHead
-                                        key={index}
-                                        className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap text-text-muted text-2xs ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
-                                    >
-                                        {col.header}
-                                    </TableHead>
-                                ))}
-                            </TableRow>
-                        </TableHeader>
+                        {(activePanel !== 'strategies' || activeData.length > 0) && (
+                            <TableHeader className="bg-bg-primary sticky top-0 z-10">
+                                <TableRow>
+                                    {activeColumns.map((col: any, index: number) => (
+                                        <TableHead
+                                            key={index}
+                                            className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap text-text-muted text-2xs ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
+                                        >
+                                            {col.header}
+                                        </TableHead>
+                                    ))}
+                                </TableRow>
+                            </TableHeader>
+                        )}
                         <TableBody className="divide-y divide-bg-border">
                             {activeData.map((row: any) => (
                                 <TableRow key={row.id} className="transition-colors">
@@ -1290,16 +1304,16 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                                 <span className="text-3xs text-text-muted">TP %</span>
                                 <div className="flex gap-1">
                                     {[1, 2, 5, 10].map((pct) => (
-                                        <button
+                                        <Button
                                             key={`tp-${pct}`}
                                             onClick={() => {
                                                 const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
                                                 setTpSlModal(prev => ({ ...prev, tp: (entry * (1 + pct / 100)).toFixed(2) }));
                                             }}
-                                            className="flex-1 px-1.5 py-1 bg-long/10 hover:bg-long/20 text-long rounded text-3xs font-medium transition-colors"
+                                            className="h-7 flex-1 px-1.5 py-1 bg-long/10 hover:bg-long/20 text-long rounded text-3xs font-medium transition-colors"
                                         >
                                             +{pct}%
-                                        </button>
+                                        </Button>
                                     ))}
                                 </div>
                             </div>
@@ -1307,16 +1321,16 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
                                 <span className="text-3xs text-text-muted">SL %</span>
                                 <div className="flex gap-1">
                                     {[1, 2, 5, 10].map((pct) => (
-                                        <button
+                                        <Button
                                             key={`sl-${pct}`}
                                             onClick={() => {
                                                 const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
                                                 setTpSlModal(prev => ({ ...prev, sl: (entry * (1 - pct / 100)).toFixed(2) }));
                                             }}
-                                            className="flex-1 px-1.5 py-1 bg-short/10 hover:bg-short/20 text-short rounded text-3xs font-medium transition-colors"
+                                            className="h-7 flex-1 px-1.5 py-1 bg-short/10 hover:bg-short/20 text-short rounded text-3xs font-medium transition-colors"
                                         >
                                             -{pct}%
-                                        </button>
+                                        </Button>
                                     ))}
                                 </div>
                             </div>
