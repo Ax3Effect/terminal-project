@@ -21,21 +21,7 @@ interface PortfolioProps {
     setConnectModal?: Dispatch<SetStateAction<ExchangeAccount | null>>;
 }
 
-// --- Mock Data ---
-const PERFORMANCE_DATA = [
-    { time: '00:00', equity: 125000, pnl: 400 },
-    { time: '02:00', equity: 125400, pnl: 520 },
-    { time: '04:00', equity: 126100, pnl: 780 },
-    { time: '06:00', equity: 125800, pnl: 650 },
-    { time: '08:00', equity: 126500, pnl: 920 },
-    { time: '10:00', equity: 127200, pnl: 1100 },
-    { time: '12:00', equity: 128100, pnl: 1450 },
-    { time: '14:00', equity: 127800, pnl: 1320 },
-    { time: '16:00', equity: 128500, pnl: 1680 },
-    { time: '18:00', equity: 129200, pnl: 1920 },
-    { time: '20:00', equity: 130100, pnl: 2240 },
-    { time: '22:00', equity: 130800, pnl: 2480 },
-];
+const PERFORMANCE_DATA: { time: string; equity: number; pnl: number }[] = [];
 
 // ==========================================
 // Stat Card Component
@@ -105,77 +91,83 @@ const PortfolioChart = () => {
                 </div>
             </div>
 
-            <div className="flex-1 min-h-0">
-                <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={PERFORMANCE_DATA} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <defs>
-                            <linearGradient id="colorEquity" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.15} />
-                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                            </linearGradient>
-                            <linearGradient id="colorPnl" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#22c55e" stopOpacity={0.15} />
-                                <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                            </linearGradient>
-                        </defs>
-                        <XAxis
-                            dataKey="time"
-                            stroke="#525252"
-                            fontSize={10}
-                            tickLine={false}
-                            axisLine={false}
-                            dy={10}
-                        />
-                        <YAxis
-                            yAxisId="left"
-                            stroke="#525252"
-                            fontSize={10}
-                            tickLine={false}
-                            axisLine={false}
-                            tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
-                            width={50}
-                        />
-                        <YAxis
-                            yAxisId="right"
-                            orientation="right"
-                            stroke="#525252"
-                            fontSize={10}
-                            tickLine={false}
-                            axisLine={false}
-                            tickFormatter={(v) => `$${v}`}
-                            width={50}
-                        />
-                        <Tooltip
-                            contentStyle={{
-                                backgroundColor: '#1a1a1a',
-                                border: '1px solid #333',
-                                borderRadius: '8px',
-                                fontSize: '11px',
-                                fontFamily: 'Inter, sans-serif'
-                            }}
-                            itemStyle={{ padding: '2px 0', color: '#fff' }}
-                            labelStyle={{ color: '#888', marginBottom: '4px' }}
-                        />
-                        <Area
-                            yAxisId="left"
-                            type="monotone"
-                            dataKey="equity"
-                            stroke="#3b82f6"
-                            fillOpacity={1}
-                            fill="url(#colorEquity)"
-                            strokeWidth={1.5}
-                        />
-                        <Area
-                            yAxisId="right"
-                            type="monotone"
-                            dataKey="pnl"
-                            stroke="#22c55e"
-                            fillOpacity={1}
-                            fill="url(#colorPnl)"
-                            strokeWidth={1.5}
-                        />
-                    </AreaChart>
-                </ResponsiveContainer>
+            <div className="flex-1 min-h-0 relative">
+                {PERFORMANCE_DATA.length === 0 ? (
+                    <div className="absolute inset-0 flex items-center justify-center text-2xs text-text-muted">
+                        No portfolio performance data yet.
+                    </div>
+                ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={PERFORMANCE_DATA} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                            <defs>
+                                <linearGradient id="colorEquity" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.15} />
+                                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                                </linearGradient>
+                                <linearGradient id="colorPnl" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor="#22c55e" stopOpacity={0.15} />
+                                    <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                                </linearGradient>
+                            </defs>
+                            <XAxis
+                                dataKey="time"
+                                stroke="#525252"
+                                fontSize={10}
+                                tickLine={false}
+                                axisLine={false}
+                                dy={10}
+                            />
+                            <YAxis
+                                yAxisId="left"
+                                stroke="#525252"
+                                fontSize={10}
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                                width={50}
+                            />
+                            <YAxis
+                                yAxisId="right"
+                                orientation="right"
+                                stroke="#525252"
+                                fontSize={10}
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={(v) => `$${v}`}
+                                width={50}
+                            />
+                            <Tooltip
+                                contentStyle={{
+                                    backgroundColor: '#1a1a1a',
+                                    border: '1px solid #333',
+                                    borderRadius: '8px',
+                                    fontSize: '11px',
+                                    fontFamily: 'Inter, sans-serif'
+                                }}
+                                itemStyle={{ padding: '2px 0', color: '#fff' }}
+                                labelStyle={{ color: '#888', marginBottom: '4px' }}
+                            />
+                            <Area
+                                yAxisId="left"
+                                type="monotone"
+                                dataKey="equity"
+                                stroke="#3b82f6"
+                                fillOpacity={1}
+                                fill="url(#colorEquity)"
+                                strokeWidth={1.5}
+                            />
+                            <Area
+                                yAxisId="right"
+                                type="monotone"
+                                dataKey="pnl"
+                                stroke="#22c55e"
+                                fillOpacity={1}
+                                fill="url(#colorPnl)"
+                                strokeWidth={1.5}
+                            />
+                        </AreaChart>
+                    </ResponsiveContainer>
+                )}
             </div>
         </div>
     );

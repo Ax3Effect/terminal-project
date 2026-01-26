@@ -15,9 +15,10 @@ import {
     Clock,
     Activity
 } from 'lucide-react';
-import { EXCHANGE_ACCOUNTS } from '../../data/constants';
+import type { TickerRow } from '../../data/constants';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import type { ExchangeAccount } from '../../types/types';
+import { useExtendedTickers } from '../../hooks/useExtendedTickers';
 
 // ==========================================
 // Types
@@ -46,70 +47,10 @@ interface ActiveStrategy {
 }
 
 // ==========================================
-// Mock Data
+// Placeholder datasets (no mock runtime data)
 // ==========================================
-const ASSETS = ['BTC', 'ETH', 'SOL', 'AVAX', 'SUI', 'ARB', 'OP', 'LINK'];
-
-const MOCK_STRATEGIES: ActiveStrategy[] = [
-    {
-        id: 'fa-1',
-        config: {
-            asset: 'BTC',
-            longExchange: 'extended',
-            shortExchange: 'variational-omni',
-            positionSize: 50000,
-            targetLeverage: 3,
-            portfolioStopLoss: 5,
-        },
-        status: 'running',
-        currentSpread: 0.18,
-        entrySpread: 0.12,
-        fundingEarned: 342.50,
-        positionSizeLong: 50000,
-        positionSizeShort: -50000,
-        unrealizedPnl: 89.20,
-        nextFunding: '2h 14m',
-        uptime: '5d 8h',
-    },
-    {
-        id: 'fa-2',
-        config: {
-            asset: 'ETH',
-            longExchange: 'variational-omni',
-            shortExchange: 'extended',
-            positionSize: 30000,
-            targetLeverage: 5,
-            portfolioStopLoss: 3,
-        },
-        status: 'waiting',
-        currentSpread: 0.28,
-        entrySpread: 0,
-        fundingEarned: 0,
-        positionSizeLong: 0,
-        positionSizeShort: 0,
-        unrealizedPnl: 0,
-        nextFunding: '2h 14m',
-        uptime: '12h 45m',
-    },
-];
-
-// Fee/rate structure per exchange (mock)
-const EXCHANGE_RATES: Record<string, { fundingInterval: string; avgRate: number; maxLev: number }> = {
-    'extended': { fundingInterval: '8h', avgRate: 0.008, maxLev: 10 },
-    'variational-omni': { fundingInterval: '1h', avgRate: 0.012, maxLev: 25 },
-};
-
-// Backtest data for each asset (mock historical performance)
-const BACKTEST_DATA: Record<string, { r1d: number; r7d: number; r30d: number }> = {
-    'BTC': { r1d: 0.042, r7d: 0.31, r30d: 1.28 },
-    'ETH': { r1d: 0.038, r7d: 0.28, r30d: 1.15 },
-    'SOL': { r1d: 0.065, r7d: 0.48, r30d: 1.95 },
-    'AVAX': { r1d: 0.055, r7d: 0.42, r30d: 1.68 },
-    'SUI': { r1d: 0.072, r7d: 0.52, r30d: 2.15 },
-    'ARB': { r1d: 0.048, r7d: 0.35, r30d: 1.42 },
-    'OP': { r1d: 0.051, r7d: 0.38, r30d: 1.55 },
-    'LINK': { r1d: 0.044, r7d: 0.32, r30d: 1.32 },
-};
+const EXCHANGE_RATES: Record<string, { fundingInterval: string; avgRate: number; maxLev: number }> = {};
+const BACKTEST_DATA: Record<string, { r1d: number; r7d: number; r30d: number }> = {};
 
 // ==========================================
 // Strategy Configuration Panel
@@ -120,7 +61,7 @@ interface ConfigPanelProps {
 }
 
 const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
-    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
+    const { tickers } = useExtendedTickers();
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
         longExchange: 'extended',
@@ -131,12 +72,16 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
     });
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
+    const assets = useMemo(
+        () => [...new Set((tickers as TickerRow[]).map(t => t.pair.split('/')[0]))],
+        [tickers],
+    );
 
     // Get selected exchanges
-    const longEx = fallbackAccounts.find(e => e.id === config.longExchange);
-    const shortEx = fallbackAccounts.find(e => e.id === config.shortExchange);
-    const longRates = EXCHANGE_RATES[config.longExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
-    const shortRates = EXCHANGE_RATES[config.shortExchange] || { fundingInterval: '8h', avgRate: 0.01, maxLev: 10 };
+    const longEx = exchangeAccounts.find(e => e.id === config.longExchange);
+    const shortEx = exchangeAccounts.find(e => e.id === config.shortExchange);
+    const longRates = EXCHANGE_RATES[config.longExchange] || { fundingInterval: '8h', avgRate: 0, maxLev: 0 };
+    const shortRates = EXCHANGE_RATES[config.shortExchange] || { fundingInterval: '8h', avgRate: 0, maxLev: 0 };
 
     // Calculate derived values
     const calculations = useMemo(() => {
@@ -150,9 +95,9 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
         const monthlyFundingIncome = dailyFundingIncome * 30;
         const annualizedAPR = totalEquity > 0 ? (monthlyFundingIncome * 12 / totalEquity) * 100 : 0;
 
-        // Spread analysis
-        const currentSpread = 0.15 + Math.random() * 0.1; // Mock: 0.15-0.25%
-        const optimalEntry = 0.12; // Target spread for entry
+        // Spread analysis (placeholder until backend provides data)
+        const currentSpread = 0;
+        const optimalEntry = 0;
         const spreadDelta = currentSpread - optimalEntry;
 
         // Stop loss value
@@ -213,7 +158,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                 </button>
                                 {assetDropdownOpen && (
                                     <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-30 max-h-48 overflow-y-auto">
-                                        {ASSETS.map(asset => (
+                                        {assets.map(asset => (
                                             <button
                                                 key={asset}
                                                 onClick={() => {
@@ -239,7 +184,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                 onChange={(e) => setConfig({ ...config, longExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {fallbackAccounts.map(ex => (
+                                {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -253,7 +198,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                 onChange={(e) => setConfig({ ...config, shortExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {fallbackAccounts.map(ex => (
+                                {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -490,9 +435,18 @@ interface FundingArbitrageProps {
 }
 
 const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
-    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
-    const [strategies, setStrategies] = useState<ActiveStrategy[]>(MOCK_STRATEGIES);
+    const [strategies, setStrategies] = useState<ActiveStrategy[]>([]);
     const [activeTab, setActiveTab] = useState<'active' | 'history' | 'logs'>('active');
+
+    if (exchangeAccounts.length === 0) {
+        return (
+            <div className="page-container">
+                <div className="bg-bg-primary border border-border rounded-xl p-6 text-center text-sm text-text-muted">
+                    Connect an exchange to configure this strategy.
+                </div>
+            </div>
+        );
+    }
 
     const handleDeploy = (config: StrategyConfig) => {
         const newStrategy: ActiveStrategy = {
@@ -536,7 +490,7 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
             <div className="shrink-0">
                 <StrategyConfigPanel
                     onDeploy={handleDeploy}
-                    exchangeAccounts={fallbackAccounts}
+                    exchangeAccounts={exchangeAccounts}
                 />
             </div>
 
@@ -568,8 +522,8 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                                 </thead>
                                 <tbody className="divide-y divide-border">
                                     {strategies.map((strategy) => {
-                                        const longEx = fallbackAccounts.find(e => e.id === strategy.config.longExchange);
-                                        const shortEx = fallbackAccounts.find(e => e.id === strategy.config.shortExchange);
+                                        const longEx = exchangeAccounts.find(e => e.id === strategy.config.longExchange);
+                                        const shortEx = exchangeAccounts.find(e => e.id === strategy.config.shortExchange);
 
                                         return (
                                             <tr key={strategy.id} className="hover:bg-bg-hover/50 transition-colors">

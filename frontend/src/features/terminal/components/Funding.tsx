@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
     RefreshCw,
     Info,
@@ -36,42 +36,6 @@ const EXCHANGE_LOGOS: Record<string, string> = {
     'Variational Omni Exchange': '/exchanges/VariationalTerminalLogoMini.png',
 };
 
-const EXCHANGE_MAX_LEVERAGE: Record<string, number> = {
-    'Extended Exchange': 10,
-    'Variational Omni Exchange': 25,
-};
-
-// --- Mock Data Generator ---
-const generateOpportunities = (): ArbOpportunity[] => {
-    const assets = ['BTC', 'ETH', 'SOL', 'AVAX', 'SUI', 'ARB', 'OP', 'LINK', 'DOGE', 'PEPE'];
-    const exchanges = ['Extended Exchange', 'Variational Omni Exchange'];
-
-    return assets.map((asset, i) => {
-        const longEx = exchanges[Math.floor(Math.random() * exchanges.length)];
-        let shortEx = exchanges[Math.floor(Math.random() * exchanges.length)];
-        while (shortEx === longEx) shortEx = exchanges[Math.floor(Math.random() * exchanges.length)];
-
-        return {
-            id: `arb-${i}`,
-            asset,
-            longEx,
-            shortEx,
-            funding: {
-                r1h: (Math.random() * 0.005),
-                r1d: (Math.random() * 0.03),
-                r8h: (Math.random() * 0.04),
-                rYear: (Math.random() * 40 + 5),
-            },
-            maxLevLong: EXCHANGE_MAX_LEVERAGE[longEx] || 10,
-            maxLevShort: EXCHANGE_MAX_LEVERAGE[shortEx] || 10,
-            spread: Math.random() * 0.15 + 0.01,
-            oiLong: Math.random() * 100 + 5,
-            oiShort: Math.random() * 80 + 5,
-            volume: Math.random() * 500 + 20
-        };
-    }).sort((a, b) => b.funding.rYear - a.funding.rYear);
-};
-
 // ==========================================
 // Main Funding Component
 // ==========================================
@@ -85,11 +49,7 @@ const Funding = () => {
     const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('1y');
     const [showPeriodDropdown, setShowPeriodDropdown] = useState(false);
 
-    useEffect(() => {
-        setData(generateOpportunities());
-    }, []);
-
-    const handleRefresh = () => setData(generateOpportunities());
+    const handleRefresh = () => setData([]);
 
     const handleAmountChange = (id: string, value: string) => {
         setAmounts(prev => ({ ...prev, [id]: value }));
@@ -98,9 +58,7 @@ const Funding = () => {
 
     const handleSliderChange = (id: string, val: number) => {
         setSliderVal(prev => ({ ...prev, [id]: val }));
-        // Mock calculation: assume $10,000 max for demo
-        const maxAmt = 10000;
-        setAmounts(prev => ({ ...prev, [id]: (maxAmt * (val / 100)).toFixed(2) }));
+        setAmounts(prev => ({ ...prev, [id]: '' }));
     };
 
     const handleOrderTypeChange = (id: string, type: 'LIMIT' | 'MARKET') => {

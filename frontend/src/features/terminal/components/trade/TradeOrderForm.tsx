@@ -1,11 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
-import type { ChangeEvent } from 'react';
+import { useState, useEffect, useCallback, useTransition } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
-import { TICKER_DATA, EXCHANGE_ACCOUNTS, type TickerRow } from '../../data/constants';
+import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
-import Modal from '../ui/Modal';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Slider } from '@/components/ui/slider';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface TradeOrderFormProps {
     activeTicker?: TickerRow;
@@ -81,8 +85,8 @@ const requestWithAuth = async <T,>(
 };
 
 const TradeOrderForm = ({
-    activeTicker = TICKER_DATA[0],
-    activeExchange = EXCHANGE_ACCOUNTS[0],
+    activeTicker,
+    activeExchange,
     selectedCredentialId,
 }: TradeOrderFormProps) => {
     const queryClient = useQueryClient();
@@ -91,9 +95,10 @@ const TradeOrderForm = ({
     const [leverage, setLeverage] = useState(20);
     const [orderType, setOrderType] = useState('LIMIT');
     const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>('ASSET'); // Default to Asset (BTC)
-    const [price, setPrice] = useState('86420.50');
+    const [price, setPrice] = useState('');
     const [amount, setAmount] = useState('');
     const [sliderVal, setSliderVal] = useState(0);
+    const [, startTransition] = useTransition();
     const [isLeverageModalOpen, setIsLeverageModalOpen] = useState(false);
 
     // Advanced Checks
@@ -117,11 +122,19 @@ const TradeOrderForm = ({
     });
 
     const marketsQuery = useQuery<MarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', activeExchange.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
+        queryKey: ['terminal', 'markets', activeExchange?.id ?? ''],
+        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange?.id}/markets`),
         enabled: Boolean(activeExchange?.id),
         staleTime: 60_000,
     });
+
+    if (!activeTicker || !activeExchange) {
+        return (
+            <div className="h-full w-full flex items-center justify-center text-2xs text-text-muted bg-bg-primary border border-border rounded-xl">
+                Market data unavailable.
+            </div>
+        );
+    }
 
     const toNumber = (value: number | string | undefined): number => {
         if (value === undefined) return 0;
@@ -222,11 +235,15 @@ const TradeOrderForm = ({
         const targetOrderValue = maxOrderValue * (sliderVal / 100);
 
         if (amountMode === 'USD') {
-            setAmount(formatInput(targetOrderValue.toFixed(2)));
+            startTransition(() => {
+                setAmount(formatInput(targetOrderValue.toFixed(2)));
+            });
         } else {
-            setAmount(formatInput((targetOrderValue / executionPrice).toFixed(6)));
+            startTransition(() => {
+                setAmount(formatInput((targetOrderValue / executionPrice).toFixed(6)));
+            });
         }
-    }, [sliderVal, marginMode, leverage, balance, amountMode, executionPrice]);
+    }, [sliderVal, marginMode, leverage, balance, amountMode, executionPrice, startTransition]);
 
     // Helper: Clean and format number with commas
     const formatInput = (val: string) => {
@@ -375,47 +392,31 @@ const TradeOrderForm = ({
 
     // Custom Slider Component
     const renderSlider = () => {
-        const handleSliderChange = (e: ChangeEvent<HTMLInputElement>) => {
-            setSliderVal(Number(e.target.value));
-        };
-
         const ticks = [0, 25, 50, 75, 100];
 
         return (
             <div className="mb-4 mt-2">
                 <div className="relative h-6 flex items-center">
-                    {/* Track */}
-                    <div className="absolute w-full h-1.5 bg-bg-border rounded-full overflow-hidden">
-                        <div
-                            className={`h-full transition-all duration-75 ${isOverBalance ? 'bg-short/70' : 'bg-brand-500/50'}`}
-                            style={{ width: `${sliderVal}%` }}
-                        />
-                    </div>
+                    <Slider
+                        value={[sliderVal]}
+                        onValueChange={(value) => {
+                            const nextVal = value[0] ?? 0;
+                            if (nextVal === sliderVal) return;
+                            setSliderVal(nextVal);
+                        }}
+                        max={100}
+                        min={0}
+                        step={1}
+                        className="w-full"
+                        rangeClassName={isOverBalance ? 'bg-short/70' : 'bg-brand-500/50'}
+                        thumbClassName={isOverBalance ? 'bg-short' : 'bg-brand-500'}
+                    />
 
                     {/* Ticks */}
                     <div className="absolute w-full h-1.5 flex justify-between px-0.5 pointer-events-none">
                         {ticks.map(tick => (
                             <div key={tick} className={`w-[2px] h-full ${sliderVal >= tick ? 'bg-brand-500' : 'bg-black/50'}`} />
                         ))}
-                    </div>
-
-                    {/* Input Range (Hidden default UI, used for interaction) */}
-                    <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        step="1"
-                        value={sliderVal}
-                        onChange={handleSliderChange}
-                        className="absolute w-full h-full opacity-0 cursor-pointer z-20"
-                    />
-
-                    {/* Custom Thumb */}
-                    <div
-                        className={`absolute h-4 w-4 rounded-full flex items-center justify-center shadow-lg pointer-events-none transition-all duration-75 z-10 ${isOverBalance ? 'bg-short' : 'bg-brand-500'}`}
-                        style={{ left: `calc(${sliderVal}% - 8px)` }}
-                    >
-                        <div className="w-1.5 h-1.5 bg-bg-primary rounded-full" />
                     </div>
                 </div>
 
@@ -463,23 +464,35 @@ const TradeOrderForm = ({
                             </button>
                         </div>
                         {/* 1. Order Type Selector (Top) */}
-                        <div className="flex bg-bg-primary border border-border rounded-xl p-1">
-                            {['LIMIT', 'MARKET', 'STOP'].map(type => (
-                                <button
-                                    key={type}
-                                    onClick={() => setOrderType(type)}
-                                    className={`flex-1 py-1.5 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
-                                        }`}
-                                >
-                                    {type}
-                                </button>
-                            ))}
-                        </div>
+                        <Tabs value={orderType} onValueChange={value => setOrderType(value)}>
+                            <TabsList className="flex w-full bg-bg-primary border border-border rounded-xl p-1">
+                                {['LIMIT', 'MARKET', 'STOP'].map(type => (
+                                    <TabsTrigger
+                                        key={type}
+                                        value={type}
+                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-bg-input data-[state=active]:text-brand-400 text-text-muted hover:text-text-secondary"
+                                    >
+                                        {type}
+                                    </TabsTrigger>
+                                ))}
+                            </TabsList>
+                        </Tabs>
                         {/* 3. Available Balance */}
                         <div className="flex justify-between items-center  text-2xs text-text-secondary px-1">
                             <div className="flex items-center gap-1">
                                 <span>Available</span>
-                                <Info className="w-2.5 h-2.5 text-text-tertiary" />
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <span className="inline-flex items-center">
+                                                <Info className="w-2.5 h-2.5 text-text-tertiary" />
+                                            </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top" className="text-2xs">
+                                            Balance available for new orders after margin and fees.
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
                             </div>
                             <span className="text-white font-medium  ">{activeExchange.balance}</span>
                         </div>
@@ -499,11 +512,11 @@ const TradeOrderForm = ({
                                         </span>
                                     </div>
                                     <div className="relative group">
-                                        <input
+                                        <Input
                                             type="text"
                                             value={price}
                                             onChange={e => handlePriceChange(e.target.value)}
-                                            className="w-full  border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                            className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-border-500 transition-colors"
                                             placeholder="0.00"
                                         />
                                         <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">USD</span>
@@ -531,11 +544,11 @@ const TradeOrderForm = ({
                                     </div>
                                 </div>
                                 <div className="relative group">
-                                    <input
+                                    <Input
                                         type="text"
                                         value={amount}
                                         onChange={e => handleAmountChange(e.target.value)}
-                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right   font-bold text-sm text-white focus:outline-none focus:border-border-500 transition-colors"
+                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-border-500 transition-colors"
                                         placeholder="0.00"
                                     />
                                     <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">
@@ -552,26 +565,29 @@ const TradeOrderForm = ({
                         <div className="flex items-center justify-between py-1 border-t border-border border-b">
                             <div className="flex items-center gap-4">
                                 <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                    <input type="checkbox" checked={reduceOnly} onChange={() => setReduceOnly(!reduceOnly)} className="peer sr-only" />
-                                    <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                        <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
-                                    </div>
-                                    <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Reduce Only</span>
+                                    <Checkbox
+                                        checked={reduceOnly}
+                                        onCheckedChange={checked => setReduceOnly(Boolean(checked))}
+                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                    />
+                                    <span className="text-2xs text-text-secondary group-hover:text-gray-300">Reduce Only</span>
                                 </label>
                                 <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                    <input type="checkbox" checked={postOnly} onChange={() => setPostOnly(!postOnly)} className="peer sr-only" />
-                                    <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                        <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
-                                    </div>
-                                    <span className=" text-2xs text-text-secondary group-hover:text-gray-300">Post Only</span>
+                                    <Checkbox
+                                        checked={postOnly}
+                                        onCheckedChange={checked => setPostOnly(Boolean(checked))}
+                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                    />
+                                    <span className="text-2xs text-text-secondary group-hover:text-gray-300">Post Only</span>
                                 </label>
                             </div>
                             <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                <input type="checkbox" checked={tpSl} onChange={() => setTpSl(!tpSl)} className="peer sr-only" />
-                                <div className="w-3 h-3 border border-gray-600 rounded-[2px] peer-checked:bg-brand-500 peer-checked:border-border-500 transition-colors flex items-center justify-center">
-                                    <span className="opacity-0 peer-checked:opacity-100 text-[8px] text-black font-bold">✓</span>
-                                </div>
-                                <span className=" text-2xs text-text-secondary group-hover:text-gray-300">TP/SL</span>
+                                <Checkbox
+                                    checked={tpSl}
+                                    onCheckedChange={checked => setTpSl(Boolean(checked))}
+                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                />
+                                <span className="text-2xs text-text-secondary group-hover:text-gray-300">TP/SL</span>
                             </label>
                         </div>
 
@@ -581,11 +597,11 @@ const TradeOrderForm = ({
                                 <div className="space-y-1">
                                     <span className=" text-2xs text-long font-bold px-1">Take Profit</span>
                                     <div className="relative">
-                                        <input
+                                        <Input
                                             type="text"
                                             value={tpPrice}
                                             onChange={e => setTpPrice(e.target.value)}
-                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-long placeholder-gray-700"
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-long placeholder:text-text-tertiary"
                                             placeholder="Price"
                                         />
                                     </div>
@@ -593,11 +609,11 @@ const TradeOrderForm = ({
                                 <div className="space-y-1">
                                     <span className=" text-2xs text-short font-bold px-1">Stop Loss</span>
                                     <div className="relative">
-                                        <input
+                                        <Input
                                             type="text"
                                             value={slPrice}
                                             onChange={e => setSlPrice(e.target.value)}
-                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right   text-xs text-white focus:outline-none focus:border-short placeholder-gray-700"
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-short placeholder:text-text-tertiary"
                                             placeholder="Price"
                                         />
                                     </div>
@@ -686,80 +702,67 @@ const TradeOrderForm = ({
                     </div>
                 </div>
             </div>
-            < Modal
-                isOpen={isLeverageModalOpen}
-                onClose={() => setIsLeverageModalOpen(false)}
-                title="Adjust Leverage"
-                width="max-w-sm"
-            >
-                <div className="flex flex-col gap-6">
-                    {/* Current Value Display */}
-                    <div className="flex items-center justify-between">
-                        <span className="text-text-muted text-sm">Current Leverage</span>
-                        <span className="text-3xl font-bold text-brand-400">{leverage}x</span>
-                    </div>
-
-                    {/* Slider */}
-                    <div className="relative h-8 flex items-center">
-                        <div className="absolute w-full h-2 bg-bg-tertiary rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-gradient-to-r from-brand-500 to-brand-400"
-                                style={{ width: `${(leverage / 125) * 100}%` }}
-                            />
+            <Dialog open={isLeverageModalOpen} onOpenChange={setIsLeverageModalOpen}>
+                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-2xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">Adjust Leverage</DialogTitle>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-6">
+                        {/* Current Value Display */}
+                        <div className="flex items-center justify-between">
+                            <span className="text-text-muted text-sm">Current Leverage</span>
+                            <span className="text-3xl font-bold text-brand-400">{leverage}x</span>
                         </div>
-                        <input
-                            type="range"
-                            min="1"
-                            max="125"
-                            step="1"
-                            value={leverage}
-                            onChange={(e) => setLeverage(Number(e.target.value))}
-                            className="absolute w-full h-full opacity-0 cursor-pointer"
+
+                        {/* Slider */}
+                        <Slider
+                            value={[leverage]}
+                            min={1}
+                            max={125}
+                            step={1}
+                            onValueChange={(value) => setLeverage(value[0] ?? leverage)}
+                            className="w-full"
+                            rangeClassName="bg-gradient-to-r from-brand-500 to-brand-400"
+                            thumbClassName="bg-white border-2 border-brand-500"
                         />
-                        <div
-                            className="absolute h-6 w-6 bg-white rounded-full shadow-lg border-2 border-brand-500 pointer-events-none flex items-center justify-center transition-all"
-                            style={{ left: `calc(${(leverage / 125) * 100}% - 12px)` }}
+
+                        {/* Presets */}
+                        <div className="grid grid-cols-5 gap-2">
+                            {[5, 10, 25, 50, 100].map(val => (
+                                <button
+                                    key={val}
+                                    onClick={() => setLeverage(val)}
+                                    className={`py-1.5 rounded-xl text-xs font-bold transition-all ${leverage === val
+                                        ? 'bg-brand-500 text-black shadow-lg shadow-brand-500/20'
+                                        : 'bg-bg-input text-text-muted hover:bg-bg-hover hover:text-white'
+                                        }`}
+                                >
+                                    {val}x
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Info */}
+                        <div className="bg-brand-500/10 border border-brand-500/20 rounded-xl p-3 flex items-start gap-3">
+                            <Info className="w-4 h-4 text-brand-400 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                                <p className="text-xs text-brand-300 font-bold">Max Leverage: 125x</p>
+                                <p className="text-[10px] text-brand-400/80 leading-relaxed">
+                                    High leverage increases liquidation risk. Always manage your risk exposure carefully.
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Confirm Button */}
+                        <button
+                            onClick={() => setIsLeverageModalOpen(false)}
+                            className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
                         >
-                            <div className="w-1.5 h-1.5 rounded-full bg-brand-500" />
-                        </div>
+                            Confirm
+                        </button>
                     </div>
-
-                    {/* Presets */}
-                    <div className="grid grid-cols-5 gap-2">
-                        {[5, 10, 25, 50, 100].map(val => (
-                            <button
-                                key={val}
-                                onClick={() => setLeverage(val)}
-                                className={`py-1.5 rounded-xl text-xs font-bold transition-all ${leverage === val
-                                    ? 'bg-brand-500 text-black shadow-lg shadow-brand-500/20'
-                                    : 'bg-bg-input text-text-muted hover:bg-bg-hover hover:text-white'
-                                    }`}
-                            >
-                                {val}x
-                            </button>
-                        ))}
-                    </div>
-
-                    {/* Info */}
-                    <div className="bg-brand-500/10 border border-brand-500/20 rounded-xl p-3 flex items-start gap-3">
-                        <Info className="w-4 h-4 text-brand-400 shrink-0 mt-0.5" />
-                        <div className="space-y-1">
-                            <p className="text-xs text-brand-300 font-bold">Max Leverage: 125x</p>
-                            <p className="text-[10px] text-brand-400/80 leading-relaxed">
-                                High leverage increases liquidation risk. Always manage your risk exposure carefully.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Confirm Button */}
-                    <button
-                        onClick={() => setIsLeverageModalOpen(false)}
-                        className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
-                    >
-                        Confirm
-                    </button>
-                </div>
-            </Modal>
+                </DialogContent>
+            </Dialog>
         </>
     );
 };

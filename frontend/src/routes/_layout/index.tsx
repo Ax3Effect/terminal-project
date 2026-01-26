@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router"
-
-import useAuth from "@/hooks/useAuth"
-import TerminalDashboard from "@/features/terminal/components/Dashboard"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/_layout/")({
-  component: Dashboard,
+  beforeLoad: () => {
+    throw redirect({
+      to: "/trade",
+    })
+  },
   head: () => ({
     meta: [
       {
@@ -13,10 +14,3 @@ export const Route = createFileRoute("/_layout/")({
     ],
   }),
 })
-
-function Dashboard() {
-  const { user: currentUser, logout } = useAuth()
-  const userLabel = currentUser?.full_name || currentUser?.email || undefined
-
-  return <TerminalDashboard onLogout={logout} userLabel={userLabel} />
-}

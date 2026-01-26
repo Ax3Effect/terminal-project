@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
-import { TICKER_DATA, type TickerRow } from '../data/constants';
+import type { TickerRow } from '../data/constants';
 
 type MarketStats = {
   dailyVolume?: string;
@@ -93,7 +93,6 @@ export const useExtendedTickers = () => {
     const mapped = sortedMarkets
       .map(buildTickerRow)
       .filter((item): item is TickerRow => Boolean(item));
-    if (mapped.length === 0) return TICKER_DATA;
     return mapped;
   }, [query.data]);
 

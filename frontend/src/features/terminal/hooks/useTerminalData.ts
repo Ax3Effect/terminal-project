@@ -1,10 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { OpenAPI } from "@/client";
-import {
-  ACTIVE_POSITIONS,
-  EXCHANGE_ACCOUNTS,
-  STRATEGIES,
-} from "../data/constants";
 import type { ActivePosition, ExchangeAccount, Strategy } from "../types/types";
 
 const toNumber = (value: unknown): number => {
@@ -124,12 +119,9 @@ export const useTerminalData = () => {
   const normalizedStrategies = normalizeStrategies(strategiesQuery.data);
 
   return {
-    exchangeAccounts:
-      normalizedAccounts.length > 0 ? normalizedAccounts : EXCHANGE_ACCOUNTS,
-    activePositions:
-      normalizedPositions.length > 0 ? normalizedPositions : ACTIVE_POSITIONS,
-    strategies:
-      normalizedStrategies.length > 0 ? normalizedStrategies : STRATEGIES,
+    exchangeAccounts: normalizedAccounts,
+    activePositions: normalizedPositions,
+    strategies: normalizedStrategies,
     isLoading:
       accountsQuery.isLoading ||
       positionsQuery.isLoading ||

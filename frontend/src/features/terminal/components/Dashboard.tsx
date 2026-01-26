@@ -72,10 +72,10 @@ const normalizeMarket = (market: string) =>
 interface DashboardProps {
     onLogout: () => void;
     userLabel?: string;
+    activeTab?: string;
 }
 
-const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
-    const [activeTab, setActiveTab] = useState('trade');
+const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps) => {
     const [showWizard, setShowWizard] = useState<Strategy | null>(null);
     const [connectModal, setConnectModal] = useState<ExchangeAccount | null>(null);
     const [deltaMeter, setDeltaMeter] = useState(0);
@@ -235,10 +235,9 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
         switch (activeTab) {
             case 'trade':
                 return (
-                    <TradeDashboard
-                        exchangeAccounts={exchangeAccounts}
-                        activePositions={activePositions}
-                    />
+                        <TradeDashboard
+                            exchangeAccounts={exchangeAccounts}
+                        />
                 );
             case 'funding':
                 return <Funding />;
@@ -277,63 +276,69 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
                 <p className="text-text-muted">Deploy institutional-grade algorithms to dedicated sub-accounts.</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {strategies.map((strat) => (
-                    <div key={strat.id} className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group">
-                        <div className="p-6">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="p-3 bg-bg-input   text-brand-500 group-hover:text-white group-hover:bg-brand-500 transition-colors">
-                                    {strat.type === 'BASIS' ? <TrendingUp className="w-6 h-6" /> :
-                                        strat.type === 'JIT' ? <Zap className="w-6 h-6" /> :
-                                            <Cpu className="w-6 h-6" />}
+            {strategies.length === 0 ? (
+                <div className="bg-bg-primary border border-border rounded-xl p-8 text-center text-sm text-text-muted">
+                    No strategy templates available yet.
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {strategies.map((strat) => (
+                        <div key={strat.id} className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group">
+                            <div className="p-6">
+                                <div className="flex justify-between items-start mb-4">
+                                    <div className="p-3 bg-bg-input   text-brand-500 group-hover:text-white group-hover:bg-brand-500 transition-colors">
+                                        {strat.type === 'BASIS' ? <TrendingUp className="w-6 h-6" /> :
+                                            strat.type === 'JIT' ? <Zap className="w-6 h-6" /> :
+                                                <Cpu className="w-6 h-6" />}
+                                    </div>
+                                    <div className={`px-2 py-1 rounded-xl  text-2xs font-bold border ${strat.riskLevel === 'LOW' ? 'border-green-500/30 text-green-400 bg-green-900/20' :
+                                        strat.riskLevel === 'HIGH' ? 'border-red-500/30 text-red-400 bg-red-900/20' :
+                                            'border-yellow-500/30 text-yellow-400 bg-yellow-900/20'
+                                        }`}>
+                                        RISK: {strat.riskLevel}
+                                    </div>
                                 </div>
-                                <div className={`px-2 py-1 rounded-xl  text-2xs font-bold border ${strat.riskLevel === 'LOW' ? 'border-green-500/30 text-green-400 bg-green-900/20' :
-                                    strat.riskLevel === 'HIGH' ? 'border-red-500/30 text-red-400 bg-red-900/20' :
-                                        'border-yellow-500/30 text-yellow-400 bg-yellow-900/20'
-                                    }`}>
-                                    RISK: {strat.riskLevel}
+
+                                <h3 className="text-xl font-bold text-white">{strat.title}</h3>
+                                <div className="text-xs text-brand-400   mb-4">{strat.subtitle}</div>
+
+                                <p className="text-sm text-text-muted mb-6 min-h-[60px]">{strat.description}</p>
+
+                                <div className="space-y-3 mb-6">
+                                    <div className="flex justify-between text-xs border-b border-border pb-2">
+                                        <span className="text-text-muted">Est. Yield</span>
+                                        <span className="text-white font-bold">{strat.estYield}</span>
+                                    </div>
+                                    <div className="flex justify-between text-xs border-b border-border pb-2">
+                                        <span className="text-text-muted">Min Capital</span>
+                                        <span className="text-white  ">${strat.minCapital.toLocaleString()}</span>
+                                    </div>
+                                    <div className="flex justify-between text-xs pb-2">
+                                        <span className="text-text-muted">Infrastructure</span>
+                                        <span className="flex items-center gap-1 text-gray-300">
+                                            <Database className="w-3 h-3" /> {strat.infraReq}
+                                        </span>
+                                    </div>
                                 </div>
+
+                                <button
+                                    onClick={() => setShowWizard(strat)}
+                                    className="w-full py-3 bg-white text-black font-bold   hover:bg-brand-400 transition-colors flex items-center justify-center gap-2"
+                                >
+                                    Configure <ChevronRight className="w-4 h-4" />
+                                </button>
                             </div>
-
-                            <h3 className="text-xl font-bold text-white">{strat.title}</h3>
-                            <div className="text-xs text-brand-400   mb-4">{strat.subtitle}</div>
-
-                            <p className="text-sm text-text-muted mb-6 min-h-[60px]">{strat.description}</p>
-
-                            <div className="space-y-3 mb-6">
-                                <div className="flex justify-between text-xs border-b border-border pb-2">
-                                    <span className="text-text-muted">Est. Yield</span>
-                                    <span className="text-white font-bold">{strat.estYield}</span>
-                                </div>
-                                <div className="flex justify-between text-xs border-b border-border pb-2">
-                                    <span className="text-text-muted">Min Capital</span>
-                                    <span className="text-white  ">${strat.minCapital.toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between text-xs pb-2">
-                                    <span className="text-text-muted">Infrastructure</span>
-                                    <span className="flex items-center gap-1 text-gray-300">
-                                        <Database className="w-3 h-3" /> {strat.infraReq}
+                            <div className="px-6 py-3 bg-bg-primary/40 border-t border-border flex gap-2">
+                                {strat.venues.map(v => (
+                                    <span key={v} className=" text-2xs text-text-muted border border-border px-2 py-0.5 rounded">
+                                        {v}
                                     </span>
-                                </div>
+                                ))}
                             </div>
-
-                            <button
-                                onClick={() => setShowWizard(strat)}
-                                className="w-full py-3 bg-white text-black font-bold   hover:bg-brand-400 transition-colors flex items-center justify-center gap-2"
-                            >
-                                Configure <ChevronRight className="w-4 h-4" />
-                            </button>
                         </div>
-                        <div className="px-6 py-3 bg-bg-primary/40 border-t border-border flex gap-2">
-                            {strat.venues.map(v => (
-                                <span key={v} className=" text-2xs text-text-muted border border-border px-2 py-0.5 rounded">
-                                    {v}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-                ))}
-            </div>
+                    ))}
+                </div>
+            )}
         </div>
     );
 
@@ -358,7 +363,6 @@ const Dashboard = ({ onLogout, userLabel }: DashboardProps) => {
             {/* Header with Nav and Logo */}
             <Header
                 activeTab={activeTab}
-                setActiveTab={setActiveTab}
                 onLogout={onLogout}
                 userLabel={userLabel}
             />

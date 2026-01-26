@@ -13,7 +13,7 @@ import {
     ShieldAlert,
     Info
 } from 'lucide-react';
-import { EXCHANGE_ACCOUNTS, TICKER_DATA } from '../../data/constants';
+import type { TickerRow } from '../../data/constants';
 import { useExtendedTickers } from '../../hooks/useExtendedTickers';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import type { ExchangeAccount } from '../../types/types';
@@ -43,51 +43,7 @@ interface ActiveStrategy {
     uptime: string;
 }
 
-// ==========================================
-// Mock Data
-// ==========================================
-const MOCK_STRATEGIES: ActiveStrategy[] = [
-    {
-        id: 'hmm-1',
-        config: {
-            asset: 'BTC',
-            primaryExchange: 'extended',
-            hedgeExchange: 'variational-omni',
-            targetLeverage: 3,
-            targetOI: 50000,
-            portfolioStopLoss: 5,
-        },
-        status: 'running',
-        currentLeverage: 2.4,
-        positionSizePrimary: 24500,
-        positionSizeHedge: -24200,
-        dailyVolume: 342000,
-        unrealizedPnl: 142.50,
-        pointsEstimate: 1250,
-        uptime: '2d 14h',
-    },
-    {
-        id: 'hmm-2',
-        config: {
-            asset: 'ETH',
-            primaryExchange: 'variational-omni',
-            hedgeExchange: 'extended',
-            targetLeverage: 5,
-            targetOI: 30000,
-            portfolioStopLoss: 3,
-        },
-        status: 'running',
-        currentLeverage: 4.2,
-        positionSizePrimary: 18200,
-        positionSizeHedge: -18050,
-        dailyVolume: 89000,
-        unrealizedPnl: -32.10,
-        pointsEstimate: 420,
-        uptime: '5h 22m',
-    },
-];
-
-// Fee structure per exchange (mock)
+// Fee structure per exchange
 const EXCHANGE_FEES: Record<string, { maker: number; taker: number; fundingInterval: string }> = {
     'extended': { maker: 0.0002, taker: 0.0005, fundingInterval: '8h' },
     'variational-omni': { maker: 0.0001, taker: 0.0004, fundingInterval: '1h' },
@@ -102,7 +58,6 @@ interface ConfigPanelProps {
 }
 
 const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
-    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
     const { tickers } = useExtendedTickers();
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
@@ -114,12 +69,12 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
     });
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
-    const assetSource = tickers.length ? tickers : TICKER_DATA;
+    const assetSource: TickerRow[] = tickers;
     const assets = [...new Set(assetSource.map(t => t.pair.split('/')[0]))];
 
     // Get selected exchanges
-    const primaryEx = fallbackAccounts.find(e => e.id === config.primaryExchange);
-    const hedgeEx = fallbackAccounts.find(e => e.id === config.hedgeExchange);
+    const primaryEx = exchangeAccounts.find(e => e.id === config.primaryExchange);
+    const hedgeEx = exchangeAccounts.find(e => e.id === config.hedgeExchange);
     const primaryFees = EXCHANGE_FEES[config.primaryExchange] || { maker: 0.0002, taker: 0.0005 };
     const hedgeFees = EXCHANGE_FEES[config.hedgeExchange] || { maker: 0.0002, taker: 0.0005 };
 
@@ -139,7 +94,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
         const dailyFeesHedge = takerVolume * hedgeFees.taker; // Hedge is always taker
         const totalDailyFees = dailyFeesPrimary + dailyFeesHedge;
 
-        // Points estimation (mock formula)
+        // Points estimation
         const estimatedDailyPoints = Math.round(estimatedDailyVolume / 100);
         const estimatedMonthlyPoints = estimatedDailyPoints * 30;
 
@@ -235,7 +190,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                 onChange={(e) => setConfig({ ...config, primaryExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {fallbackAccounts.map(ex => (
+                                {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -249,7 +204,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                 onChange={(e) => setConfig({ ...config, hedgeExchange: e.target.value })}
                                 className="w-full px-3 py-2 bg-bg-input border border-border rounded-lg text-sm"
                             >
-                                {fallbackAccounts.map(ex => (
+                                {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
                                 ))}
                             </select>
@@ -445,9 +400,18 @@ interface HedgedMMProps {
 }
 
 const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
-    const fallbackAccounts = exchangeAccounts.length ? exchangeAccounts : EXCHANGE_ACCOUNTS;
-    const [strategies, setStrategies] = useState<ActiveStrategy[]>(MOCK_STRATEGIES);
+    const [strategies, setStrategies] = useState<ActiveStrategy[]>([]);
     const [activeTab, setActiveTab] = useState<'active' | 'history' | 'logs'>('active');
+
+    if (exchangeAccounts.length === 0) {
+        return (
+            <div className="page-container">
+                <div className="bg-bg-primary border border-border rounded-xl p-6 text-center text-sm text-text-muted">
+                    Connect an exchange to configure this strategy.
+                </div>
+            </div>
+        );
+    }
 
     const handleDeploy = (config: StrategyConfig) => {
         const newStrategy: ActiveStrategy = {
@@ -489,7 +453,7 @@ const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
             <div className="shrink-0">
                 <StrategyConfigPanel
                     onDeploy={handleDeploy}
-                    exchangeAccounts={fallbackAccounts}
+                    exchangeAccounts={exchangeAccounts}
                 />
             </div>
 
@@ -521,8 +485,8 @@ const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
                                 </thead>
                                 <tbody className="divide-y divide-border">
                                     {strategies.map((strategy) => {
-                                        const primaryEx = fallbackAccounts.find(e => e.id === strategy.config.primaryExchange);
-                                        const hedgeEx = fallbackAccounts.find(e => e.id === strategy.config.hedgeExchange);
+                                        const primaryEx = exchangeAccounts.find(e => e.id === strategy.config.primaryExchange);
+                                        const hedgeEx = exchangeAccounts.find(e => e.id === strategy.config.hedgeExchange);
                                         const netDelta = strategy.positionSizePrimary + strategy.positionSizeHedge;
 
                                         return (

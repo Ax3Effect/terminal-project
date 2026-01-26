@@ -13,7 +13,7 @@ import {
   Router,
   CandlestickChart
 } from 'lucide-react';
-import { NavItem, Strategy, InfraNode, ActivePosition, Tier, InviteCode, ExchangeAccount } from '../types/types';
+import { NavItem, InfraNode, Tier, ExchangeAccount } from '../types/types';
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'trade', label: 'Trade', icon: CandlestickChart },
@@ -67,84 +67,10 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
   }
 ];
 
-export const STRATEGIES: Strategy[] = [
-  {
-    id: 'grid',
-    title: 'Grid Strategy',
-    subtitle: 'Range-Bound Market Making',
-    venues: ['Extended Exchange'],
-    type: 'MARKET_MAKING',
-    riskLevel: 'MED',
-    minCapital: 50,
-    estYield: 'Spread Capture',
-    description: 'Places layered buy/sell orders inside a defined price range to capture micro-spreads while markets chop.',
-    infraReq: 'Global'
-  },
-  {
-    id: 'strat-01',
-    title: 'Cross-Venue Basis',
-    subtitle: 'Perp-Perp Arbitrage',
-    venues: ['Extended Exchange', 'Variational Omni Exchange'],
-    type: 'MARKET_MAKING',
-    riskLevel: 'LOW',
-    minCapital: 100,
-    estYield: 'Variance Capture',
-    description: 'Captures basis spread between identical assets on different venues. Long Venue A / Short Venue B to neutralize delta while farming points.',
-    infraReq: 'Tokyo'
-  },
-  {
-    id: 'strat-02',
-    title: 'Omni Market Maker',
-    subtitle: 'Latency-Optimized Quoting',
-    venues: ['Extended Exchange', 'Variational Omni Exchange'],
-    type: 'JIT',
-    riskLevel: 'LOW',
-    minCapital: 10,
-    estYield: 'Maker Rebates + Points',
-    description: 'Deploys adaptive quotes across both exchanges to optimize activity points while staying delta-neutral.',
-    infraReq: 'Global'
-  }
-];
-
-export const ACTIVE_POSITIONS: ActivePosition[] = [
-  {
-    id: 'pos-alpha',
-    strategyId: 'strat-01',
-    size: '$8,450',
-    pnl: '+$124',
-    delta: 0.02, // 0.02% deviation
-    status: 'Running',
-    venue: 'Variational Omni Exchange'
-  },
-  {
-    id: 'pos-beta',
-    strategyId: 'strat-01',
-    size: '$8,442',
-    pnl: '-$102',
-    delta: -0.02,
-    status: 'Running',
-    venue: 'Extended Exchange'
-  },
-  {
-    id: 'pos-gamma',
-    strategyId: 'strat-02',
-    size: '$2,500',
-    pnl: '+$15',
-    delta: 0.00,
-    status: 'Rebalancing',
-    venue: 'Extended Exchange'
-  }
-];
-
 export const REFERRAL_TIERS: Tier[] = [
   { name: 'SQUAD I', minVol: '$0', kickback: 10, perks: ['Basic Routing'], color: 'text-text-secondary' },
   { name: 'SQUAD II', minVol: '$100k', kickback: 20, perks: ['Priority Execution', 'Zero Fees'], color: 'text-brand-400' },
   { name: 'SQUAD III', minVol: '$1M', kickback: 30, perks: ['Custom RPC', 'API Access'], color: 'text-yellow-400' }
-];
-
-export const MOCK_CODES: InviteCode[] = [
-  { code: 'CENT-XM92-KL21', status: 'active', generatedAt: '2025-10-12' },
-  { code: 'CENT-992A-MMX2', status: 'used', generatedAt: '2025-10-10' },
 ];
 
 export interface TickerRow {
@@ -157,14 +83,6 @@ export interface TickerRow {
   oi: string;
 }
 
-export const TICKER_DATA: TickerRow[] = [
-  { pair: 'BTC/USD', price: '86,420.50', change: 2.4, side: 'LONG', volume: '2.8B', funding: '0.0089%', oi: '142M' },
-  { pair: 'ETH/USD', price: '3,150.20', change: -1.2, side: 'SHORT', volume: '1.2B', funding: '0.0043%', oi: '68M' },
-  { pair: 'SOL/USD', price: '145.80', change: 5.6, side: 'LONG', volume: '890M', funding: '0.0125%', oi: '34M' },
-  { pair: 'HYPE/USD', price: '12.40', change: 12.4, side: 'LONG', volume: '420M', funding: '0.0201%', oi: '18M' },
-  { pair: 'AVAX/USD', price: '35.60', change: -0.8, side: 'SHORT', volume: '340M', funding: '-0.0012%', oi: '22M' },
-  { pair: 'SUI/USD', price: '1.85', change: 8.2, side: 'LONG', volume: '620M', funding: '0.0156%', oi: '28M' }
-];
 
 // Updated Value Props with Tech Icons
 export const FEATURES = [

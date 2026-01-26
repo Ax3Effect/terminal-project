@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronsUpDown, Check } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
-import type { ActivePosition, ExchangeAccount } from '../../types/types';
+import type { ExchangeAccount } from '../../types/types';
 
 interface TradeBalanceProps {
     activeExchange: ExchangeAccount;
-    activePositions: ActivePosition[];
     selectedCredentialId?: string | null;
     onCredentialChange?: (credentialId: string | null) => void;
 }
@@ -60,7 +59,6 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
 
 const TradeBalance = ({
     activeExchange,
-    activePositions,
     selectedCredentialId,
     onCredentialChange,
 }: TradeBalanceProps) => {
@@ -108,13 +106,6 @@ const TradeBalance = ({
         refetchInterval: 15_000,
     });
 
-    // Calculate stats based on active exchange
-    const exchangeKey = activeExchange.id.replace(/-/g, ' ').toLowerCase();
-    const exchangePositions = activePositions.filter(p => {
-        const venue = p.venue.toLowerCase();
-        return venue.includes(exchangeKey) || venue === activeExchange.name.toLowerCase();
-    });
-
     const toNumber = (value: number | string | undefined): number => {
         if (value === undefined) return 0;
         if (typeof value === 'number') return value;
@@ -150,17 +141,12 @@ const TradeBalance = ({
         return acc + pnl;
     }, 0);
 
-    // Parse size strings like "$8,450" to numbers
-    const fallbackExposure = exchangePositions.reduce((acc, pos) => {
-        const val = parseFloat(pos.size.replace(/[$,]/g, ''));
-        return acc + (isNaN(val) ? 0 : val);
-    }, 0);
-
-    const equity = hasSnapshot ? totalBalance + snapshotUnrealized : activeExchange.equity;
-    const uPnl = hasSnapshot ? snapshotUnrealized : activeExchange.uPnl;
+    const useSnapshot = Boolean(hasSnapshot);
+    const equity = useSnapshot ? totalBalance + snapshotUnrealized : 0;
+    const uPnl = useSnapshot ? snapshotUnrealized : 0;
 
     // Maintenance Margin (Simulator: 5% of position value)
-    const exposure = hasSnapshot ? snapshotExposure : fallbackExposure;
+    const exposure = useSnapshot ? snapshotExposure : 0;
     const maintenanceMargin = exposure > 0 ? exposure * 0.05 : 0;
 
     // Margin Usage = Maintenance Margin / Equity

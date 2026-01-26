@@ -1,12 +1,17 @@
 import { useMemo, useState, useEffect } from 'react';
-import { Inbox, Trash2 } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Inbox, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
-import Modal, { ModalDualInput, ModalButton } from '../common/Modal';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 // Inline Type Definitions
 interface Position {
@@ -173,128 +178,6 @@ interface BackendFill {
     feePaid?: number | string | null;
     timestamp?: string | null;
 }
-
-const MOCK_DATA_EXTENDED = {
-    strategies: [] as Strategy[],
-    positions: [
-        {
-            id: 'pos-1',
-            market: 'ETH-USD',
-            size: { token: '3.6030', symbol: 'ETH', usd: '10,509.04' },
-            entryPrice: '2,837.8',
-            oraclePrice: '2,916.7',
-            pnl: { value: '+284.37', percent: '+2.78%', isPositive: true },
-            liqPrice: '1,962.8',
-            funding: '-16.28',
-            mm: '265.88',
-            tpSl: null,
-        },
-        {
-            id: 'pos-2',
-            market: 'BTC-USD',
-            size: { token: '0.17893', symbol: 'BTC', usd: '15,623.38' },
-            entryPrice: '86,269',
-            oraclePrice: '87,316',
-            pnl: { value: '-187.27', percent: '-1.21%', isPositive: false },
-            liqPrice: '104,871',
-            funding: '29.71',
-            mm: '395.27',
-            tpSl: null,
-        },
-    ] as Position[],
-    openOrders: [
-        {
-            id: 'ord-1',
-            market: 'BTC-USD',
-            type: 'Limit',
-            direction: 'Open Long',
-            directionType: 'long',
-            filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
-            total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
-            price: '87,267',
-            reduceOnly: 'No',
-            trigger: '-',
-            time: '2025-12-25 13:16:20',
-            expires: 'Expires in 30 days',
-        },
-    ] as OpenOrder[],
-    orderHistory: [
-        {
-            id: 'hist-1',
-            market: 'BTC-USD',
-            type: 'Limit',
-            direction: 'Open Long',
-            filled: { token: '0.00000', symbol: 'BTC', usd: '0.00' },
-            total: { token: '0.00012', symbol: 'BTC', usd: '10.47' },
-            price: '87,267',
-            reduceOnly: 'No',
-            status: 'Open',
-            time: '2025-12-25 13:16:20',
-        },
-        {
-            id: 'hist-2',
-            market: 'ETH-USD',
-            type: 'Market',
-            direction: 'Close Long',
-            filled: { token: '1.9800', symbol: 'ETH', usd: null },
-            total: { token: '1.9800', symbol: 'ETH', usd: null },
-            price: 'Market',
-            reduceOnly: 'Yes',
-            status: 'Filled',
-            time: '2025-12-19 07:58:53',
-        },
-    ] as OrderHistory[],
-    tradeHistory: [
-        {
-            id: 'trade-1',
-            market: 'ETH-USD',
-            type: 'Market',
-            direction: 'Close Long',
-            filledSize: { token: '1.9800', symbol: 'ETH', usd: '5,780.02' },
-            filledPrice: '2,919.2',
-            fees: '$1.73',
-            time: '2025-12-19 07:58:53',
-        },
-    ] as TradeHistory[],
-    pnl: [
-        {
-            id: 'pnl-1',
-            market: 'SOL-USD',
-            direction: 'Long',
-            size: { token: '152.500', symbol: 'SOL', usd: '19,619.39' },
-            avgEntry: '127.68',
-            avgExit: '128.65',
-            closedPnl: { value: '+$143.53', percent: '+0.74%', isPositive: true },
-            fees: '$6.79',
-            funding: '$2.25',
-            duration: '17h 54m',
-            openTime: '2025-12-16 22:58:37',
-            closeTime: '2025-12-17 16:53:08',
-        },
-    ] as PnL[],
-};
-
-const MOCK_DATA_VARIATIONAL = {
-    strategies: [],
-    positions: [
-        {
-            id: 'pos-variational-1',
-            market: 'Variational Omni Exchange:BTC-USD',
-            size: { token: '0.5000', symbol: 'BTC', usd: '43,500.00' },
-            entryPrice: '87,000',
-            oraclePrice: '87,000',
-            pnl: { value: '0.00', percent: '0.00%', isPositive: true },
-            liqPrice: '75,000',
-            funding: '12.50',
-            mm: '1000.00',
-            tpSl: { tp: '90,000', sl: '85,000' },
-        }
-    ] as Position[],
-    openOrders: [],
-    orderHistory: [],
-    tradeHistory: [],
-    pnl: []
-};
 
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
@@ -804,19 +687,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
     }), [normalizedStrategies, snapshotPositions, openOrdersFromApi, tradeHistoryFromApi]);
 
     // 1. Select Data Source
-    const isVariational = activeExchange?.id === 'variational-omni';
-    const currentMockData = useMemo(
-        () => (isVariational ? MOCK_DATA_VARIATIONAL : MOCK_DATA_EXTENDED),
-        [isVariational],
-    );
-    const currentData = useMemo(
-        () => ({
-            ...currentMockData,
-            ...(credentialId ? snapshotData : {}),
-            strategies: normalizedStrategies,
-        }),
-        [credentialId, snapshotData, currentMockData, normalizedStrategies],
-    );
+    const currentData = snapshotData;
 
     // 2. Real-time Price Subscription for Positions - USE ORDERBOOK LIKE TradeOrderbook.tsx
     useEffect(() => {
@@ -941,10 +812,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 header: 'Actions',
                 accessor: 'actions',
                 render: (row: Strategy) => (
-                    <div className="flex space-x-2">
-                        <button className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors">
-                            Config
-                        </button>
+                    <div className="flex items-center gap-2">
                         {row.status === 'Running' ? (
                             <button
                                 onClick={() => handleStrategyStop(row)}
@@ -962,14 +830,31 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                                 {strategyActionId === row.id ? 'Starting...' : 'Resume'}
                             </button>
                         )}
-                        <button
-                            onClick={() => handleStrategyDelete(row)}
-                            disabled={strategyActionId === row.id}
-                            className="px-2 py-1 bg-bg-hover hover:bg-bg-hoverAlt rounded-xl text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                            aria-label="Delete strategy"
-                        >
-                            <Trash2 className="w-3 h-3" />
-                        </button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="text-text-muted hover:text-text-primary hover:bg-bg-hover"
+                                    aria-label="Strategy actions"
+                                >
+                                    <MoreHorizontal className="w-4 h-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="bg-bg-primary border-border">
+                                <DropdownMenuItem className="text-xs text-text-secondary">
+                                    Config
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="text-xs text-short focus:text-short"
+                                    onClick={() => handleStrategyDelete(row)}
+                                    disabled={strategyActionId === row.id}
+                                >
+                                    <Trash2 className="w-3 h-3 mr-2" />
+                                    Delete
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 )
             }
@@ -1301,28 +1186,42 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                             {strategyError}
                         </div>
                     )}
-                    <table className="w-full text-left text-xs ">
-                        <thead className=" bg-bg-primary sticky top-0 z-10 text-text-muted text-2xs font-medium ">
-                            <tr>
+                    {activePanel === 'strategies' && (
+                        <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
+                            <span className="text-2xs text-text-muted">Manage your strategies or create a new one.</span>
+                            <Button
+                                asChild
+                                className="h-8 px-3 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                            >
+                                <Link to="/execution">Create a strategy</Link>
+                            </Button>
+                        </div>
+                    )}
+                    <Table className="w-full text-left text-xs">
+                        <TableHeader className="bg-bg-primary sticky top-0 z-10">
+                            <TableRow>
                                 {activeColumns.map((col: any, index: number) => (
-                                    <th key={index} className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}>
+                                    <TableHead
+                                        key={index}
+                                        className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap text-text-muted text-2xs ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
+                                    >
                                         {col.header}
-                                    </th>
+                                    </TableHead>
                                 ))}
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-bg-border">
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody className="divide-y divide-bg-border">
                             {activeData.map((row: any) => (
-                                <tr key={row.id} className="hover:bg-bg-hover transition-colors">
+                                <TableRow key={row.id} className="transition-colors">
                                     {activeColumns.map((col: any, index: number) => (
-                                        <td key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
+                                        <TableCell key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
                                             {col.render ? col.render(row) : row[col.accessor]}
-                                        </td>
+                                        </TableCell>
                                     ))}
-                                </tr>
+                                </TableRow>
                             ))}
-                        </tbody>
-                    </table>
+                        </TableBody>
+                    </Table>
                     {activeData.length === 0 && (
                         <div className="flex flex-col items-center justify-center h-32 text-text-muted">
                             <Inbox className="w-10 h-10 mb-2 opacity-30" />
@@ -1334,126 +1233,159 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
             </TablePanel>
 
             {/* TP/SL Modal */}
-            <Modal
-                isOpen={tpSlModal.isOpen}
-                onClose={closeTpSlModal}
-                title="Set TP/SL"
-                subtitle={tpSlModal.position ? `${tpSlModal.position.market} • ${tpSlModal.position.size.token} ${tpSlModal.position.size.symbol}` : ''}
-                size="sm"
-                footer={
-                    <>
-                        <ModalButton variant="secondary" onClick={closeTpSlModal}>
-                            Cancel
-                        </ModalButton>
-                        <ModalButton variant="primary" onClick={handleTpSlSave}>
-                            Save
-                        </ModalButton>
-                    </>
-                }
-            >
-                <div className="flex flex-col gap-4">
-                    {/* Current Price Reference */}
-                    {tpSlModal.position && (
-                        <div className="flex justify-between items-center text-2xs bg-bg-hover rounded-lg px-3 py-2">
-                            <span className="text-text-muted">Entry Price</span>
-                            <span className="text-text-primary font-medium">{tpSlModal.position.entryPrice}</span>
-                        </div>
-                    )}
+            <Dialog open={tpSlModal.isOpen} onOpenChange={(open) => !open && closeTpSlModal()}>
+                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">Set TP/SL</DialogTitle>
+                        {tpSlModal.position && (
+                            <DialogDescription className="text-text-muted text-xs">
+                                {tpSlModal.position.market} • {tpSlModal.position.size.token} {tpSlModal.position.size.symbol}
+                            </DialogDescription>
+                        )}
+                    </DialogHeader>
+                    <div className="flex flex-col gap-4">
+                        {/* Current Price Reference */}
+                        {tpSlModal.position && (
+                            <div className="flex justify-between items-center text-2xs bg-bg-hover rounded-lg px-3 py-2">
+                                <span className="text-text-muted">Entry Price</span>
+                                <span className="text-text-primary font-medium">{tpSlModal.position.entryPrice}</span>
+                            </div>
+                        )}
 
-                    {/* TP/SL Inputs */}
-                    <ModalDualInput
-                        label1="Take Profit"
-                        label2="Stop Loss"
-                        value1={tpSlModal.tp}
-                        value2={tpSlModal.sl}
-                        onChange1={(val) => setTpSlModal(prev => ({ ...prev, tp: val }))}
-                        onChange2={(val) => setTpSlModal(prev => ({ ...prev, sl: val }))}
-                        placeholder1="Price"
-                        placeholder2="Price"
-                        color1="long"
-                        color2="short"
-                    />
-
-                    {/* Quick Percentage Buttons */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="flex flex-col gap-1.5">
-                            <span className="text-3xs text-text-muted">TP %</span>
-                            <div className="flex gap-1">
-                                {[1, 2, 5, 10].map((pct) => (
-                                    <button
-                                        key={`tp-${pct}`}
-                                        onClick={() => {
-                                            const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
-                                            setTpSlModal(prev => ({ ...prev, tp: (entry * (1 + pct / 100)).toFixed(2) }));
-                                        }}
-                                        className="flex-1 px-1.5 py-1 bg-long/10 hover:bg-long/20 text-long rounded text-3xs font-medium transition-colors"
-                                    >
-                                        +{pct}%
-                                    </button>
-                                ))}
+                        {/* TP/SL Inputs */}
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-2xs font-medium text-long">Take Profit</label>
+                                <Input
+                                    value={tpSlModal.tp}
+                                    onChange={(e) => setTpSlModal(prev => ({ ...prev, tp: e.target.value }))}
+                                    placeholder="Price"
+                                    className="h-8 text-xs text-right bg-bg-input border-border focus-visible:ring-0 focus-visible:border-long"
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-2xs font-medium text-short">Stop Loss</label>
+                                <Input
+                                    value={tpSlModal.sl}
+                                    onChange={(e) => setTpSlModal(prev => ({ ...prev, sl: e.target.value }))}
+                                    placeholder="Price"
+                                    className="h-8 text-xs text-right bg-bg-input border-border focus-visible:ring-0 focus-visible:border-short"
+                                />
                             </div>
                         </div>
-                        <div className="flex flex-col gap-1.5">
-                            <span className="text-3xs text-text-muted">SL %</span>
-                            <div className="flex gap-1">
-                                {[1, 2, 5, 10].map((pct) => (
-                                    <button
-                                        key={`sl-${pct}`}
-                                        onClick={() => {
-                                            const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
-                                            setTpSlModal(prev => ({ ...prev, sl: (entry * (1 - pct / 100)).toFixed(2) }));
-                                        }}
-                                        className="flex-1 px-1.5 py-1 bg-short/10 hover:bg-short/20 text-short rounded text-3xs font-medium transition-colors"
-                                    >
-                                        -{pct}%
-                                    </button>
-                                ))}
+
+                        {/* Quick Percentage Buttons */}
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-3xs text-text-muted">TP %</span>
+                                <div className="flex gap-1">
+                                    {[1, 2, 5, 10].map((pct) => (
+                                        <button
+                                            key={`tp-${pct}`}
+                                            onClick={() => {
+                                                const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
+                                                setTpSlModal(prev => ({ ...prev, tp: (entry * (1 + pct / 100)).toFixed(2) }));
+                                            }}
+                                            className="flex-1 px-1.5 py-1 bg-long/10 hover:bg-long/20 text-long rounded text-3xs font-medium transition-colors"
+                                        >
+                                            +{pct}%
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-3xs text-text-muted">SL %</span>
+                                <div className="flex gap-1">
+                                    {[1, 2, 5, 10].map((pct) => (
+                                        <button
+                                            key={`sl-${pct}`}
+                                            onClick={() => {
+                                                const entry = parseFloat(tpSlModal.position?.entryPrice.replace(/,/g, '') || '0');
+                                                setTpSlModal(prev => ({ ...prev, sl: (entry * (1 - pct / 100)).toFixed(2) }));
+                                            }}
+                                            className="flex-1 px-1.5 py-1 bg-short/10 hover:bg-short/20 text-short rounded text-3xs font-medium transition-colors"
+                                        >
+                                            -{pct}%
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-2">
+                            <Button
+                                variant="secondary"
+                                className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                                onClick={closeTpSlModal}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                className="h-8 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                                onClick={handleTpSlSave}
+                            >
+                                Save
+                            </Button>
                         </div>
                     </div>
-                </div>
-            </Modal>
+                </DialogContent>
+            </Dialog>
 
             {/* Cancel All Confirmation */}
-            <Modal
-                isOpen={cancelAllConfirmOpen}
-                onClose={() => setCancelAllConfirmOpen(false)}
-                title="Cancel all open orders"
-                subtitle={marketParam ? `Market: ${marketParam}` : 'All markets'}
-                size="sm"
-                footer={
-                    <>
-                        <ModalButton variant="secondary" onClick={() => setCancelAllConfirmOpen(false)}>
+            <Dialog open={cancelAllConfirmOpen} onOpenChange={(open) => !open && setCancelAllConfirmOpen(false)}>
+                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">Cancel all open orders</DialogTitle>
+                        <DialogDescription className="text-text-muted text-xs">
+                            {marketParam ? `Market: ${marketParam}` : 'All markets'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="text-2xs text-text-muted">
+                        This will cancel all open orders{marketParam ? ` for ${marketParam}` : ''}.
+                    </div>
+                    <div className="flex justify-end gap-2 pt-3">
+                        <Button
+                            variant="secondary"
+                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            onClick={() => setCancelAllConfirmOpen(false)}
+                        >
                             Keep Orders
-                        </ModalButton>
-                        <ModalButton variant="primary" onClick={handleCancelAll} disabled={cancelAllLoading}>
+                        </Button>
+                        <Button
+                            className="h-8 text-xs bg-short text-black hover:bg-short/80"
+                            onClick={handleCancelAll}
+                            disabled={cancelAllLoading}
+                        >
                             {cancelAllLoading ? 'Canceling...' : 'Confirm Cancel'}
-                        </ModalButton>
-                    </>
-                }
-            >
-                <div className="text-2xs text-text-muted">
-                    This will cancel all open orders{marketParam ? ` for ${marketParam}` : ''}.
-                </div>
-            </Modal>
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {/* Reverse Confirmation */}
-            <Modal
-                isOpen={reverseConfirm.open}
-                onClose={() => setReverseConfirm({ open: false, row: null })}
-                title="Reverse position"
-                subtitle={reverseConfirm.row ? reverseConfirm.row.market : undefined}
-                size="sm"
-                footer={
-                    <>
-                        <ModalButton
+            <Dialog open={reverseConfirm.open} onOpenChange={(open) => !open && setReverseConfirm({ open: false, row: null })}>
+                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">Reverse position</DialogTitle>
+                        {reverseConfirm.row && (
+                            <DialogDescription className="text-text-muted text-xs">
+                                {reverseConfirm.row.market}
+                            </DialogDescription>
+                        )}
+                    </DialogHeader>
+                    <div className="text-2xs text-text-muted">
+                        This will close and reverse the position at market (2x size).
+                    </div>
+                    <div className="flex justify-end gap-2 pt-3">
+                        <Button
                             variant="secondary"
+                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
                             onClick={() => setReverseConfirm({ open: false, row: null })}
                         >
                             Cancel
-                        </ModalButton>
-                        <ModalButton
-                            variant="primary"
+                        </Button>
+                        <Button
+                            className="h-8 text-xs bg-short text-black hover:bg-short/80"
                             onClick={async () => {
                                 if (reverseConfirm.row) {
                                     await handleReverse(reverseConfirm.row);
@@ -1462,14 +1394,10 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                             }}
                         >
                             Reverse
-                        </ModalButton>
-                    </>
-                }
-            >
-                <div className="text-2xs text-text-muted">
-                    This will close and reverse the position at market (2x size).
-                </div>
-            </Modal>
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </>
     );
 };

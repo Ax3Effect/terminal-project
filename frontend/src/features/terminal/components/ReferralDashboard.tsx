@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { ClipboardCopy, Fingerprint, Users, Lock } from 'lucide-react';
-import { REFERRAL_TIERS, MOCK_CODES } from '../data/constants';
+import { REFERRAL_TIERS } from '../data/constants';
+import type { InviteCode } from '../types/types';
 
 const ReferralDashboard = () => {
     const [simulatorVol, setSimulatorVol] = useState(10000000); // 10M default
     const protocolFee = 0.0005; // 5 bps
+    const inviteCodes: InviteCode[] = [];
 
     return (
         <div className="page-container-padded">
@@ -60,23 +62,29 @@ const ReferralDashboard = () => {
                                 </h3>
                             </div>
                             <div className="p-4 space-y-3">
-                                {MOCK_CODES.map((invite, idx) => (
-                                    <div key={idx} className="flex items-center justify-between p-4 border border-border   bg-bg-primary hover:border-border-500/30 transition-colors group">
-                                        <div className="flex flex-col">
-                                            <code className={`  text-sm  ${invite.status === 'used' ? 'text-text-tertiary line-through' : 'text-white'}`}>
-                                                {invite.code}
-                                            </code>
-                                            <span className=" text-2xs text-text-tertiary mt-1">Generated: {invite.generatedAt}</span>
-                                        </div>
-                                        {invite.status === 'active' ? (
-                                            <button className="text-xs bg-brand-900/20 text-brand-400 hover:bg-brand-500 hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
-                                                <ClipboardCopy className="h-3 w-3" /> Copy
-                                            </button>
-                                        ) : (
-                                            <span className="text-xs text-gray-700   uppercase border border-border px-3 py-1 rounded">Expired</span>
-                                        )}
+                                {inviteCodes.length === 0 ? (
+                                    <div className="p-6 text-center text-xs text-text-muted">
+                                        No invite codes yet.
                                     </div>
-                                ))}
+                                ) : (
+                                    inviteCodes.map((invite, idx) => (
+                                        <div key={idx} className="flex items-center justify-between p-4 border border-border   bg-bg-primary hover:border-border-500/30 transition-colors group">
+                                            <div className="flex flex-col">
+                                                <code className={`  text-sm  ${invite.status === 'used' ? 'text-text-tertiary line-through' : 'text-white'}`}>
+                                                    {invite.code}
+                                                </code>
+                                                <span className=" text-2xs text-text-tertiary mt-1">Generated: {invite.generatedAt}</span>
+                                            </div>
+                                            {invite.status === 'active' ? (
+                                                <button className="text-xs bg-brand-900/20 text-brand-400 hover:bg-brand-500 hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
+                                                    <ClipboardCopy className="h-3 w-3" /> Copy
+                                                </button>
+                                            ) : (
+                                                <span className="text-xs text-gray-700   uppercase border border-border px-3 py-1 rounded">Expired</span>
+                                            )}
+                                        </div>
+                                    ))
+                                )}
                             </div>
                         </div>
 

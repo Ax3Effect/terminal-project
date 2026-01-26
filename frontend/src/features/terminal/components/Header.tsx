@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
+import { Link } from '@tanstack/react-router';
 import { ChevronDown } from 'lucide-react';
 import { NAV_ITEMS } from '../data/constants';
 
 interface HeaderProps {
     activeTab: string;
-    setActiveTab: (tab: string) => void;
     onLogout: () => void;
     userLabel?: string;
 }
@@ -16,7 +16,18 @@ const EXECUTION_SUBMENU = [
     { id: 'funding-arb', label: 'Funding Arbitrage' },
 ];
 
-const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) => {
+const TAB_PATHS: Record<string, string> = {
+    trade: '/trade',
+    funding: '/funding',
+    factory: '/execution',
+    'hedged-mm': '/execution/hedged-mm',
+    'funding-arb': '/execution/funding-arb',
+    portfolio: '/portfolio',
+    agency: '/agency',
+    keys: '/keys',
+};
+
+const Header = ({ activeTab, onLogout, userLabel }: HeaderProps) => {
     const [showExecutionDropdown, setShowExecutionDropdown] = useState(false);
     const executionDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -64,19 +75,17 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
                                 {showExecutionDropdown && (
                                     <div className="absolute top-full left-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl overflow-hidden min-w-[200px] z-[100]">
                                         {EXECUTION_SUBMENU.map((subItem) => (
-                                            <button
+                                            <Link
                                                 key={subItem.id}
-                                                onClick={() => {
-                                                    setActiveTab(subItem.id);
-                                                    setShowExecutionDropdown(false);
-                                                }}
-                                                className={`w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-bg-hover transition-colors ${activeTab === subItem.id
+                                                to={TAB_PATHS[subItem.id] ?? '/execution'}
+                                                onClick={() => setShowExecutionDropdown(false)}
+                                                className={`block w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-bg-hover transition-colors ${activeTab === subItem.id
                                                     ? 'text-brand-400 bg-bg-hover'
                                                     : 'text-text-secondary'
                                                     }`}
                                             >
                                                 {subItem.label}
-                                            </button>
+                                            </Link>
                                         ))}
                                     </div>
                                 )}
@@ -86,29 +95,29 @@ const Header = ({ activeTab, setActiveTab, onLogout, userLabel }: HeaderProps) =
 
                     // Regular nav items
                     return (
-                        <button
+                        <Link
                             key={item.id}
-                            onClick={() => setActiveTab(item.id)}
+                            to={TAB_PATHS[item.id] ?? '/trade'}
                             className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === item.id
                                 ? 'text-text-primary border-text-muted'
                                 : 'text-text-muted border-transparent hover:text-text-secondary'
                                 }`}
                         >
                             {item.label}
-                        </button>
+                        </Link>
                     );
                 })}
 
                 {/* Keys - Simple nav item */}
-                <button
-                    onClick={() => setActiveTab('keys')}
+                <Link
+                    to={TAB_PATHS.keys}
                     className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === 'keys'
                         ? 'text-text-primary border-text-muted'
                         : 'text-text-muted border-transparent hover:text-text-secondary'
                         }`}
                 >
                     Keys
-                </button>
+                </Link>
             </nav>
 
             {/* Right: User & Disconnect */}
