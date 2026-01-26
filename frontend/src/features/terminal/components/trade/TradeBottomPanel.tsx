@@ -114,6 +114,7 @@ interface TradeBottomPanelProps {
     activeExchange: ExchangeAccount;
     credentialId?: string | null;
     activeTicker?: { pair: string };
+    onSelectMarket?: (market: string) => void;
 }
 
 interface SnapshotBalance {
@@ -225,7 +226,7 @@ const requestWithAuth = async <T,>(
     return response.json() as Promise<T>;
 };
 
-const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeBottomPanelProps) => {
+const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelectMarket }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
@@ -867,7 +868,16 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker }: TradeB
                 render: (row: Position) => {
                     // Strip exchange prefix like "Variational Omni Exchange:" or "Extended Exchange:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
-                    return market;
+                    return onSelectMarket ? (
+                        <button
+                            onClick={() => onSelectMarket(market)}
+                            className="text-text-primary hover:text-brand-400 underline-offset-4 hover:underline transition-colors"
+                        >
+                            {market}
+                        </button>
+                    ) : (
+                        market
+                    );
                 }
             },
             {

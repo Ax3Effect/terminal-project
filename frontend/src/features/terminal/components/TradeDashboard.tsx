@@ -76,15 +76,59 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         };
     }, [activeTicker, exchangeAccounts]);
 
-    const isReady = Boolean(activeExchange && activeTicker);
-    const safeExchange = activeExchange ?? exchangeAccounts[0];
-    const safeTicker = activeTicker ?? tickers[0];
+    const handleMarketSelect = (market: string) => {
+        if (!market) return;
+        const normalized = market.replace(/[-_:]?PERP$/i, '').toUpperCase();
+        const marketKey = normalized.replace('-', '/');
+        const marketDash = marketKey.replace('/', '-');
+        const match = tickers.find((t) => {
+            const pairKey = t.pair.toUpperCase().replace('-PERP', '').replace('-', '/');
+            const pairDash = pairKey.replace('/', '-');
+            return pairKey === marketKey || pairDash === marketDash;
+        });
+        if (match) {
+            setActiveTicker(match);
+            return;
+        }
+        setActiveTicker({
+            pair: marketKey,
+            price: '0.00',
+            change: 0,
+            side: 'LONG',
+            volume: '0',
+            funding: '0.0000%',
+            oi: '0',
+        });
+    };
 
-    const Placeholder = ({ label }: { label: string }) => (
-        <div className="h-full w-full bg-bg-primary border border-border rounded-xl flex items-center justify-center text-2xs text-text-muted animate-pulse">
-            {label}
-        </div>
-    );
+    const fallbackExchange: ExchangeAccount = {
+        id: 'extended',
+        name: 'Extended',
+        status: 'disconnected',
+        equity: 0,
+        uPnl: 0,
+        rPnl: 0,
+        pointsLabel: '',
+        pointsValue: '',
+        color: 'text-text-muted',
+        balance: '$0.00',
+        apiKey: null,
+        bias: undefined,
+        logoFile: '/exchanges/ExtendedTerminalLogoMini.png',
+    };
+
+    const fallbackTicker: TickerRow = {
+        pair: 'BTC-USD',
+        price: '0.00',
+        change: 0,
+        side: 'LONG',
+        volume: '0',
+        funding: '0.0000%',
+        oi: '0',
+    };
+
+    const safeExchange = activeExchange ?? exchangeAccounts[0] ?? fallbackExchange;
+    const safeTicker = activeTicker ?? tickers[0] ?? fallbackTicker;
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
@@ -114,31 +158,19 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                             {/* Chart with Header */}
                             <div className="flex-1 min-w-0 h-full flex flex-col">
                                 {/* Header - matches chart width */}
-                                {isReady ? (
-                                    <TradeHeader
-                                        activeExchange={safeExchange}
-                                        setActiveExchange={setActiveExchange}
-                                        activeTicker={safeTicker}
-                                        setActiveTicker={setActiveTicker}
-                                        tickers={tickers}
-                                        exchangeAccounts={exchangeAccounts}
-                                    />
-                                ) : (
-                                    <div className="h-12 bg-bg-primary border border-border rounded-xl flex items-center px-3 text-2xs text-text-muted">
-                                        {exchangeAccounts.length ? 'Loading market data…' : 'Connect an exchange to start trading'}
-                                    </div>
-                                )}
-                                {isReady ? (
-                                    <TradeChart
-                                        activeExchange={safeExchange}
-                                        activeTicker={safeTicker}
-                                        credentialId={selectedCredentialId}
-                                    />
-                                ) : (
-                                    <div className="flex-1 min-h-0 mt-1">
-                                        <Placeholder label="Chart loading" />
-                                    </div>
-                                )}
+                                <TradeHeader
+                                    activeExchange={safeExchange}
+                                    setActiveExchange={setActiveExchange}
+                                    activeTicker={safeTicker}
+                                    setActiveTicker={setActiveTicker}
+                                    tickers={tickers}
+                                    exchangeAccounts={exchangeAccounts}
+                                />
+                                <TradeChart
+                                    activeExchange={safeExchange}
+                                    activeTicker={safeTicker}
+                                    credentialId={selectedCredentialId}
+                                />
                             </div>
 
                             {/* Orderbook - visible on xl+ screens */}
@@ -146,14 +178,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                 className="hidden xl:flex h-full flex-col min-h-0 shrink-0"
                                 style={{ width: 'clamp(240px, 18vw, 340px)' }}
                             >
-                                {isReady ? (
-                                    <TradeOrderbook
-                                        activeExchange={safeExchange}
-                                        activeTicker={safeTicker}
-                                    />
-                                ) : (
-                                    <Placeholder label="Orderbook loading" />
-                                )}
+                                <TradeOrderbook
+                                    activeExchange={safeExchange}
+                                    activeTicker={safeTicker}
+                                />
                             </div>
                         </div>
                     </Panel>
@@ -166,15 +194,12 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
-                            {isReady ? (
-                                <TradeBottomPanel
-                                    activeExchange={safeExchange}
-                                    credentialId={selectedCredentialId}
-                                    activeTicker={safeTicker}
-                                />
-                            ) : (
-                                <Placeholder label="Strategies loading" />
-                            )}
+                            <TradeBottomPanel
+                                activeExchange={safeExchange}
+                                credentialId={selectedCredentialId}
+                                activeTicker={safeTicker}
+                                onSelectMarket={handleMarketSelect}
+                            />
                         </div>
                     </Panel>
                 </Group>
@@ -187,28 +212,20 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
             >
                 {/* Order Form - takes available space */}
                 <div className="flex-1 min-h-0 overflow-hidden">
-                    {isReady ? (
-                        <TradeOrderForm
-                            activeTicker={safeTicker}
-                            activeExchange={safeExchange}
-                            selectedCredentialId={selectedCredentialId}
-                        />
-                    ) : (
-                        <Placeholder label="Order form loading" />
-                    )}
+                    <TradeOrderForm
+                        activeTicker={safeTicker}
+                        activeExchange={safeExchange}
+                        selectedCredentialId={selectedCredentialId}
+                    />
                 </div>
 
                 {/* Balance - fixed height at bottom */}
                 <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
-                    {isReady ? (
-                        <TradeBalance
-                            activeExchange={safeExchange}
-                            selectedCredentialId={selectedCredentialId}
-                            onCredentialChange={setSelectedCredentialId}
-                        />
-                    ) : (
-                        <Placeholder label="Account loading" />
-                    )}
+                    <TradeBalance
+                        activeExchange={safeExchange}
+                        selectedCredentialId={selectedCredentialId}
+                        onCredentialChange={setSelectedCredentialId}
+                    />
                 </div>
             </div>
         </div>
