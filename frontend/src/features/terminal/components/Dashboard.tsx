@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
-    ChevronDown,
+    Check,
     ChevronRight,
+    ChevronsUpDown,
     Database,
     Cpu,
     TrendingUp,
@@ -10,6 +11,27 @@ import {
     Key,
     Server
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList
+} from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue
+} from '@/components/ui/select';
 import Portfolio from './portfolio/Portfolio';
 import Header from './Header';
 import { StatusBar } from './StatusBar';
@@ -32,7 +54,22 @@ interface ExchangeCredential {
 
 interface MarketInfo {
     symbol: string;
+    openInterest?: number;
 }
+
+interface ExtendedMarketInfo {
+    name: string;
+    marketStats?: {
+        openInterest?: string | number;
+    };
+}
+
+const toNumber = (value: string | number | undefined): number => {
+    if (value === undefined) return 0;
+    if (typeof value === 'number') return value;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
 
 const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
     const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
@@ -94,19 +131,18 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
     const [wizardMarkets, setWizardMarkets] = useState<MarketInfo[]>([]);
     const [wizardLoading, setWizardLoading] = useState(false);
     const [wizardMarketOpen, setWizardMarketOpen] = useState(false);
-    const [wizardMarketSearch, setWizardMarketSearch] = useState('');
-
-    const wizardMarketSearchValue = wizardMarketSearch.trim().toLowerCase();
     const wizardMarketsSorted = useMemo(
         () => [...wizardMarkets].sort((a, b) => a.symbol.localeCompare(b.symbol)),
         [wizardMarkets],
     );
-    const wizardMarketsFiltered = useMemo(() => {
-        if (!wizardMarketSearchValue) return wizardMarketsSorted;
-        return wizardMarketsSorted.filter((market) =>
-            market.symbol.toLowerCase().includes(wizardMarketSearchValue),
+    const wizardTopMarkets = useMemo(() => {
+        const sortedByOi = [...wizardMarkets].sort(
+            (a, b) => (b.openInterest ?? 0) - (a.openInterest ?? 0),
         );
-    }, [wizardMarketsSorted, wizardMarketSearchValue]);
+        const hasOi = sortedByOi.some((market) => (market.openInterest ?? 0) > 0);
+        if (hasOi) return sortedByOi.slice(0, 8);
+        return wizardMarketsSorted.slice(0, 8);
+    }, [wizardMarkets, wizardMarketsSorted]);
 
     const venueToSlug = (venue: string) => {
         const normalized = venue.toLowerCase();
@@ -170,7 +206,27 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                     `/api/v1/exchanges/${wizardExchange}/markets`,
                 );
                 if (!active) return;
-                setWizardMarkets(marketResponse.items ?? []);
+                let markets = marketResponse.items ?? [];
+                if (wizardExchange === 'extended') {
+                    try {
+                        const extendedResponse = await fetchWithAuth<{ data?: ExtendedMarketInfo[] }>(
+                            '/api/v1/extended/info/markets',
+                        );
+                        const oiMap = new Map(
+                            (extendedResponse.data ?? []).map((market) => [
+                                market.name,
+                                toNumber(market.marketStats?.openInterest),
+                            ]),
+                        );
+                        markets = markets.map((market) => ({
+                            ...market,
+                            openInterest: oiMap.get(market.symbol),
+                        }));
+                    } catch {
+                        // Ignore OI enrich failures, keep base list.
+                    }
+                }
+                setWizardMarkets(markets);
             } catch (err) {
                 if (!active) return;
                 const message = err instanceof Error ? err.message : 'Failed to load markets';
@@ -402,154 +458,192 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                         </div>
 
                         <div className="p-8">
-                            <div className="flex gap-8 mb-8">
-                                <div className="w-1/3">
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Primary Venue</label>
-                                    <div className="p-3 bg-bg-primary border border-border rounded-xl text-white font-bold flex items-center gap-2">
-                                        <Database className="w-4 h-4 text-brand-500" /> {showWizard.venues[0]}
-                                    </div>
-                                </div>
-                                <div className="w-1/3">
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Hedge Venue</label>
-                                    <div className="p-3 bg-bg-primary border border-border rounded-xl text-white font-bold flex items-center gap-2">
-                                        <Server className="w-4 h-4 text-text-muted" /> {showWizard.venues[1] || 'Internal Pool'}
-                                    </div>
-                                </div>
-                                <div className="w-1/3">
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Execution</label>
-                                    <div className="p-3 bg-bg-primary border border-border rounded-xl text-white font-bold flex items-center gap-2">
-                                        <Cpu className="w-4 h-4 text-brand-500" /> {showWizard.infraReq}
-                                    </div>
-                                </div>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
+                                    <CardHeader className="pb-2">
+                                        <CardTitle className="text-xs text-text-muted uppercase">Primary Venue</CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="pt-0">
+                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
+                                            <Database className="w-4 h-4 text-brand-500" /> {showWizard.venues[0]}
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
+                                    <CardHeader className="pb-2">
+                                        <CardTitle className="text-xs text-text-muted uppercase">Hedge Venue</CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="pt-0">
+                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
+                                            <Server className="w-4 h-4 text-text-muted" /> {showWizard.venues[1] || 'Internal Pool'}
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
+                                    <CardHeader className="pb-2">
+                                        <CardTitle className="text-xs text-text-muted uppercase">Execution</CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="pt-0">
+                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
+                                            <Cpu className="w-4 h-4 text-brand-500" /> {showWizard.infraReq}
+                                        </div>
+                                    </CardContent>
+                                </Card>
                             </div>
+
+                            <Separator className="my-6 bg-border" />
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Exchange</label>
-                                    <select
+                                    <Select
                                         value={wizardExchange}
-                                        onChange={(event) => {
-                                            setWizardExchange(event.target.value);
+                                        onValueChange={(value) => {
+                                            setWizardExchange(value);
                                             setWizardCredentialId('');
                                             setWizardMarket('');
                                         }}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
                                     >
-                                        {exchangeOptions.map((option) => (
-                                            <option key={option.slug} value={option.slug}>
-                                                {option.name}{option.status !== 'connected' ? ' (disconnected)' : ''}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        <SelectTrigger className="w-full h-11 bg-bg-primary border-border text-white">
+                                            <SelectValue placeholder="Select exchange" />
+                                        </SelectTrigger>
+                                        <SelectContent className="bg-bg-dropdown border-border text-white">
+                                            {exchangeOptions.map((option) => (
+                                                <SelectItem key={option.slug} value={option.slug}>
+                                                    {option.name}{option.status !== 'connected' ? ' (disconnected)' : ''}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">API Credential</label>
-                                    <select
-                                        value={wizardCredentialId}
-                                        onChange={(event) => setWizardCredentialId(event.target.value)}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                    <Select
+                                        value={wizardCredentialId || undefined}
+                                        onValueChange={(value) => setWizardCredentialId(value)}
                                     >
-                                        <option value="">Select credential</option>
-                                        {wizardCredentials
-                                            .filter((credential) => credential.exchange_slug === wizardExchange)
-                                            .map((credential) => (
-                                                <option key={credential.id} value={credential.id}>
-                                                    {credential.label || credential.api_key_hint || credential.id.slice(0, 6)}
-                                                </option>
-                                            ))}
-                                    </select>
+                                        <SelectTrigger className="w-full h-11 bg-bg-primary border-border text-white">
+                                            <SelectValue placeholder="Select credential" />
+                                        </SelectTrigger>
+                                        <SelectContent className="bg-bg-dropdown border-border text-white">
+                                            {wizardCredentials
+                                                .filter((credential) => credential.exchange_slug === wizardExchange)
+                                                .map((credential) => (
+                                                    <SelectItem key={credential.id} value={credential.id}>
+                                                        {credential.label || credential.api_key_hint || credential.id.slice(0, 6)}
+                                                    </SelectItem>
+                                                ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Market</label>
-                                    <div className="relative">
-                                        <button
-                                            type="button"
-                                            onClick={() => setWizardMarketOpen((open) => !open)}
-                                            className="w-full flex items-center justify-between bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
-                                        >
-                                            <span className={wizardMarket ? 'text-white' : 'text-text-muted'}>
-                                                {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
-                                            </span>
-                                            <ChevronDown
-                                                className={`w-4 h-4 text-text-muted transition-transform ${wizardMarketOpen ? 'rotate-180' : ''}`}
-                                            />
-                                        </button>
-                                        {wizardMarketOpen && (
-                                            <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border shadow-xl z-40 max-h-64 overflow-y-auto">
-                                                <div className="sticky top-0 bg-bg-dropdown border-b border-border p-2">
-                                                    <input
-                                                        value={wizardMarketSearch}
-                                                        onChange={(event) => setWizardMarketSearch(event.target.value)}
-                                                        placeholder="Search markets"
-                                                        className="w-full px-2.5 py-1.5 text-xs bg-bg-input border border-border rounded-md text-text-primary placeholder:text-text-muted"
-                                                    />
-                                                </div>
-                                                <div className="py-1">
-                                                    {wizardLoading && (
-                                                        <div className="px-3 py-2 text-xs text-text-muted">Loading markets…</div>
+                                    <Popover open={wizardMarketOpen} onOpenChange={setWizardMarketOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                role="combobox"
+                                                aria-expanded={wizardMarketOpen}
+                                                className="w-full h-11 justify-between bg-bg-primary border-border text-white"
+                                            >
+                                                <span className={wizardMarket ? 'text-white' : 'text-text-muted'}>
+                                                    {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
+                                                </span>
+                                                <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0 bg-bg-dropdown border-border">
+                                            <Command className="bg-transparent text-white">
+                                                <CommandInput placeholder="Search markets" />
+                                                <CommandList>
+                                                    <CommandEmpty>
+                                                        {wizardLoading ? 'Loading markets…' : 'No matches'}
+                                                    </CommandEmpty>
+                                                    {!wizardLoading && wizardTopMarkets.length > 0 && (
+                                                        <CommandGroup heading="Top Markets">
+                                                            {wizardTopMarkets.map((market) => (
+                                                                <CommandItem
+                                                                    key={`top-${market.symbol}`}
+                                                                    value={market.symbol}
+                                                                    onSelect={(value) => {
+                                                                        setWizardMarket(value);
+                                                                        setWizardMarketOpen(false);
+                                                                    }}
+                                                                    className="text-text-secondary data-[selected=true]:bg-bg-hover data-[selected=true]:text-brand-400"
+                                                                >
+                                                                    <Check
+                                                                        className={`h-4 w-4 ${
+                                                                            wizardMarket === market.symbol ? 'opacity-100' : 'opacity-0'
+                                                                        }`}
+                                                                    />
+                                                                    {market.symbol}
+                                                                </CommandItem>
+                                                            ))}
+                                                        </CommandGroup>
                                                     )}
-                                                    {!wizardLoading && wizardMarketsFiltered.length === 0 && (
-                                                        <div className="px-3 py-2 text-xs text-text-muted">No matches</div>
+                                                    {!wizardLoading && (
+                                                        <CommandGroup heading="All Markets">
+                                                            {wizardMarketsSorted.map((market) => (
+                                                                <CommandItem
+                                                                    key={market.symbol}
+                                                                    value={market.symbol}
+                                                                    onSelect={(value) => {
+                                                                        setWizardMarket(value);
+                                                                        setWizardMarketOpen(false);
+                                                                    }}
+                                                                    className="text-text-secondary data-[selected=true]:bg-bg-hover data-[selected=true]:text-brand-400"
+                                                                >
+                                                                    <Check
+                                                                        className={`h-4 w-4 ${
+                                                                            wizardMarket === market.symbol ? 'opacity-100' : 'opacity-0'
+                                                                        }`}
+                                                                    />
+                                                                    {market.symbol}
+                                                                </CommandItem>
+                                                            ))}
+                                                        </CommandGroup>
                                                     )}
-                                                    {!wizardLoading &&
-                                                        wizardMarketsFiltered.map((market) => (
-                                                            <button
-                                                                key={market.symbol}
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setWizardMarket(market.symbol);
-                                                                    setWizardMarketOpen(false);
-                                                                    setWizardMarketSearch('');
-                                                                }}
-                                                                className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${
-                                                                    wizardMarket === market.symbol
-                                                                        ? 'text-brand-400 bg-bg-hover'
-                                                                        : 'text-text-secondary'
-                                                                }`}
-                                                            >
-                                                                {market.symbol}
-                                                            </button>
-                                                        ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
+                                                </CommandList>
+                                            </Command>
+                                        </PopoverContent>
+                                    </Popover>
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Budget (USDC)</label>
-                                    <input
+                                    <Input
                                         type="number"
                                         min="0"
                                         step="any"
                                         value={wizardBudget}
                                         onChange={(event) => setWizardBudget(event.target.value)}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                        className="h-11 bg-bg-primary border-border text-white"
                                         placeholder={showWizard.minCapital.toString()}
                                     />
                                 </div>
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Grid Levels</label>
-                                    <input
+                                    <Input
                                         type="number"
                                         min="2"
                                         max="12"
                                         value={wizardLevels}
                                         onChange={(event) => setWizardLevels(event.target.value)}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                        className="h-11 bg-bg-primary border-border text-white"
                                     />
                                 </div>
                                 <div>
                                     <label className="text-xs text-text-muted uppercase mb-2 block">Spacing (bps)</label>
-                                    <input
+                                    <Input
                                         type="number"
                                         min="1"
                                         step="1"
                                         value={wizardSpacing}
                                         onChange={(event) => setWizardSpacing(event.target.value)}
-                                        className="w-full bg-bg-primary border border-border px-3 py-3 text-sm text-white focus:border-border-500 focus:outline-none"
+                                        className="h-11 bg-bg-primary border-border text-white"
                                     />
                                 </div>
                             </div>
@@ -559,36 +653,43 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 <span>Min Req: ${showWizard.minCapital}</span>
                             </div>
 
-                            <div className="p-4 bg-brand-900/10 border border-border-500/10   text-sm text-gray-300">
-                                <p className="mb-2 font-bold text-white">Strategy Logic:</p>
-                                <p className="leading-relaxed">{showWizard.description}</p>
-                            </div>
+                            <Separator className="my-6 bg-border" />
+
+                            <Alert className="bg-brand-900/10 border-border-500/10 text-gray-300">
+                                <AlertDescription>
+                                    <p className="mb-2 font-semibold text-white">Strategy Logic</p>
+                                    <p className="leading-relaxed">{showWizard.description}</p>
+                                </AlertDescription>
+                            </Alert>
                             {wizardError && (
-                                <div className="mt-4 text-sm text-red-400 border border-red-500/30 bg-red-500/10 px-4 py-3">
-                                    {wizardError}
-                                </div>
+                                <Alert variant="destructive" className="mt-4 border-red-500/30 bg-red-500/10 text-red-200">
+                                    <AlertDescription>{wizardError}</AlertDescription>
+                                </Alert>
                             )}
                             {wizardSuccess && (
-                                <div className="mt-4 text-sm text-green-400 border border-green-500/30 bg-green-500/10 px-4 py-3">
-                                    {wizardSuccess}
-                                </div>
+                                <Alert className="mt-4 border-green-500/30 bg-green-500/10 text-green-200">
+                                    <AlertDescription>{wizardSuccess}</AlertDescription>
+                                </Alert>
                             )}
                         </div>
 
                         <div className="p-6 border-t border-border bg-dark-800 flex gap-4">
-                            <button
+                            <Button
+                                type="button"
                                 onClick={() => setShowWizard(null)}
-                                className="px-6 py-3   border border-border text-text-secondary hover:text-white font-bold transition-colors"
+                                variant="outline"
+                                className="px-6 py-3 border-border text-text-secondary hover:text-white"
                             >
                                 Cancel
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                                type="button"
                                 onClick={handleWizardDeploy}
                                 disabled={wizardSubmitting}
-                                className="flex-1 py-3 bg-brand-500 text-black font-bold hover:bg-brand-400 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 py-3 bg-brand-500 text-black font-semibold hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {wizardSubmitting ? 'Deploying...' : `Deploy via ${showWizard.infraReq} Node`}
-                            </button>
+                            </Button>
                         </div>
                     </div>
                 </div>
