@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 import re
-from typing import Any, List
+from typing import Any, List, Tuple
 
 from fastapi import APIRouter, HTTPException, Query
 from x10.perpetual.candles import CandleModel
@@ -15,6 +16,11 @@ from x10.utils.http import get_url, send_get_request
 from app.core.config import settings
 
 router = APIRouter(prefix="/extended", tags=["extended"])
+
+_MARKETS_CACHE_TTL = timedelta(seconds=60)
+_MARKET_STATS_CACHE_TTL = timedelta(seconds=15)
+_MARKETS_CACHE: dict[Tuple[str, ...] | None, tuple[datetime, dict[str, Any]]] = {}
+_MARKET_STATS_CACHE: dict[str, tuple[datetime, dict[str, Any]]] = {}
 
 
 def _get_endpoint_config() -> EndpointConfig:
@@ -43,9 +49,18 @@ async def get_markets(
     market: list[str] | None = Query(default=None),
 ) -> dict[str, Any]:
     try:
+        cache_key = tuple(sorted(market)) if market else None
+        now = datetime.now(timezone.utc)
+        cached = _MARKETS_CACHE.get(cache_key)
+        if cached:
+            cached_at, payload = cached
+            if now - cached_at < _MARKETS_CACHE_TTL:
+                return payload
         async with _markets_module() as module:
             response = await module.get_markets(market_names=market)
-        return response.model_dump(mode="json", by_alias=True)
+        payload = response.model_dump(mode="json", by_alias=True)
+        _MARKETS_CACHE[cache_key] = (now, payload)
+        return payload
     except Exception as exc:  # pragma: no cover - upstream errors
         _raise_upstream_error(exc)
 
@@ -53,9 +68,18 @@ async def get_markets(
 @router.get("/info/markets/{market}/stats")
 async def get_market_stats(market: str) -> dict[str, Any]:
     try:
+        cache_key = market.upper()
+        now = datetime.now(timezone.utc)
+        cached = _MARKET_STATS_CACHE.get(cache_key)
+        if cached:
+            cached_at, payload = cached
+            if now - cached_at < _MARKET_STATS_CACHE_TTL:
+                return payload
         async with _markets_module() as module:
             response = await module.get_market_statistics(market_name=market)
-        return response.model_dump(mode="json", by_alias=True)
+        payload = response.model_dump(mode="json", by_alias=True)
+        _MARKET_STATS_CACHE[cache_key] = (now, payload)
+        return payload
     except Exception as exc:  # pragma: no cover - upstream errors
         _raise_upstream_error(exc)
 
