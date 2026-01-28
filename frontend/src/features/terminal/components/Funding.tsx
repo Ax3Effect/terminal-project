@@ -650,8 +650,8 @@ const Funding = () => {
                                     </div>
 
                                     {/* Execute Button */}
-                                    <Button className="py-3.5 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-brand-500 hover:bg-brand-400 disabled:bg-brand-500/50 disabled:cursor-not-allowed disabled:shadow-none">
-                                        DEPLOY STRATEGY
+                                    <Button className="py-3.5 rounded-xl font-medium text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-brand-500 hover:bg-brand-400 disabled:bg-brand-500/50 disabled:cursor-not-allowed disabled:shadow-none">
+                                        Deploy Strategy
                                     </Button>
                                 </div>
                             </div>

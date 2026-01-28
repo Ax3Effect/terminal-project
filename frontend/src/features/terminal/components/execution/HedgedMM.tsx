@@ -320,7 +320,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 {/* Middle Section: Account Balances */}
                 <div className="col-span-3 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <Wallet className="w-3.5 h-3.5 text-text-muted" />
+
                         <span className="text-2xs text-text-muted uppercase">Account Balances</span>
                     </div>
 
@@ -367,7 +367,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Combined */}
-                    <div className="p-3 bg-brand-500/10 rounded-lg border border-brand-500/20">
+                    <div className="p-3 bg-bg-input rounded-lg">
                         <p className="text-2xs text-text-muted mb-1">Combined Equity</p>
                         <p className="text-lg font-semibold text-brand-400 tabular-nums">${calculations.totalEquity.toLocaleString()}</p>
                     </div>
@@ -376,7 +376,6 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 {/* Right Section: Yield Calculator */}
                 <div className="col-span-4 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <Calculator className="w-3.5 h-3.5 text-text-muted" />
                         <span className="text-2xs text-text-muted uppercase">Yield Calculator</span>
                     </div>
 
@@ -429,9 +428,9 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-bg-input disabled:text-text-muted text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-bg-input disabled:text-text-muted text-black text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
-                        <Play className="w-4 h-4" />
+
                         Deploy Strategy
                     </button>
                 </div>
