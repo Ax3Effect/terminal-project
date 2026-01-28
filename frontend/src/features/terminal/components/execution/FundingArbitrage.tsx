@@ -354,7 +354,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 {/* Middle Section: Account Balances */}
                 <div className="col-span-3 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <Wallet className="w-3.5 h-3.5 text-text-muted" />
+
                         <span className="text-2xs text-text-muted uppercase">Account Balances</span>
                     </div>
 
@@ -406,7 +406,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 {/* Right Section: Yield Calculator */}
                 <div className="col-span-4 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <Calculator className="w-3.5 h-3.5 text-text-muted" />
+
                         <span className="text-2xs text-text-muted uppercase">Funding Projections</span>
                     </div>
 

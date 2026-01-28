@@ -1187,7 +1187,7 @@ const TradeBottomPanel = ({
                 showViewToggle={true}
                 className="h-full"
             >
-                <div className="min-h-full p-0 flex flex-col">
+                <div className="flex flex-col">
                     {activePanel === 'open-orders' && (
                         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
                             <span className="text-xs text-text-muted">
@@ -1256,7 +1256,7 @@ const TradeBottomPanel = ({
                     {activeData.length === 0 && (
                         <div className="flex flex-col items-center justify-center flex-1 text-text-muted pt-15">
                             <Inbox className="w-10 h-10 mb-2 opacity-30" />
-                            <span className="text-xs text-text-muted/70 font-medium">No data available</span>
+                            <span className="text-xs text-text-muted/70">No data available</span>
                             <span className="text-xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
                         </div>
                     )}

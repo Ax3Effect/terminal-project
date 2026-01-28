@@ -350,8 +350,8 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                 </div>
 
                 {strategies.length === 0 ? (
-                    <div className="bg-bg-primary border border-border rounded-2xl p-12 text-center">
-                        <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-bg-input flex items-center justify-center border border-border">
+                    <div className="bg-bg-primary border border-border rounded-xl p-12 text-center">
+                        <div className="w-20 h-20 mx-auto mb-6 rounded-xl bg-bg-input flex items-center justify-center border border-border">
                             <Cpu className="w-10 h-10 text-text-muted" />
                         </div>
                         <h3 className="text-xl font-bold text-white mb-2">No Strategy Templates</h3>
@@ -364,50 +364,20 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                         {strategies.map((strat) => (
                             <div
                                 key={strat.id}
-                                className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group"
+                                className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group flex flex-col"
                             >
-                                <div className="p-6">
-                                    {/* Icon + Risk Badge */}
-                                    <div className="flex justify-between items-start mb-4">
-                                        <div className="w-12 h-12 rounded-xl bg-bg-input flex items-center justify-center text-brand-500 group-hover:bg-brand-500 group-hover:text-black transition-colors">
-                                            {strat.type === 'BASIS' ? <TrendingUp className="w-6 h-6" /> :
-                                                strat.type === 'JIT' ? <Zap className="w-6 h-6" /> :
-                                                    <Cpu className="w-6 h-6" />}
-                                        </div>
-                                        <span className={`px-2 py-1 rounded-xl text-2xs font-bold border ${strat.riskLevel === 'LOW'
-                                            ? 'border-green-500/30 text-green-400 bg-green-900/20'
-                                            : strat.riskLevel === 'HIGH'
-                                                ? 'border-red-500/30 text-red-400 bg-red-900/20'
-                                                : 'border-yellow-500/30 text-yellow-400 bg-yellow-900/20'
-                                            }`}>
-                                            RISK: {strat.riskLevel}
-                                        </span>
-                                    </div>
+                                <div className="p-6 flex flex-col flex-1">
+
 
                                     {/* Title & Subtitle */}
                                     <h3 className="text-lg font-bold text-white mb-1">{strat.title}</h3>
                                     <div className="text-xs text-brand-400 mb-4">{strat.subtitle}</div>
 
                                     {/* Description */}
-                                    <p className="text-sm text-text-muted mb-6 min-h-[60px]">{strat.description}</p>
+                                    <p className="text-sm text-text-muted mb-6 flex-1">{strat.description}</p>
 
-                                    {/* Stats */}
-                                    <div className="space-y-3 mb-6">
-                                        <div className="flex justify-between text-xs border-b border-border pb-2">
-                                            <span className="text-text-muted">Est. Yield</span>
-                                            <span className="text-white font-bold">{strat.estYield}</span>
-                                        </div>
-                                        <div className="flex justify-between text-xs border-b border-border pb-2">
-                                            <span className="text-text-muted">Min Capital</span>
-                                            <span className="text-white">${strat.minCapital.toLocaleString()}</span>
-                                        </div>
-                                        <div className="flex justify-between text-xs pb-2">
-                                            <span className="text-text-muted">Infrastructure</span>
-                                            <span className="flex items-center gap-1 text-text-secondary">
-                                                <Database className="w-3 h-3" /> {strat.infraReq}
-                                            </span>
-                                        </div>
-                                    </div>
+
+
 
                                     {/* CTA Button */}
                                     <button
@@ -418,14 +388,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                     </button>
                                 </div>
 
-                                {/* Footer: Venues */}
-                                <div className="px-6 py-3 bg-bg-input/50 border-t border-border flex gap-2">
-                                    {strat.venues.map(v => (
-                                        <span key={v} className="text-2xs text-text-muted border border-border px-2 py-0.5 rounded">
-                                            {v}
-                                        </span>
-                                    ))}
-                                </div>
+
                             </div>
                         ))}
                     </div>
@@ -470,50 +433,17 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
             {/* Strategy Wizard Modal */}
             {showWizard && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-primary/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-                    <div className="bg-bg-primary border border-border rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
-                        <div className="p-6 border-b border-border bg-dark-800 flex justify-between items-center">
+                    <div className="bg-bg-primary border border-border rounded-xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
+                        <div className="p-6 border-b border-border flex justify-between items-center">
                             <div>
                                 <h3 className="text-xl font-bold text-white">{showWizard.title}</h3>
-                                <p className="text-xs text-text-muted  ">Deployment Wizard // Step 1 of 2</p>
+                                <p className="text-xs text-text-muted">{showWizard.subtitle}</p>
                             </div>
-                            <div className="text-brand-400 font-bold  ">{showWizard.estYield}</div>
+
                         </div>
 
                         <div className="p-8">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
-                                    <CardHeader className="pb-2">
-                                        <CardTitle className="text-xs text-text-muted uppercase">Primary Venue</CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="pt-0">
-                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
-                                            <Database className="w-4 h-4 text-brand-500" /> {showWizard.venues[0]}
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
-                                    <CardHeader className="pb-2">
-                                        <CardTitle className="text-xs text-text-muted uppercase">Hedge Venue</CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="pt-0">
-                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
-                                            <Server className="w-4 h-4 text-text-muted" /> {showWizard.venues[1] || 'Internal Pool'}
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                                <Card className="bg-bg-primary border-border rounded-xl shadow-none">
-                                    <CardHeader className="pb-2">
-                                        <CardTitle className="text-xs text-text-muted uppercase">Execution</CardTitle>
-                                    </CardHeader>
-                                    <CardContent className="pt-0">
-                                        <div className="text-white font-semibold flex items-center gap-2 text-sm">
-                                            <Cpu className="w-4 h-4 text-brand-500" /> {showWizard.infraReq}
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                            </div>
 
-                            <Separator className="my-6 bg-border" />
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
@@ -526,10 +456,10 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                             setWizardMarket('');
                                         }}
                                     >
-                                        <SelectTrigger className="w-full h-11 bg-bg-primary border-border text-white">
+                                        <SelectTrigger>
                                             <SelectValue placeholder="Select exchange" />
                                         </SelectTrigger>
-                                        <SelectContent className="bg-bg-dropdown border-border text-white">
+                                        <SelectContent>
                                             {exchangeOptions.map((option) => (
                                                 <SelectItem key={option.slug} value={option.slug}>
                                                     {option.name}{option.status !== 'connected' ? ' (disconnected)' : ''}
@@ -544,10 +474,10 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         value={wizardCredentialId || undefined}
                                         onValueChange={(value) => setWizardCredentialId(value)}
                                     >
-                                        <SelectTrigger className="w-full h-11 bg-bg-primary border-border text-white">
+                                        <SelectTrigger>
                                             <SelectValue placeholder="Select credential" />
                                         </SelectTrigger>
-                                        <SelectContent className="bg-bg-dropdown border-border text-white">
+                                        <SelectContent>
                                             {wizardCredentials
                                                 .filter((credential) => credential.exchange_slug === wizardExchange)
                                                 .map((credential) => (
@@ -567,12 +497,12 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                                 variant="outline"
                                                 role="combobox"
                                                 aria-expanded={wizardMarketOpen}
-                                                className="w-full h-11 justify-between bg-bg-primary border-border text-white"
+                                                className="w-full h-10 justify-between bg-bg-input border-border text-white rounded-xl px-3 text-sm font-normal hover:bg-bg-input hover:text-white"
                                             >
-                                                <span className={wizardMarket ? 'text-white' : 'text-text-muted'}>
+                                                <span className={`truncate ${wizardMarket ? 'text-white' : 'text-text-muted'}`}>
                                                     {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
                                                 </span>
-                                                <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+                                                <ChevronsUpDown className="h-4 w-4 shrink-0 text-text-muted opacity-100" />
                                             </Button>
                                         </PopoverTrigger>
                                         <PopoverContent className="w-[--radix-popover-trigger-width] p-0 bg-bg-dropdown border-border">
@@ -640,7 +570,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         step="any"
                                         value={wizardBudget}
                                         onChange={(event) => setWizardBudget(event.target.value)}
-                                        className="h-11 bg-bg-primary border-border text-white"
+                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500 placeholder:text-text-muted"
                                         placeholder={showWizard.minCapital.toString()}
                                     />
                                 </div>
@@ -652,7 +582,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         max="12"
                                         value={wizardLevels}
                                         onChange={(event) => setWizardLevels(event.target.value)}
-                                        className="h-11 bg-bg-primary border-border text-white"
+                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500"
                                     />
                                 </div>
                                 <div>
@@ -663,7 +593,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         step="1"
                                         value={wizardSpacing}
                                         onChange={(event) => setWizardSpacing(event.target.value)}
-                                        className="h-11 bg-bg-primary border-border text-white"
+                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500"
                                     />
                                 </div>
                             </div>
@@ -673,14 +603,10 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 <span>Min Req: ${showWizard.minCapital}</span>
                             </div>
 
-                            <Separator className="my-6 bg-border" />
-
-                            <Alert className="bg-brand-900/10 border-border-500/10 text-gray-300">
-                                <AlertDescription>
-                                    <p className="mb-2 font-semibold text-white">Strategy Logic</p>
-                                    <p className="leading-relaxed">{showWizard.description}</p>
-                                </AlertDescription>
-                            </Alert>
+                            <div className="p-4 bg-bg-input rounded-xl">
+                                <p className="text-2xs text-text-muted uppercase mb-2">Strategy Logic</p>
+                                <p className="text-sm text-text-secondary leading-relaxed">{showWizard.description}</p>
+                            </div>
                             {wizardError && (
                                 <Alert variant="destructive" className="mt-4 border-red-500/30 bg-red-500/10 text-red-200">
                                     <AlertDescription>{wizardError}</AlertDescription>
@@ -693,12 +619,12 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                             )}
                         </div>
 
-                        <div className="p-6 border-t border-border bg-dark-800 flex gap-4">
+                        <div className="p-6 border-t border-border flex gap-4">
                             <Button
                                 type="button"
                                 onClick={() => setShowWizard(null)}
                                 variant="outline"
-                                className="px-6 py-3 border-border text-text-secondary hover:text-white"
+                                className="px-6 border-border text-text-secondary hover:text-white"
                             >
                                 Cancel
                             </Button>
@@ -706,9 +632,9 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 type="button"
                                 onClick={handleWizardDeploy}
                                 disabled={wizardSubmitting}
-                                className="flex-1 py-3 bg-brand-500 text-black font-semibold hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 bg-brand-500 text-black font-medium hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                                {wizardSubmitting ? 'Deploying...' : `Deploy via ${showWizard.infraReq} Node`}
+                                {wizardSubmitting ? 'Deploying...' : 'Deploy Strategy'}
                             </Button>
                         </div>
                     </div>
@@ -718,7 +644,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
             {/* Connect API Modal */}
             {connectModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-primary/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-                    <div className="bg-bg-primary border border-border rounded-2xl w-full max-w-md overflow-hidden shadow-2xl relative">
+                    <div className="bg-bg-primary border border-border rounded-xl w-full max-w-md overflow-hidden shadow-2xl relative">
                         <div className="p-6 border-b border-border bg-dark-800 flex justify-between items-center">
                             <div>
                                 <h3 className="text-lg font-bold text-white">Connect {connectModal.name}</h3>
