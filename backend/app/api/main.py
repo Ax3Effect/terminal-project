@@ -20,6 +20,7 @@ from app.api.routes import (
     strategy_legs,
     strategy_templates,
     trades,
+    trading_stream,
     users,
     utils,
 )
@@ -46,6 +47,8 @@ api_router.include_router(strategy_templates.router)
 api_router.include_router(funding.router)
 api_router.include_router(referrals.router)
 api_router.include_router(risk.router)
+api_router.include_router(trading_stream.router)
+api_router.include_router(trading_stream.internal_router)
 
 
 if settings.ENVIRONMENT == "local":

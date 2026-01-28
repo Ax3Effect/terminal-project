@@ -115,6 +115,7 @@ interface TradeBottomPanelProps {
     credentialId?: string | null;
     activeTicker?: { pair: string };
     onSelectMarket?: (market: string) => void;
+    streamConnected?: boolean;
 }
 
 interface SnapshotBalance {
@@ -226,7 +227,13 @@ const requestWithAuth = async <T,>(
     return response.json() as Promise<T>;
 };
 
-const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelectMarket }: TradeBottomPanelProps) => {
+const TradeBottomPanel = ({
+    activeExchange,
+    credentialId,
+    activeTicker,
+    onSelectMarket,
+    streamConnected = false,
+}: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
@@ -280,7 +287,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
         queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const marketParam = activeTicker?.pair
@@ -295,7 +302,7 @@ const TradeBottomPanel = ({ activeExchange, credentialId, activeTicker, onSelect
             ),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const tradesQuery = useQuery<TradesResponse, Error>({

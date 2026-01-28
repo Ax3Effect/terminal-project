@@ -69,6 +69,7 @@ interface TradeHeaderProps {
     setActiveTicker: (ticker: TickerRow) => void;
     exchangeAccounts: ExchangeAccount[];
     tickers: TickerRow[];
+    streamConnected?: boolean;
 }
 
 const TradeHeader = ({
@@ -77,7 +78,8 @@ const TradeHeader = ({
     activeTicker,
     setActiveTicker,
     exchangeAccounts,
-    tickers
+    tickers,
+    streamConnected = false,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -588,6 +590,17 @@ const TradeHeader = ({
                             <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Next Funding</span>
                             <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
                                 {fundingCountdown}
+                            </span>
+                        </div>
+
+                        {/* 7. Live Stream Status */}
+                        <div className="flex items-center gap-2 min-w-[90px]">
+                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Stream</span>
+                            <span className="flex items-center gap-2">
+                                <span className={streamConnected ? 'live-dot' : 'h-2 w-2 rounded-full bg-border'} />
+                                <span className={`text-2xs font-semibold ${streamConnected ? 'text-long' : 'text-text-muted'}`}>
+                                    {streamConnected ? 'Live' : 'Offline'}
+                                </span>
                             </span>
                         </div>
                     </div>

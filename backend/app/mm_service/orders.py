@@ -13,6 +13,7 @@ from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLim
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import OrderRequest
 from app.models import Exchange, ExchangeCredential
+from app.mm_service.trading_stream import trading_stream_client
 
 logger = logging.getLogger("app.mm_service.orders")
 
@@ -130,12 +131,16 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
     except Exception as exc:  # pragma: no cover - runtime guard
         return {"ok": False, "reason": str(exc) or "unknown_error"}
 
-    return {
+    response = {
         "ok": True,
         "exchange_slug": exchange.slug,
         "order": _serialize(placed),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await trading_stream_client.emit_order_upsert(
+        str(credential_id), _serialize(placed)
+    )
+    return response
 
 
 async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any]:
@@ -160,11 +165,13 @@ async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any
     except Exception as exc:  # pragma: no cover - runtime guard
         return {"ok": False, "reason": str(exc) or "unknown_error"}
 
-    return {
+    response = {
         "ok": True,
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await trading_stream_client.emit_order_cancel(str(credential_id), order_id)
+    return response
 
 
 async def cancel_all_orders(
@@ -179,9 +186,23 @@ async def cancel_all_orders(
             return {"ok": False, "reason": "exchange_not_found"}
 
     service = ExchangeService()
+    orders: list[dict[str, Any]] = []
+    positions: list[dict[str, Any]] = []
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_all(market=market)
+            try:
+                orders = [
+                    _serialize(order) for order in await connector.get_open_orders()
+                ]
+            except Exception:
+                orders = []
+            try:
+                positions = [
+                    _serialize(position) for position in await connector.get_positions()
+                ]
+            except Exception:
+                positions = []
     except AuthenticationError:
         return {"ok": False, "reason": "invalid_credentials"}
     except RateLimitError:
@@ -191,8 +212,13 @@ async def cancel_all_orders(
     except Exception as exc:  # pragma: no cover - runtime guard
         return {"ok": False, "reason": str(exc) or "unknown_error"}
 
-    return {
+    response = {
         "ok": True,
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    if orders or positions:
+        await trading_stream_client.emit_snapshot(
+            str(credential_id), orders=orders, positions=positions
+        )
+    return response

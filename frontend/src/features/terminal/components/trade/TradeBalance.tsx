@@ -9,6 +9,7 @@ interface TradeBalanceProps {
     activeExchange: ExchangeAccount;
     selectedCredentialId?: string | null;
     onCredentialChange?: (credentialId: string | null) => void;
+    streamConnected?: boolean;
 }
 
 interface ExchangeCredential {
@@ -62,6 +63,7 @@ const TradeBalance = ({
     activeExchange,
     selectedCredentialId,
     onCredentialChange,
+    streamConnected = false,
 }: TradeBalanceProps) => {
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [internalCredentialId, setInternalCredentialId] = useState<string | null>(null);
@@ -104,7 +106,7 @@ const TradeBalance = ({
         queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const toNumber = (value: number | string | undefined): number => {

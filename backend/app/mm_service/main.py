@@ -17,6 +17,8 @@ from app.mm_service.orders import (
 )
 from app.mm_service.runner import recover_runs, start_run, stop_run
 from app.mm_service.security import require_mm_token
+from app.mm_service.trading_stream import trading_stream_client
+from app.mm_service.trading_polling import trading_snapshot_poller
 from app.mm_service.validation import validate_credential
 
 app = FastAPI(title="terminal MM Bot")
@@ -25,6 +27,14 @@ app = FastAPI(title="terminal MM Bot")
 @app.on_event("startup")
 async def _recover_runs_on_startup() -> None:
     await recover_runs()
+    await trading_stream_client.start()
+    await trading_snapshot_poller.start()
+
+
+@app.on_event("shutdown")
+async def _shutdown_streaming() -> None:
+    await trading_snapshot_poller.stop()
+    await trading_stream_client.stop()
 
 
 class CancelOrderPayload(BaseModel):

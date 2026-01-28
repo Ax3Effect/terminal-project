@@ -10,6 +10,7 @@ import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
+import { useTradingStream } from '../hooks/useTradingStream';
 
 interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
@@ -129,6 +130,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
 
     const safeExchange = activeExchange ?? exchangeAccounts[0] ?? fallbackExchange;
     const safeTicker = activeTicker ?? tickers[0] ?? fallbackTicker;
+    const tradingStream = useTradingStream(selectedCredentialId);
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
@@ -165,6 +167,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     setActiveTicker={setActiveTicker}
                                     tickers={tickers}
                                     exchangeAccounts={exchangeAccounts}
+                                    streamConnected={tradingStream.isConnected}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
@@ -194,12 +197,13 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
-                            <TradeBottomPanel
-                                activeExchange={safeExchange}
-                                credentialId={selectedCredentialId}
-                                activeTicker={safeTicker}
-                                onSelectMarket={handleMarketSelect}
-                            />
+                                <TradeBottomPanel
+                                    activeExchange={safeExchange}
+                                    credentialId={selectedCredentialId}
+                                    activeTicker={safeTicker}
+                                    onSelectMarket={handleMarketSelect}
+                                    streamConnected={tradingStream.isConnected}
+                                />
                         </div>
                     </Panel>
                 </Group>
@@ -225,6 +229,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                         activeExchange={safeExchange}
                         selectedCredentialId={selectedCredentialId}
                         onCredentialChange={setSelectedCredentialId}
+                        streamConnected={tradingStream.isConnected}
                     />
                 </div>
             </div>
