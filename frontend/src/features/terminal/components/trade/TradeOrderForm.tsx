@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useTransition } from 'react';
+import { useState, useEffect, useCallback, useTransition, useRef } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
@@ -99,6 +99,7 @@ const TradeOrderForm = ({
     const [price, setPrice] = useState('');
     const [amount, setAmount] = useState('');
     const [sliderVal, setSliderVal] = useState(0);
+    const lastAmountSource = useRef<'input' | 'slider' | null>(null);
     const [, startTransition] = useTransition();
     const [isLeverageModalOpen, setIsLeverageModalOpen] = useState(false);
 
@@ -231,7 +232,14 @@ const TradeOrderForm = ({
 
     // Slider Logic
     useEffect(() => {
-        if (sliderVal === 0) return;
+        if (sliderVal === 0) {
+            if (lastAmountSource.current === 'slider') {
+                startTransition(() => {
+                    setAmount('0');
+                });
+            }
+            return;
+        }
         const maxOrderValue = balance * leverage * 0.99;
         const targetOrderValue = maxOrderValue * (sliderVal / 100);
 
@@ -268,6 +276,7 @@ const TradeOrderForm = ({
     };
 
     const handleAmountChange = (val: string) => {
+        lastAmountSource.current = 'input';
         setAmount(formatInput(val));
         setSliderVal(0);
     };
@@ -403,6 +412,7 @@ const TradeOrderForm = ({
                         onValueChange={(value) => {
                             const nextVal = value[0] ?? 0;
                             if (nextVal === sliderVal) return;
+                            lastAmountSource.current = 'slider';
                             setSliderVal(nextVal);
                         }}
                         max={100}
@@ -424,13 +434,16 @@ const TradeOrderForm = ({
                 {/* Percentage Labels */}
                 <div className="flex justify-between mt-1 px-0.5">
                     {ticks.map(tick => (
-                        <Button
-                            key={tick}
-                            onClick={() => setSliderVal(tick)}
-                            variant="ghost"
-                            size="sm"
-                            className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
-                        >
+                            <Button
+                                key={tick}
+                                onClick={() => {
+                                    lastAmountSource.current = 'slider';
+                                    setSliderVal(tick);
+                                }}
+                                variant="ghost"
+                                size="sm"
+                                className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
+                            >
                             {tick}%
                         </Button>
                     ))}
