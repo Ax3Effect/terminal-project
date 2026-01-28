@@ -1187,10 +1187,10 @@ const TradeBottomPanel = ({
                 showViewToggle={true}
                 className="h-full"
             >
-                <div className="h-full p-0">
+                <div className="min-h-full p-0 flex flex-col">
                     {activePanel === 'open-orders' && (
                         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                            <span className="text-2xs text-text-muted">
+                            <span className="text-xs text-text-muted">
                                 {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
                             </span>
                             <Button
@@ -1217,7 +1217,7 @@ const TradeBottomPanel = ({
                     )}
                     {activePanel === 'strategies' && (
                         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                            <span className="text-2xs text-text-muted">Manage your strategies or create a new one.</span>
+                            <span className="text-xs text-text-muted">Manage your strategies or create a new one.</span>
                             <Button
                                 asChild
                                 className="h-8 px-3 text-xs bg-brand-500 text-black hover:bg-brand-400"
@@ -1254,13 +1254,14 @@ const TradeBottomPanel = ({
                         </TableBody>
                     </Table>
                     {activeData.length === 0 && (
-                        <div className="flex flex-col items-center justify-center h-32 text-text-muted">
+                        <div className="flex flex-col items-center justify-center flex-1 text-text-muted pt-15">
                             <Inbox className="w-10 h-10 mb-2 opacity-30" />
-                            <span className="text-2xs font-medium">No data available</span>
-                            <span className="text-3xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
+                            <span className="text-xs text-text-muted/70 font-medium">No data available</span>
+                            <span className="text-xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
                         </div>
                     )}
                 </div>
+
             </TablePanel>
 
             {/* TP/SL Modal */}

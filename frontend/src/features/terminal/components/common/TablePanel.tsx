@@ -34,9 +34,9 @@ const TablePanel = ({
         <div className={`bg-bg-primary border border-none rounded-xl flex flex-col min-h-0 ${className}`}>
             <Tabs value={activeTab} onValueChange={onTabChange}>
                 {/* Tabs & Controls */}
-                {/* Убрали py-4, заменили на pt-4, чтобы снизу кнопки прижимались к границе */}
-                <div className="px-6 pt-4 border-b border-border flex justify-between items-end">
-                    <TabsList className="flex gap-6 overflow-x-auto no-scrollbar bg-transparent p-0 h-auto border-0">
+                {/* Контейнер с border-b, табы занимают полную высоту и используют ::after для подчёркивания */}
+                <div className="px-6 h-10 border-b-[3px] border-[#0c0c0c] flex justify-between items-center">
+                    <TabsList className="flex gap-4 overflow-x-auto no-scrollbar bg-transparent p-0 h-full items-center border-0">
                         {tabs.map((tab) => {
                             const displayLabel = tab.count !== undefined
                                 ? `${tab.label} (${tab.count})`
@@ -46,8 +46,7 @@ const TablePanel = ({
                                 <TabsTrigger
                                     key={tab.id}
                                     value={tab.id}
-                                    // pb-4 задает высоту, -mb-[1px] идеально накладывает границу на бордер родителя
-                                    className="text-xs font-medium pb-2 mb-[5px] border-b-2 border-transparent transition-colors whitespace-nowrap data-[state=active]:text-text-primary data-[state=active]:border-text-muted text-text-muted hover:text-text-secondary"
+                                    className="relative h-full -mb-px text-xs font-normal bg-transparent transition-colors whitespace-nowrap text-text-muted hover:text-text-secondary data-[state=active]:text-white data-[state=active]:font-medium data-[state=active]:after:content-[''] data-[state=active]:after:absolute data-[state=active]:after:bottom-0 data-[state=active]:after:left-0 data-[state=active]:after:right-0 data-[state=active]:after:h-px data-[state=active]:after:bg-white"
                                 >
                                     {displayLabel}
                                 </TabsTrigger>
@@ -57,7 +56,7 @@ const TablePanel = ({
 
                     {/* Иконки чуть приподнимаем, так как у хедера теперь нет нижнего паддинга */}
                     {showViewToggle && onViewChange && (
-                        <div className="flex gap-2 ml-4 mb-4">
+                        <div className="flex gap-2 ml-4">
                             <LayoutGrid
                                 onClick={() => onViewChange('grid')}
                                 className={`w-4 h-4 cursor-pointer transition-colors ${activeView === 'grid'
@@ -77,7 +76,7 @@ const TablePanel = ({
                 </div>
 
                 {/* Content */}
-                <ScrollArea className="bg-bg-primary flex-1 min-h-0">
+                <ScrollArea className="flex-1 min-h-0 [&>[data-radix-scroll-area-viewport]>div]:!h-full">
                     {children}
                 </ScrollArea>
             </Tabs>

@@ -16,15 +16,15 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutTradeRouteImport } from './routes/_layout/trade'
-import { Route as LayoutFundingRouteImport } from './routes/_layout/funding'
-import { Route as LayoutPortfolioRouteImport } from './routes/_layout/portfolio'
-import { Route as LayoutAgencyRouteImport } from './routes/_layout/agency'
-import { Route as LayoutKeysRouteImport } from './routes/_layout/keys'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
+import { Route as LayoutPortfolioRouteImport } from './routes/_layout/portfolio'
+import { Route as LayoutKeysRouteImport } from './routes/_layout/keys'
 import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
+import { Route as LayoutFundingRouteImport } from './routes/_layout/funding'
+import { Route as LayoutAgencyRouteImport } from './routes/_layout/agency'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutExecutionIndexRouteImport } from './routes/_layout/execution/index'
-import { Route as LayoutExecutionHedgedMMRouteImport } from './routes/_layout/execution/hedged-mm'
+import { Route as LayoutExecutionHedgedMmRouteImport } from './routes/_layout/execution/hedged-mm'
 import { Route as LayoutExecutionFundingArbRouteImport } from './routes/_layout/execution/funding-arb'
 
 const SignupRoute = SignupRouteImport.update({
@@ -61,9 +61,9 @@ const LayoutTradeRoute = LayoutTradeRouteImport.update({
   path: '/trade',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutFundingRoute = LayoutFundingRouteImport.update({
-  id: '/funding',
-  path: '/funding',
+const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutPortfolioRoute = LayoutPortfolioRouteImport.update({
@@ -71,34 +71,9 @@ const LayoutPortfolioRoute = LayoutPortfolioRouteImport.update({
   path: '/portfolio',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutAgencyRoute = LayoutAgencyRouteImport.update({
-  id: '/agency',
-  path: '/agency',
-  getParentRoute: () => LayoutRoute,
-} as any)
 const LayoutKeysRoute = LayoutKeysRouteImport.update({
   id: '/keys',
   path: '/keys',
-  getParentRoute: () => LayoutRoute,
-} as any)
-const LayoutExecutionIndexRoute = LayoutExecutionIndexRouteImport.update({
-  id: '/execution',
-  path: '/execution',
-  getParentRoute: () => LayoutRoute,
-} as any)
-const LayoutExecutionHedgedMMRoute = LayoutExecutionHedgedMMRouteImport.update({
-  id: '/execution/hedged-mm',
-  path: '/hedged-mm',
-  getParentRoute: () => LayoutExecutionIndexRoute,
-} as any)
-const LayoutExecutionFundingArbRoute = LayoutExecutionFundingArbRouteImport.update({
-  id: '/execution/funding-arb',
-  path: '/funding-arb',
-  getParentRoute: () => LayoutExecutionIndexRoute,
-} as any)
-const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutItemsRoute = LayoutItemsRouteImport.update({
@@ -106,22 +81,45 @@ const LayoutItemsRoute = LayoutItemsRouteImport.update({
   path: '/items',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutFundingRoute = LayoutFundingRouteImport.update({
+  id: '/funding',
+  path: '/funding',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutAgencyRoute = LayoutAgencyRouteImport.update({
+  id: '/agency',
+  path: '/agency',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutAdminRoute = LayoutAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutExecutionIndexRoute = LayoutExecutionIndexRouteImport.update({
+  id: '/execution/',
+  path: '/execution/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutExecutionHedgedMmRoute = LayoutExecutionHedgedMmRouteImport.update({
+  id: '/execution/hedged-mm',
+  path: '/execution/hedged-mm',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutExecutionFundingArbRoute =
+  LayoutExecutionFundingArbRouteImport.update({
+    id: '/execution/funding-arb',
+    path: '/execution/funding-arb',
+    getParentRoute: () => LayoutRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/agency': typeof LayoutAgencyRoute
   '/admin': typeof LayoutAdminRoute
-  '/execution': typeof LayoutExecutionIndexRoute
-  '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
-  '/execution/hedged-mm': typeof LayoutExecutionHedgedMMRoute
+  '/agency': typeof LayoutAgencyRoute
   '/funding': typeof LayoutFundingRoute
   '/items': typeof LayoutItemsRoute
   '/keys': typeof LayoutKeysRoute
@@ -129,17 +127,17 @@ export interface FileRoutesByFullPath {
   '/settings': typeof LayoutSettingsRoute
   '/trade': typeof LayoutTradeRoute
   '/': typeof LayoutIndexRoute
+  '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
+  '/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
+  '/execution': typeof LayoutExecutionIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/agency': typeof LayoutAgencyRoute
   '/admin': typeof LayoutAdminRoute
-  '/execution': typeof LayoutExecutionIndexRoute
-  '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
-  '/execution/hedged-mm': typeof LayoutExecutionHedgedMMRoute
+  '/agency': typeof LayoutAgencyRoute
   '/funding': typeof LayoutFundingRoute
   '/items': typeof LayoutItemsRoute
   '/keys': typeof LayoutKeysRoute
@@ -147,6 +145,9 @@ export interface FileRoutesByTo {
   '/settings': typeof LayoutSettingsRoute
   '/trade': typeof LayoutTradeRoute
   '/': typeof LayoutIndexRoute
+  '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
+  '/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
+  '/execution': typeof LayoutExecutionIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -155,11 +156,8 @@ export interface FileRoutesById {
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/_layout/agency': typeof LayoutAgencyRoute
   '/_layout/admin': typeof LayoutAdminRoute
-  '/_layout/execution/': typeof LayoutExecutionIndexRouteWithChildren
-  '/_layout/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
-  '/_layout/execution/hedged-mm': typeof LayoutExecutionHedgedMMRoute
+  '/_layout/agency': typeof LayoutAgencyRoute
   '/_layout/funding': typeof LayoutFundingRoute
   '/_layout/items': typeof LayoutItemsRoute
   '/_layout/keys': typeof LayoutKeysRoute
@@ -167,6 +165,9 @@ export interface FileRoutesById {
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/trade': typeof LayoutTradeRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
+  '/_layout/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
+  '/_layout/execution/': typeof LayoutExecutionIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -175,11 +176,8 @@ export interface FileRouteTypes {
     | '/recover-password'
     | '/reset-password'
     | '/signup'
-    | '/agency'
     | '/admin'
-    | '/execution'
-    | '/execution/funding-arb'
-    | '/execution/hedged-mm'
+    | '/agency'
     | '/funding'
     | '/items'
     | '/keys'
@@ -187,17 +185,17 @@ export interface FileRouteTypes {
     | '/settings'
     | '/trade'
     | '/'
+    | '/execution/funding-arb'
+    | '/execution/hedged-mm'
+    | '/execution'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
     | '/recover-password'
     | '/reset-password'
     | '/signup'
-    | '/agency'
     | '/admin'
-    | '/execution'
-    | '/execution/funding-arb'
-    | '/execution/hedged-mm'
+    | '/agency'
     | '/funding'
     | '/items'
     | '/keys'
@@ -205,6 +203,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/trade'
     | '/'
+    | '/execution/funding-arb'
+    | '/execution/hedged-mm'
+    | '/execution'
   id:
     | '__root__'
     | '/_layout'
@@ -212,11 +213,8 @@ export interface FileRouteTypes {
     | '/recover-password'
     | '/reset-password'
     | '/signup'
-    | '/_layout/agency'
     | '/_layout/admin'
-    | '/_layout/execution/'
-    | '/_layout/execution/funding-arb'
-    | '/_layout/execution/hedged-mm'
+    | '/_layout/agency'
     | '/_layout/funding'
     | '/_layout/items'
     | '/_layout/keys'
@@ -224,6 +222,9 @@ export interface FileRouteTypes {
     | '/_layout/settings'
     | '/_layout/trade'
     | '/_layout/'
+    | '/_layout/execution/funding-arb'
+    | '/_layout/execution/hedged-mm'
+    | '/_layout/execution/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -285,11 +286,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutTradeRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/funding': {
-      id: '/_layout/funding'
-      path: '/funding'
-      fullPath: '/funding'
-      preLoaderRoute: typeof LayoutFundingRouteImport
+    '/_layout/settings': {
+      id: '/_layout/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof LayoutSettingsRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/portfolio': {
@@ -299,6 +300,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutPortfolioRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/keys': {
+      id: '/_layout/keys'
+      path: '/keys'
+      fullPath: '/keys'
+      preLoaderRoute: typeof LayoutKeysRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/items': {
+      id: '/_layout/items'
+      path: '/items'
+      fullPath: '/items'
+      preLoaderRoute: typeof LayoutItemsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/funding': {
+      id: '/_layout/funding'
+      path: '/funding'
+      fullPath: '/funding'
+      preLoaderRoute: typeof LayoutFundingRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/agency': {
       id: '/_layout/agency'
       path: '/agency'
@@ -306,11 +328,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAgencyRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/keys': {
-      id: '/_layout/keys'
-      path: '/keys'
-      fullPath: '/keys'
-      preLoaderRoute: typeof LayoutKeysRouteImport
+    '/_layout/admin': {
+      id: '/_layout/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/execution/': {
@@ -322,59 +344,24 @@ declare module '@tanstack/react-router' {
     }
     '/_layout/execution/hedged-mm': {
       id: '/_layout/execution/hedged-mm'
-      path: '/hedged-mm'
+      path: '/execution/hedged-mm'
       fullPath: '/execution/hedged-mm'
-      preLoaderRoute: typeof LayoutExecutionHedgedMMRouteImport
-      parentRoute: typeof LayoutExecutionIndexRoute
+      preLoaderRoute: typeof LayoutExecutionHedgedMmRouteImport
+      parentRoute: typeof LayoutRoute
     }
     '/_layout/execution/funding-arb': {
       id: '/_layout/execution/funding-arb'
-      path: '/funding-arb'
+      path: '/execution/funding-arb'
       fullPath: '/execution/funding-arb'
       preLoaderRoute: typeof LayoutExecutionFundingArbRouteImport
-      parentRoute: typeof LayoutExecutionIndexRoute
-    }
-    '/_layout/settings': {
-      id: '/_layout/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof LayoutSettingsRouteImport
-      parentRoute: typeof LayoutRoute
-    }
-    '/_layout/items': {
-      id: '/_layout/items'
-      path: '/items'
-      fullPath: '/items'
-      preLoaderRoute: typeof LayoutItemsRouteImport
-      parentRoute: typeof LayoutRoute
-    }
-    '/_layout/admin': {
-      id: '/_layout/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
   }
 }
 
-interface LayoutExecutionIndexRouteChildren {
-  LayoutExecutionFundingArbRoute: typeof LayoutExecutionFundingArbRoute
-  LayoutExecutionHedgedMMRoute: typeof LayoutExecutionHedgedMMRoute
-}
-
-const LayoutExecutionIndexRouteChildren: LayoutExecutionIndexRouteChildren = {
-  LayoutExecutionFundingArbRoute: LayoutExecutionFundingArbRoute,
-  LayoutExecutionHedgedMMRoute: LayoutExecutionHedgedMMRoute,
-}
-
-const LayoutExecutionIndexRouteWithChildren =
-  LayoutExecutionIndexRoute._addFileChildren(LayoutExecutionIndexRouteChildren)
-
 interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
   LayoutAgencyRoute: typeof LayoutAgencyRoute
-  LayoutExecutionIndexRoute: typeof LayoutExecutionIndexRouteWithChildren
   LayoutFundingRoute: typeof LayoutFundingRoute
   LayoutItemsRoute: typeof LayoutItemsRoute
   LayoutKeysRoute: typeof LayoutKeysRoute
@@ -382,12 +369,14 @@ interface LayoutRouteChildren {
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutTradeRoute: typeof LayoutTradeRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
+  LayoutExecutionFundingArbRoute: typeof LayoutExecutionFundingArbRoute
+  LayoutExecutionHedgedMmRoute: typeof LayoutExecutionHedgedMmRoute
+  LayoutExecutionIndexRoute: typeof LayoutExecutionIndexRoute
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAdminRoute: LayoutAdminRoute,
   LayoutAgencyRoute: LayoutAgencyRoute,
-  LayoutExecutionIndexRoute: LayoutExecutionIndexRouteWithChildren,
   LayoutFundingRoute: LayoutFundingRoute,
   LayoutItemsRoute: LayoutItemsRoute,
   LayoutKeysRoute: LayoutKeysRoute,
@@ -395,6 +384,9 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutTradeRoute: LayoutTradeRoute,
   LayoutIndexRoute: LayoutIndexRoute,
+  LayoutExecutionFundingArbRoute: LayoutExecutionFundingArbRoute,
+  LayoutExecutionHedgedMmRoute: LayoutExecutionHedgedMmRoute,
+  LayoutExecutionIndexRoute: LayoutExecutionIndexRoute,
 }
 
 const LayoutRouteWithChildren =

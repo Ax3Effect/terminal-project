@@ -96,7 +96,7 @@
   --color-brand-100: #dcfce7;
   --color-brand-200: #bbf7d0;
   --color-brand-300: #86efac;
-  --color-brand-400: #4ade80;
+  --color-brand-400: var(--color-white);
   --color-brand-500: #22c55e;
   --color-brand-600: #16a34a;
   --color-brand-700: #15803d;
@@ -212,7 +212,7 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: #2020209a;
+  --border: #20202000;
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
 
