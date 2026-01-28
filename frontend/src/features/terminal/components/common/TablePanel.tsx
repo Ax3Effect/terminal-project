@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { LayoutGrid, List } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 export interface TabConfig {
@@ -16,6 +15,7 @@ interface TablePanelProps {
     activeView?: 'grid' | 'list';
     onViewChange?: (view: 'grid' | 'list') => void;
     showViewToggle?: boolean;
+    tableHeader?: ReactNode;
     children: ReactNode;
     className?: string;
 }
@@ -27,6 +27,7 @@ const TablePanel = ({
     activeView = 'list',
     onViewChange,
     showViewToggle = true,
+    tableHeader,
     children,
     className = ''
 }: TablePanelProps) => {
@@ -35,7 +36,7 @@ const TablePanel = ({
             <Tabs value={activeTab} onValueChange={onTabChange} className="flex-1 flex flex-col min-h-0">
                 {/* Tabs & Controls */}
                 {/* Контейнер с border-b, табы занимают полную высоту и используют ::after для подчёркивания */}
-                <div className="px-6 h-10 border-b-[3px] border-[#0c0c0c] flex justify-between items-center">
+                <div className="px-6 h-10 border-b-[3px] border-[#0c0c0c] flex justify-between items-center flex-shrink-0">
                     <TabsList className="flex gap-4 overflow-x-auto no-scrollbar bg-transparent p-0 h-full items-center border-0">
                         {tabs.map((tab) => {
                             const displayLabel = tab.count !== undefined
@@ -75,10 +76,17 @@ const TablePanel = ({
                     )}
                 </div>
 
-                {/* Content */}
-                <ScrollArea className="flex-1 min-h-0 [&>[data-radix-scroll-area-viewport]>div]:!h-full">
+                {/* Table Header - Fixed */}
+                {tableHeader && (
+                    <div className="flex-shrink-0">
+                        {tableHeader}
+                    </div>
+                )}
+
+                {/* Content - Scrollable (hidden scrollbar) */}
+                <div className="flex-1 min-h-0 overflow-auto no-scrollbar">
                     {children}
-                </ScrollArea>
+                </div>
             </Tabs>
         </div>
     );

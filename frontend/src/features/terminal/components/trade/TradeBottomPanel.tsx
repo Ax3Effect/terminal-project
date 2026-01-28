@@ -10,7 +10,6 @@ import type { ExchangeAccount } from '../../types/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 // Inline Type Definitions
@@ -515,7 +514,7 @@ const TradeBottomPanel = ({
         if (!value) return '-';
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return value;
-        return date.toLocaleString('en-US', { hour12: false });
+        return date.toLocaleString('en-US', { hour12: false }).replace(',', '');
     };
 
     const snapshotPositions: Position[] = useMemo(() => {
@@ -1176,6 +1175,69 @@ const TradeBottomPanel = ({
         { id: 'pnl', label: 'PnL' }
     ];
 
+    // Generate grid template based on column count
+    const gridTemplate = `repeat(${activeColumns.length}, minmax(100px, 1fr))`;
+
+    // Render table header row
+    const renderTableHeader = () => {
+        if (activePanel === 'strategies' && activeData.length === 0) return null;
+        return (
+            <>
+                {activePanel === 'open-orders' && (
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
+                        <span className="text-xs text-text-muted">
+                            {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
+                        </span>
+                        <Button
+                            onClick={() => {
+                                setCancelError(null);
+                                setCancelAllConfirmOpen(true);
+                            }}
+                            disabled={cancelAllLoading || currentData.openOrders.length === 0}
+                            className="h-7 px-3 py-1 rounded-lg text-2xs font-medium text-short bg-short/10 hover:bg-short/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            {cancelAllLoading ? 'Canceling...' : 'Cancel All'}
+                        </Button>
+                    </div>
+                )}
+                {cancelError && (
+                    <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
+                        {cancelError}
+                    </div>
+                )}
+                {activePanel === 'strategies' && strategyError && (
+                    <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
+                        {strategyError}
+                    </div>
+                )}
+                {activePanel === 'strategies' && (
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
+                        <span className="text-xs text-text-muted">Manage your strategies or create a new one.</span>
+                        <Button
+                            asChild
+                            className="h-8 px-3 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                        >
+                            <Link to="/execution">Create a strategy</Link>
+                        </Button>
+                    </div>
+                )}
+                <div
+                    className="grid border-b border-border bg-bg-primary text-2xs text-text-muted"
+                    style={{ gridTemplateColumns: gridTemplate }}
+                >
+                    {activeColumns.map((col: any, index: number) => (
+                        <div
+                            key={index}
+                            className={`px-4 py-2 font-normal whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
+                        >
+                            {col.header}
+                        </div>
+                    ))}
+                </div>
+            </>
+        );
+    };
+
     return (
         <>
             <TablePanel
@@ -1185,83 +1247,35 @@ const TradeBottomPanel = ({
                 activeView={activeView}
                 onViewChange={setActiveView}
                 showViewToggle={true}
+                tableHeader={renderTableHeader()}
                 className="h-full"
             >
-                <div className="flex flex-col">
-                    {activePanel === 'open-orders' && (
-                        <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                            <span className="text-xs text-text-muted">
-                                {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
-                            </span>
-                            <Button
-                                onClick={() => {
-                                    setCancelError(null);
-                                    setCancelAllConfirmOpen(true);
-                                }}
-                                disabled={cancelAllLoading || currentData.openOrders.length === 0}
-                                className="h-7 px-3 py-1 rounded-lg text-2xs font-medium text-short bg-short/10 hover:bg-short/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                {activeData.length > 0 ? (
+                    <div className="text-xs">
+                        {activeData.map((row: any) => (
+                            <div
+                                key={row.id}
+                                className="grid border-b border-border/50 hover:bg-bg-hover/50 transition-colors"
+                                style={{ gridTemplateColumns: gridTemplate }}
                             >
-                                {cancelAllLoading ? 'Canceling...' : 'Cancel All'}
-                            </Button>
-                        </div>
-                    )}
-                    {cancelError && (
-                        <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
-                            {cancelError}
-                        </div>
-                    )}
-                    {activePanel === 'strategies' && strategyError && (
-                        <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
-                            {strategyError}
-                        </div>
-                    )}
-                    {activePanel === 'strategies' && (
-                        <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                            <span className="text-xs text-text-muted">Manage your strategies or create a new one.</span>
-                            <Button
-                                asChild
-                                className="h-8 px-3 text-xs bg-brand-500 text-black hover:bg-brand-400"
-                            >
-                                <Link to="/execution">Create a strategy</Link>
-                            </Button>
-                        </div>
-                    )}
-                    <Table className="w-full text-left text-xs">
-                        {(activePanel !== 'strategies' || activeData.length > 0) && (
-                            <TableHeader className="bg-bg-primary sticky top-0 z-10">
-                                <TableRow>
-                                    {activeColumns.map((col: any, index: number) => (
-                                        <TableHead
-                                            key={index}
-                                            className={`px-4 py-2 font-normal border-b border-border whitespace-nowrap text-text-muted text-2xs ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
-                                        >
-                                            {col.header}
-                                        </TableHead>
-                                    ))}
-                                </TableRow>
-                            </TableHeader>
-                        )}
-                        <TableBody className="divide-y divide-bg-border">
-                            {activeData.map((row: any) => (
-                                <TableRow key={row.id} className="transition-colors">
-                                    {activeColumns.map((col: any, index: number) => (
-                                        <TableCell key={index} className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}>
-                                            {col.render ? col.render(row) : row[col.accessor]}
-                                        </TableCell>
-                                    ))}
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                    {activeData.length === 0 && (
-                        <div className="flex flex-col items-center justify-center flex-1 text-text-muted pt-15">
-                            <Inbox className="w-10 h-10 mb-2 opacity-30" />
-                            <span className="text-xs text-text-muted/70">No data available</span>
-                            <span className="text-xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
-                        </div>
-                    )}
-                </div>
-
+                                {activeColumns.map((col: any, index: number) => (
+                                    <div
+                                        key={index}
+                                        className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}
+                                    >
+                                        {col.render ? col.render(row) : row[col.accessor]}
+                                    </div>
+                                ))}
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <div className="flex flex-col items-center justify-center flex-1 h-full text-text-muted pt-15">
+                        <Inbox className="w-10 h-10 mb-2 opacity-30" />
+                        <span className="text-xs text-text-muted/70">No data available</span>
+                        <span className="text-xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
+                    </div>
+                )}
             </TablePanel>
 
             {/* TP/SL Modal */}
