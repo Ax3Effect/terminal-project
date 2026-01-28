@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session
 
 from app.api import deps
@@ -22,9 +23,12 @@ def _extract_token(websocket: WebSocket) -> str | None:
     return None
 
 
-def _authenticate_user(token: str) -> None:
-    with Session(engine) as session:
-        deps.get_current_user(session, token)
+async def _authenticate_user(token: str) -> None:
+    def _sync_auth() -> None:
+        with Session(engine) as session:
+            deps.get_current_user(session, token)
+
+    await run_in_threadpool(_sync_auth)
 
 
 @router.websocket("/trading")
@@ -35,7 +39,7 @@ async def trading_ws(websocket: WebSocket) -> None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     try:
-        _authenticate_user(token)
+        await _authenticate_user(token)
     except Exception:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return

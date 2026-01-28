@@ -6,8 +6,6 @@ import {
     ChevronDown,
     X,
     AlertTriangle,
-    Calculator,
-    Wallet,
     TrendingUp,
     Zap,
     ShieldAlert,
