@@ -9,6 +9,14 @@ type OrderbookStreamState = {
   symbol: string;
 };
 
+const inferPricePrecision = (lastPrice: string | number | undefined | null): number | null => {
+  if (lastPrice === undefined || lastPrice === null) return null;
+  const str = String(lastPrice);
+  const dotIdx = str.indexOf('.');
+  if (dotIdx < 0) return 0;
+  return str.length - dotIdx - 1;
+};
+
 export class ExtendedConnector extends BaseExchange {
   private readonly WS_BASE = "wss://api.starknet.extended.exchange";
   private activeSockets: Map<string, WebSocket> = new Map();
@@ -41,7 +49,7 @@ export class ExtendedConnector extends BaseExchange {
         symbol: m.name,
         full_name: `${this.name}:${m.name}`,
         description: m.name,
-        pricePrecision: m.assetPrecision || 2,
+        pricePrecision: m.assetPrecision ?? inferPricePrecision(m.marketStats?.lastPrice) ?? 2,
         minMove: 1,
         volumePrecision: 2,
       }));

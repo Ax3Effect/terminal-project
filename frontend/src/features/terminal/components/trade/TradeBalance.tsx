@@ -209,7 +209,7 @@ const TradeBalance = ({
         <div className="h-full bg-bg-primary border border-none rounded-xl flex flex-col p-3 relative">
             {/* Header Row with Selector */}
             <div className="flex justify-between items-center mb-4">
-                <span className="text-2xs uppercase font-medium text-text-muted">Account</span>
+                <span className="text-2xs font-medium text-text-muted">Account</span>
                 <div className="relative">
                     <Button
                         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
