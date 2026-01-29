@@ -16,6 +16,7 @@ interface TradeOrderFormProps {
     activeTicker?: TickerRow;
     activeExchange?: ExchangeAccount;
     selectedCredentialId?: string | null;
+    orderbookPrice?: { price: number; ts: number } | null;
 }
 
 interface SnapshotBalance {
@@ -89,6 +90,7 @@ const TradeOrderForm = ({
     activeTicker,
     activeExchange,
     selectedCredentialId,
+    orderbookPrice,
 }: TradeOrderFormProps) => {
     const queryClient = useQueryClient();
     // State
@@ -270,6 +272,14 @@ const TradeOrderForm = ({
         // 4. Return formatted
         return parts.length > 1 ? `${intPart}.${parts[1]}` : intPart;
     };
+
+    // Apply orderbook price click
+    useEffect(() => {
+        if (orderbookPrice != null) {
+            setOrderType('LIMIT');
+            setPrice(formatInput(orderbookPrice.price.toString()));
+        }
+    }, [orderbookPrice]);
 
     const handlePriceChange = (val: string) => {
         setPrice(formatInput(val));
@@ -708,18 +718,18 @@ const TradeOrderForm = ({
                         </div>
 
                         {/* Buy / Sell Buttons */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 gap-2">
                             <Button
                                 disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder('buy')}
-                                className="h-11 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none"
+                                className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                             >
                                 {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
                             </Button>
                             <Button
                                 disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder('sell')}
-                                className="h-11 rounded-xl font-bold text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none"
+                                className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                             >
                                 {isSubmitting ? 'Submitting...' : 'SELL / SHORT'}
                             </Button>

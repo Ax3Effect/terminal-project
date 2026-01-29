@@ -214,7 +214,29 @@ export const TVChartContainer = ({
 
     tvWidget.onChartReady(() => {
       chartReadyRef.current = true;
-      // Chart is ready, volume indicator will be created automatically
+
+      // Ensure volume study exists (avoid duplicates) and shrink its pane to ~10%
+      const chart = tvWidget.activeChart();
+      const studies = chart.getAllStudies();
+      const hasVolume = studies.some((s: { name: string }) => s.name === 'Volume');
+
+      const resizePanes = () => {
+        try {
+          const panes = chart.getPanes();
+          if (panes.length >= 2) {
+            panes[0].setHeight(90);
+            panes[panes.length - 1].setHeight(50);
+          }
+        } catch (e) {
+          // Ignore if pane resizing is not supported
+        }
+      };
+
+      if (hasVolume) {
+        resizePanes();
+      } else {
+        chart.createStudy('Volume', false, false).then(() => resizePanes());
+      }
     });
 
     // ResizeObserver to handle panel resizing

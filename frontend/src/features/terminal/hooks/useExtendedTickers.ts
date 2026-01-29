@@ -41,6 +41,19 @@ const formatMetric = (value: number): string => {
 const formatPercent = (value: number, decimals = 2): string =>
   `${value.toFixed(decimals)}%`;
 
+const MAX_LEVERAGE: Record<string, number> = {
+  'BTC': 50, 'ETH': 50, 'SOL': 20, 'DOGE': 20, 'XRP': 20,
+  'ADA': 20, 'AVAX': 20, 'DOT': 20, 'LINK': 20, 'UNI': 20,
+  'MATIC': 20, 'ARB': 20, 'OP': 20, 'ATOM': 20, 'APT': 20,
+  'NEAR': 20, 'FTM': 20, 'INJ': 20, 'TIA': 20, 'SEI': 20,
+  'SUI': 10, 'PEPE': 10, 'WIF': 10, 'BONK': 10, 'JUP': 10,
+  'ONDO': 10, 'RENDER': 10, 'FET': 10, 'AAVE': 10, 'MKR': 10,
+  'LDO': 10, 'CRV': 10, 'RUNE': 10, 'JTO': 10, 'PYTH': 10,
+  'STX': 10, 'IMX': 10, 'BLUR': 10, 'W': 10, 'ENA': 10,
+  'PENDLE': 10, 'HYPE': 20, 'PUMP': 10, 'LIT': 10, 'ZEC': 10,
+  'COMP': 10, 'SNX': 10,
+};
+
 const fetchMarkets = async (): Promise<MarketInfo[]> => {
   const response = await fetch(`${OpenAPI.BASE}/api/v1/extended/info/markets`);
   if (!response.ok) {
@@ -64,6 +77,7 @@ const buildTickerRow = (market: MarketInfo): TickerRow | null => {
   const fundingRate = toNumber(stats.fundingRate) * 100;
   const openInterest = toNumber(stats.openInterest);
 
+    const baseSymbol = market.name.split('-')[0].toUpperCase();
     return {
         pair: market.name.replace('-', '/'),
         price: String(stats.lastPrice ?? lastPrice),
@@ -72,6 +86,7 @@ const buildTickerRow = (market: MarketInfo): TickerRow | null => {
     volume: formatMetric(volume),
     funding: formatPercent(fundingRate, 4),
     oi: formatMetric(openInterest),
+    leverage: MAX_LEVERAGE[baseSymbol] ?? 10,
   };
 };
 

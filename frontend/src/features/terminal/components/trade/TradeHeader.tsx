@@ -1,10 +1,10 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     ChevronDown,
-    Search,
     Check,
     Settings
 } from 'lucide-react';
+import MarketSelector from './MarketSelector';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker } from '../../datafeed/types';
@@ -83,13 +83,6 @@ const TradeHeader = ({
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [fundingPeriod, setFundingPeriod] = useState<'1h' | '1y'>('1h');
-
-    // Sorting state
-    const [sortBy, setSortBy] = useState<'volume' | 'change' | 'funding' | 'oi' | 'pair' | 'price'>('oi');
-    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-
     // Real-time Market Data State
     const [tickerData, setTickerData] = useState<Ticker | null>(null);
     const [extraStats, setExtraStats] = useState<any>(null);
@@ -160,63 +153,6 @@ const TradeHeader = ({
 
 
 
-
-    // Filter and Sort ticker data (Static list for dropdown logic)
-    const parseMetric = (value: string | undefined): number => {
-        if (!value) return 0;
-        const normalized = value.trim().toUpperCase();
-        const numeric = parseFloat(normalized.replace(/[$,]/g, ''));
-        if (!Number.isFinite(numeric)) return 0;
-        if (normalized.endsWith('B')) return numeric * 1_000_000_000;
-        if (normalized.endsWith('M')) return numeric * 1_000_000;
-        if (normalized.endsWith('K')) return numeric * 1_000;
-        return numeric;
-    };
-
-    const sortedTickers = useMemo(() => {
-        let data = [...tickers];
-
-        if (searchQuery) {
-            data = data.filter(t => t.pair.toLowerCase().includes(searchQuery.toLowerCase()));
-        }
-
-        return data.sort((a, b) => {
-            let aVal: number | string = 0, bVal: number | string = 0;
-            switch (sortBy) {
-                case 'pair': return sortDir === 'asc' ? a.pair.localeCompare(b.pair) : b.pair.localeCompare(a.pair);
-                case 'price':
-                    aVal = parseFloat(a.price.replace(/[$,]/g, ''));
-                    bVal = parseFloat(b.price.replace(/[$,]/g, ''));
-                    break;
-                case 'change':
-                    aVal = a.change;
-                    bVal = b.change;
-                    break;
-                case 'volume':
-                    aVal = parseMetric(a.volume);
-                    bVal = parseMetric(b.volume);
-                    break;
-                case 'funding':
-                    aVal = parseFloat((a.funding || '0').replace('%', ''));
-                    bVal = parseFloat((b.funding || '0').replace('%', ''));
-                    break;
-                case 'oi':
-                    aVal = parseMetric(a.oi);
-                    bVal = parseMetric(b.oi);
-                    break;
-            }
-            return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
-        });
-    }, [sortBy, sortDir, searchQuery, tickers]);
-
-    const handleSort = (column: typeof sortBy) => {
-        if (sortBy === column) {
-            setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortBy(column);
-            setSortDir('desc');
-        }
-    };
 
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
@@ -429,68 +365,15 @@ const TradeHeader = ({
 
                         {/* Ticker Dropdown */}
                         {tickerDropdownOpen && (
-                            <div className="absolute top-[64px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-                                {/* Search Bar */}
-                                <div className="p-3 border-b border-border">
-                                    <div className="relative">
-                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
-                                        <input
-                                            autoFocus
-                                            type="text"
-                                            placeholder="Search market..."
-                                            value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
-                                            className="w-full bg-bg-input border border-border rounded-md pl-9 pr-4 py-2 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all "
-                                        />
-                                    </div>
-                                </div>
-
-                                {/* Header */}
-                                <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border text-2xs text-text-muted uppercase">
-                                    <div className="col-span-2 cursor-pointer hover:text-text-primary" onClick={() => handleSort('pair')}>Market</div>
-                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('price')}>Price</div>
-                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('change')}>24h %</div>
-                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('volume')}>Vol</div>
-                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => setFundingPeriod(prev => prev === '1h' ? '1y' : '1h')}>
-                                        {fundingPeriod === '1h' ? '1h Funding' : '1y Funding'}
-                                    </div>
-                                    <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('oi')}>OI</div>
-                                </div>
-
-                                {/* List */}
-                                <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
-                                    {sortedTickers.map((t) => {
-                                        const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
-                                        const displayFundingVal = fundingPeriod === '1h' ? rawFunding : rawFunding * 24 * 365;
-
-                                        return (
-                                            <div
-                                                key={t.pair}
-                                                onClick={() => {
-                                                    setActiveTicker(t);
-                                                    setTickerDropdownOpen(false);
-                                                }}
-                                                className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-b border-bg-hover transition-colors items-center group"
-                                            >
-                                                <div className="col-span-2 flex items-center gap-2">
-                                                    <span className={`text-sm font-bold ${t.pair === activeTicker.pair ? 'text-brand-400' : 'text-text-secondary group-hover:text-text-primary'}`}>
-                                                        {t.pair.replace('-PERP', '')}
-                                                    </span>
-                                                </div>
-                                                <div className="text-right text-sm text-text-primary group-hover:text-brand-200">{t.price}</div>
-                                                <div className={`text-right text-sm ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
-                                                    {t.change > 0 ? '+' : ''}{t.change}%
-                                                </div>
-                                                <div className="text-right text-sm text-text-muted">{t.volume}</div>
-                                                <div className={`text-right text-sm ${displayFundingVal >= 0 ? 'text-accent-yellow' : 'text-blue-400'}`}>
-                                                    {displayFundingVal.toFixed(4)}%
-                                                </div>
-                                                <div className="text-right text-sm text-text-muted">{t.oi || '-'}</div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                            <MarketSelector
+                                tickers={tickers}
+                                activeTicker={activeTicker}
+                                onSelect={(t) => {
+                                    setActiveTicker(t);
+                                    setTickerDropdownOpen(false);
+                                }}
+                                onClose={() => setTickerDropdownOpen(false)}
+                            />
                         )}
                     </div>
                 </div>

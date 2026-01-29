@@ -1,0 +1,223 @@
+import { useState, useMemo } from 'react';
+import { Search } from 'lucide-react';
+import type { TickerRow } from '../../data/constants';
+
+const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
+
+type Category = 'all' | 'gainers' | 'losers' | 'rwa';
+type SortColumn = 'pair' | 'price' | 'change' | 'volume' | 'funding' | 'oi';
+
+interface MarketSelectorProps {
+    tickers: TickerRow[];
+    activeTicker: TickerRow;
+    onSelect: (ticker: TickerRow) => void;
+    onClose: () => void;
+}
+
+const parseMetric = (value: string | undefined): number => {
+    if (!value) return 0;
+    const normalized = value.trim().toUpperCase();
+    const numeric = parseFloat(normalized.replace(/[$,]/g, ''));
+    if (!Number.isFinite(numeric)) return 0;
+    if (normalized.endsWith('B')) return numeric * 1_000_000_000;
+    if (normalized.endsWith('M')) return numeric * 1_000_000;
+    if (normalized.endsWith('K')) return numeric * 1_000;
+    return numeric;
+};
+
+const CATEGORIES: { key: Category; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'gainers', label: 'Top Gainers' },
+    { key: 'losers', label: 'Top Losers' },
+    { key: 'rwa', label: 'RWA' },
+];
+
+const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: MarketSelectorProps) => {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeCategory, setActiveCategory] = useState<Category>('all');
+    const [sortBy, setSortBy] = useState<SortColumn>('oi');
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+    const [fundingPeriod, setFundingPeriod] = useState<'1h' | '8h' | '1d' | '1y'>('1h');
+
+    const cycleFundingPeriod = () => {
+        setFundingPeriod(prev => {
+            const cycle: typeof prev[] = ['1h', '8h', '1d', '1y'];
+            return cycle[(cycle.indexOf(prev) + 1) % cycle.length];
+        });
+    };
+
+    const fundingMultiplier = (period: typeof fundingPeriod) => {
+        switch (period) {
+            case '1h': return 1;
+            case '8h': return 8;
+            case '1d': return 24;
+            case '1y': return 24 * 365;
+        }
+    };
+
+
+
+    const handleSort = (column: SortColumn) => {
+        if (sortBy === column) {
+            setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+        } else {
+            setSortBy(column);
+            setSortDir('desc');
+        }
+    };
+
+    const filteredTickers = useMemo(() => {
+        let data = [...tickers];
+
+        // Search filter
+        if (searchQuery) {
+            data = data.filter(t => t.pair.toLowerCase().includes(searchQuery.toLowerCase()));
+        }
+
+        // Category filter
+        switch (activeCategory) {
+            case 'gainers':
+                data = data.filter(t => t.change > 0);
+                break;
+            case 'losers':
+                data = data.filter(t => t.change < 0);
+                break;
+            case 'rwa':
+                data = data.filter(t => RWA_SYMBOLS.some(s => t.pair.toUpperCase().startsWith(s)));
+                break;
+        }
+
+        // Category-specific default sort
+        if (activeCategory === 'gainers') {
+            data.sort((a, b) => b.change - a.change);
+            if (sortBy !== 'change') {
+                // Apply user sort on top
+            } else {
+                return sortDir === 'desc' ? data : data.reverse();
+            }
+        } else if (activeCategory === 'losers') {
+            data.sort((a, b) => a.change - b.change);
+            if (sortBy !== 'change') {
+                // Apply user sort on top
+            } else {
+                return sortDir === 'asc' ? data : data.reverse();
+            }
+        }
+
+        // User sort
+        return data.sort((a, b) => {
+            let aVal: number | string = 0, bVal: number | string = 0;
+            switch (sortBy) {
+                case 'pair': return sortDir === 'asc' ? a.pair.localeCompare(b.pair) : b.pair.localeCompare(a.pair);
+                case 'price':
+                    aVal = parseFloat(a.price.replace(/[$,]/g, ''));
+                    bVal = parseFloat(b.price.replace(/[$,]/g, ''));
+                    break;
+                case 'change':
+                    aVal = a.change;
+                    bVal = b.change;
+                    break;
+                case 'volume':
+                    aVal = parseMetric(a.volume);
+                    bVal = parseMetric(b.volume);
+                    break;
+                case 'funding':
+                    aVal = parseFloat((a.funding || '0').replace('%', ''));
+                    bVal = parseFloat((b.funding || '0').replace('%', ''));
+                    break;
+                case 'oi':
+                    aVal = parseMetric(a.oi);
+                    bVal = parseMetric(b.oi);
+                    break;
+            }
+            return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
+        });
+    }, [sortBy, sortDir, searchQuery, tickers, activeCategory]);
+
+    return (
+        <div className="absolute top-[64px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+            {/* Search Bar */}
+            <div className="p-3 border-b border-border">
+                <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
+                    <input
+                        autoFocus
+                        type="text"
+                        placeholder="Search market..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full bg-bg-input border border-border rounded-xl pl-9 pr-4 py-2 text-2xs text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all"
+                    />
+                </div>
+            </div>
+
+            {/* Category Tabs */}
+            <div className="flex items-center gap-2 px-4 py-2 border-b border-border">
+                {CATEGORIES.map(cat => (
+                    <button
+                        key={cat.key}
+                        onClick={() => setActiveCategory(cat.key)}
+                        className={`px-3 py-1 rounded-xl text-2xs font-medium transition-colors ${
+                            activeCategory === cat.key
+                                ? 'bg-bg-input text-text-primary'
+                                : 'text-text-muted hover:text-text-primary'
+                        }`}
+                    >
+                        {cat.label}
+                    </button>
+                ))}
+            </div>
+
+            {/* Header */}
+            <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border text-2xs text-text-muted uppercase">
+                <div className="col-span-2 cursor-pointer hover:text-text-primary" onClick={() => handleSort('pair')}>Market</div>
+                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('price')}>Price</div>
+                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('change')}>24h %</div>
+                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('volume')}>Vol</div>
+                <div className="text-right flex items-center justify-end gap-1">
+                    <span className="cursor-pointer hover:text-text-primary" onClick={cycleFundingPeriod}>{fundingPeriod}</span>
+                    <span className="cursor-pointer hover:text-text-primary" onClick={() => handleSort('funding')}>Funding</span>
+                </div>
+                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('oi')}>OI</div>
+            </div>
+
+            {/* List */}
+            <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
+                {filteredTickers.map((t) => {
+                    const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
+                    const displayFundingVal = rawFunding * fundingMultiplier(fundingPeriod);
+
+                    return (
+                        <div
+                            key={t.pair}
+                            onClick={() => onSelect(t)}
+                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-b border-bg-hover transition-colors items-center group"
+                        >
+                            <div className="col-span-2 flex items-center gap-2">
+                                <span className={`text-2xs font-medium ${t.pair === activeTicker.pair ? 'text-brand-400' : 'text-text-secondary group-hover:text-text-primary'}`}>
+                                    {t.pair.replace('-PERP', '')}
+                                </span>
+                                {t.leverage && (
+                                    <span className="text-3xs font-medium text-text-muted bg-bg-input rounded px-1 py-0.5">
+                                        {t.leverage}x
+                                    </span>
+                                )}
+                            </div>
+                            <div className="text-right text-2xs text-text-primary">{t.price}</div>
+                            <div className={`text-right text-2xs ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
+                                {t.change > 0 ? '+' : ''}{t.change}%
+                            </div>
+                            <div className="text-right text-2xs text-text-muted">{t.volume}</div>
+                            <div className="text-right text-2xs text-text-muted">
+                                {displayFundingVal.toFixed(4)}%
+                            </div>
+                            <div className="text-right text-2xs text-text-muted">{t.oi || '-'}</div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
+
+export default MarketSelector;

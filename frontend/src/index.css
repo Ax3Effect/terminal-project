@@ -197,7 +197,7 @@
 
 .dark {
   /* Dark Mode */
-  --background: oklch(0.145 0 0);
+  --background: #1a1a1a;
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
@@ -266,6 +266,11 @@
   /* Fluid Button Base */
   button {
     font-size: var(--text-2xs);
+  }
+
+  .text-3xs {
+    font-size: var(--text-3xs);
+    letter-spacing: var(--text-3xs--letter-spacing);
   }
 
   /* Improved focus states for accessibility */

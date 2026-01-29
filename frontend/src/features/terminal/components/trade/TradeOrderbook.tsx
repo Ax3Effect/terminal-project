@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
@@ -7,18 +8,68 @@ import type { ExchangeAccount } from '../../types/types';
 interface TradeOrderbookProps {
     activeExchange: ExchangeAccount;
     activeTicker: { pair: string };
+    onPriceClick?: (price: number) => void;
 }
 
-const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) => {
+const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrderbookProps) => {
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>('book');
-    const [precision, setPrecision] = useState('0.01');
+    const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>('split');
+    const [precision, setPrecision] = useState<string | null>(null);
     const [isPrecisionOpen, setIsPrecisionOpen] = useState(false);
     const [denomination, setDenomination] = useState<'BTC' | 'USD'>('BTC');
+    const [hoveredSide, setHoveredSide] = useState<'ask' | 'bid' | null>(null);
+    const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+    const asksContainerRef = useRef<HTMLDivElement>(null);
+    const bidsContainerRef = useRef<HTMLDivElement>(null);
 
-    const precisionOptions = ['0.01', '0.1', '1', '10', '50', '100'];
+    const handleRowEnter = useCallback((side: 'ask' | 'bid', index: number) => {
+        setHoveredSide(side);
+        setHoveredIndex(index);
+    }, []);
+
+    const handleRowLeave = useCallback(() => {
+        setHoveredSide(null);
+        setHoveredIndex(null);
+    }, []);
 
     // Real-time Orderbook State
     const [orderbookData, setOrderbookData] = useState<Orderbook | null>(null);
+
+    // Derive tick size from orderbook prices by detecting max decimal places
+    const precisionOptions = useMemo(() => {
+        if (!orderbookData) return ['1', '10', '50', '100', '1000'];
+        // Detect decimal places from price values
+        const prices = [
+            ...orderbookData.asks.slice(0, 20).map(e => e.price),
+            ...orderbookData.bids.slice(0, 20).map(e => e.price),
+        ];
+        let maxDecimals = 0;
+        for (const p of prices) {
+            const str = String(p);
+            const dotIdx = str.indexOf('.');
+            if (dotIdx >= 0) {
+                const dec = str.length - dotIdx - 1;
+                if (dec > maxDecimals) maxDecimals = dec;
+            }
+        }
+        // tick = 10^(-maxDecimals): BTC(0dec)→1, ETH(1dec)→0.1, HYPE(3dec)→0.001
+        const tick = Math.pow(10, -maxDecimals);
+        const multipliers = [1, 10, 50, 100, 1000];
+        const options = multipliers.map(m => {
+            const val = tick * m;
+            if (val >= 1) return String(Math.round(val));
+            const decimals = Math.round(maxDecimals - Math.log10(m));
+            return val.toFixed(Math.max(0, decimals));
+        });
+        return options;
+    }, [orderbookData]);
+
+    // Set default precision when options change
+    useEffect(() => {
+        if (precisionOptions.length > 0 && (precision === null || !precisionOptions.includes(precision))) {
+            setPrecision(precisionOptions[0]);
+        }
+    }, [precisionOptions]);
 
     useEffect(() => {
         let subUid: string | null = null;
@@ -29,6 +80,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
 
         // Reset data on switch
         setOrderbookData(null);
+        setPrecision(null);
 
         subUid = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data: Orderbook) => {
             setOrderbookData(data);
@@ -48,7 +100,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
             return { asks: [], bids: [], maxVol: 1, spreadPercent: 0, longRatio: 50 };
         }
 
-        const step = parseFloat(precision);
+        const step = parseFloat(precision ?? '1');
 
         // Grouping Helper
         const groupOrders = (orders: { price: number; size: number }[], isBid: boolean) => {
@@ -85,8 +137,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 .sort((a, b) => isBid ? b.price - a.price : a.price - b.price);
         };
 
-        const groupedAsks = groupOrders(orderbookData.asks, false).slice(0, 15);
-        const groupedBids = groupOrders(orderbookData.bids, true).slice(0, 15);
+        const groupedAsks = groupOrders(orderbookData.asks, false).slice(0, 30);
+        const groupedBids = groupOrders(orderbookData.bids, true).slice(0, 30);
 
         // Calculate Cumulative
         let askCum = 0;
@@ -139,7 +191,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
         return val.split('.')[1]?.length || 0;
     };
 
-    const priceDecimals = countDecimals(precision);
+    const priceDecimals = countDecimals(precision ?? '1');
 
     const formatPrice = (val: number) => {
         return val.toLocaleString('en-US', {
@@ -157,17 +209,47 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
         return val.toFixed(4);
     };
 
+    const tickerName = activeTicker.pair.split('/')[0] || 'TICKER';
+
+    const midPrice = asks.length > 0 && bids.length > 0
+        ? (asks[asks.length - 1].price + bids[0].price) / 2
+        : null;
+
+    const tooltipData = useMemo(() => {
+        if (hoveredSide === null || hoveredIndex === null || midPrice === null) return null;
+
+        let levels: { price: number; size: number }[];
+        if (hoveredSide === 'ask') {
+            // asks are reversed for display: index 0 = highest, last = closest to mid
+            // aggregate from mid outward: asks.length-1 down to hoveredIndex
+            levels = asks.slice(hoveredIndex, asks.length);
+        } else {
+            // bids: index 0 = closest to mid, aggregate from 0 to hoveredIndex
+            levels = bids.slice(0, hoveredIndex + 1);
+        }
+
+        if (levels.length === 0) return null;
+
+        const totalSize = levels.reduce((sum, l) => sum + l.size, 0);
+        const totalUsd = levels.reduce((sum, l) => sum + l.size * l.price, 0);
+        const avgPrice = totalSize > 0 ? totalUsd / totalSize : 0;
+        const hoveredPrice = hoveredSide === 'ask' ? asks[hoveredIndex].price : bids[hoveredIndex].price;
+        const pctDistance = midPrice > 0 ? Math.abs(hoveredPrice - midPrice) / midPrice * 100 : 0;
+
+        return { avgPrice, pctDistance, totalSize, totalUsd };
+    }, [hoveredSide, hoveredIndex, asks, bids, midPrice]);
+
     return (
         <div className="h-full bg-bg-primary border border-none rounded-xl flex flex-col overflow-hidden ">
             {/* Header Section */}
-            <div className="p-3 border-b border-border space-y-3">
+            <div className="px-3 py-1.5 border-b border-border space-y-1.5">
                 {/* 1. Tabs (Segmented Control style) */}
                 <div className="flex bg-bg-primary border border-border rounded-xl p-1">
                     {['book', 'trades'].map(tab => (
                         <button
                             key={tab}
                             onClick={() => setActiveTab(tab as 'book' | 'trades')}
-                            className={`flex-1 py-1.5 text-2xs font-bold rounded-xl transition-colors ${activeTab === tab ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
+                            className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${activeTab === tab ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
                                 }`}
                         >
                             {tab.toUpperCase()}
@@ -178,24 +260,70 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 {/* 2. Controls (Denomination & Precision) */}
                 {activeTab === 'book' && (
                     <div className="flex justify-between items-center px-1">
-                        <div className="flex items-center gap-2 text-2xs font-bold cursor-pointer select-none">
-                            <span
-                                className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-text-muted'}`}
-                                onClick={() => setDenomination('BTC')}
-                            >
-                                BTC
-                            </span>
-                            <span className="text-white/10">|</span>
-                            <span
-                                className={`transition-colors ${denomination === 'USD' ? 'text-white' : 'text-text-muted'}`}
-                                onClick={() => setDenomination('USD')}
-                            >
-                                USD
-                            </span>
+                        <div className="flex items-center gap-3">
+                            {/* View Mode Icons */}
+                            <div className="flex items-center gap-1">
+                                {/* Split (default) */}
+                                <button
+                                    onClick={() => setViewMode('split')}
+                                    className={`p-0.5 rounded transition-opacity ${viewMode === 'split' ? 'opacity-100' : 'opacity-40 hover:opacity-70'}`}
+                                    title="Split view"
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                        <rect x="2" y="1" width="10" height="2.5" rx="0.5" className="text-short" fill="currentColor" />
+                                        <rect x="2" y="4.5" width="10" height="2.5" rx="0.5" className="text-short" fill="currentColor" />
+                                        <rect x="2" y="8" width="10" height="2.5" rx="0.5" className="text-long" fill="currentColor" />
+                                        <rect x="2" y="11.5" width="10" height="2.5" rx="0.5" className="text-long" fill="currentColor" />
+                                    </svg>
+                                </button>
+                                {/* Bids only */}
+                                <button
+                                    onClick={() => setViewMode('bids')}
+                                    className={`p-0.5 rounded text-long transition-opacity ${viewMode === 'bids' ? 'opacity-100' : 'opacity-40 hover:opacity-70'}`}
+                                    title="Bids only"
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                        <rect x="2" y="1" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="4.5" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="8" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="11.5" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                    </svg>
+                                </button>
+                                {/* Asks only */}
+                                <button
+                                    onClick={() => setViewMode('asks')}
+                                    className={`p-0.5 rounded text-short transition-opacity ${viewMode === 'asks' ? 'opacity-100' : 'opacity-40 hover:opacity-70'}`}
+                                    title="Asks only"
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                        <rect x="2" y="1" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="4.5" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="8" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                        <rect x="2" y="11.5" width="10" height="2.5" rx="0.5" fill="currentColor" />
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
 
-                        {/* Precision Dropdown */}
-                        <div className="relative">
+                        <div className="flex items-center gap-3">
+                            {/* Denomination Toggle */}
+                            <div className="flex items-center gap-2 text-2xs font-bold cursor-pointer select-none">
+                                <span
+                                    className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-text-muted'}`}
+                                    onClick={() => setDenomination('BTC')}
+                                >
+                                    BTC
+                                </span>
+                                <span className="text-white/10">|</span>
+                                <span
+                                    className={`transition-colors ${denomination === 'USD' ? 'text-white' : 'text-text-muted'}`}
+                                    onClick={() => setDenomination('USD')}
+                                >
+                                    USD
+                                </span>
+                            </div>
+                            {/* Precision Dropdown */}
+                            <div className="relative">
                             <button
                                 onClick={() => setIsPrecisionOpen(!isPrecisionOpen)}
                                 className="flex items-center gap-1 text-2xs font-bold text-text-secondary hover:text-white transition-colors"
@@ -223,6 +351,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                                 </>
                             )}
                         </div>
+                        </div>
                     </div>
                 )}
             </div>
@@ -232,35 +361,43 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 {activeTab === 'book' ? (
                     <>
                         {/* 3. Table Headers */}
-                        <div className="grid grid-cols-3 px-4 py-2 text-2xs uppercase font-bold text-text-muted select-none">
+                        <div className="grid grid-cols-3 px-4 py-0.5 text-3xs uppercase font-bold text-text-muted select-none">
                             <span>Price</span>
                             <span className="text-right">Size</span>
                             <span className="text-right">Total</span>
                         </div>
 
                         {/* Asks (Top) */}
-                        <div className="flex-1 flex flex-col justify-end overflow-hidden pb-1">
-                            {asks.map((ask, i) => (
-                                <div key={`ask-${i}`} className="grid grid-cols-3 px-4 py-[2px] cursor-pointer hover:bg-bg-input relative group">
-                                    {/* 4. Depth Bars (Transparent & Rounded) */}
+                        {viewMode !== 'bids' && (
+                        <div ref={asksContainerRef} className={`${viewMode === 'asks' ? 'flex-[2]' : 'flex-1'} flex flex-col justify-end overflow-hidden`}>
+                            {asks.map((ask, i) => {
+                                const isInHoveredRange = hoveredSide === 'ask' && hoveredIndex !== null && i >= hoveredIndex && i <= asks.length - 1;
+                                const isHoveredRow = hoveredSide === 'ask' && hoveredIndex === i;
+                                return (
+                                <div
+                                    key={`ask-${i}`}
+                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-bg-input relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
+                                    onClick={() => onPriceClick?.(ask.price)}
+                                    onMouseEnter={() => handleRowEnter('ask', i)}
+                                    onMouseLeave={handleRowLeave}
+                                >
                                     <div
                                         className="absolute right-0 top-0 bottom-0 bg-short opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
                                         style={{ width: `${(ask.total / maxVol) * 100}%` }}
                                     ></div>
-                                    {/* 5. Typography (Colored Price, White/Gray Size) */}
-                                    <span className="text-short text-2xs relative z-10">{formatPrice(ask.price)}</span>
-                                    <span className="text-gray-300 text-2xs text-right relative z-10">{formatValue(ask.size)}</span>
-                                    <span className="text-text-muted text-2xs text-right relative z-10">{formatValue(ask.total)}</span>
+                                    <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
+                                    <span className="text-gray-300 text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
+                                    <span className="text-text-muted text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.total)}</span>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
+                        )}
 
                         {/* 6. Mid Price Section (Card Style) */}
-                        <div className="mx-3 my-1 bg-bg-primary border border-border rounded-md py-1.5 flex items-center justify-center gap-3 relative z-20 shrink-0 text-[12px] font-bold">
+                        <div className="mx-3 my-0.5 bg-bg-primary border border-border rounded-md py-0.5 flex items-center justify-center gap-3 relative z-20 shrink-0 text-[11px] font-bold">
                             <span className="text-long">
-                                {asks.length > 0 && bids.length > 0
-                                    ? formatPrice((asks[asks.length - 1].price + bids[0].price) / 2)
-                                    : '-'}
+                                {midPrice !== null ? formatPrice(midPrice) : '-'}
                             </span>
                             <span className="text-text-tertiary font-normal">|</span>
                             <span className="text-white">
@@ -271,19 +408,31 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                         </div>
 
                         {/* Bids (Bottom) */}
-                        <div className="flex-1 flex flex-col overflow-hidden pt-1">
-                            {bids.map((bid, i) => (
-                                <div key={`bid-${i}`} className="grid grid-cols-3 px-4 py-[2px] cursor-pointer hover:bg-bg-input relative group">
+                        {viewMode !== 'asks' && (
+                        <div ref={bidsContainerRef} className={`${viewMode === 'bids' ? 'flex-[2]' : 'flex-1'} flex flex-col overflow-hidden`}>
+                            {bids.map((bid, i) => {
+                                const isInHoveredRange = hoveredSide === 'bid' && hoveredIndex !== null && i >= 0 && i <= hoveredIndex;
+                                const isHoveredRow = hoveredSide === 'bid' && hoveredIndex === i;
+                                return (
+                                <div
+                                    key={`bid-${i}`}
+                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-bg-input relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
+                                    onClick={() => onPriceClick?.(bid.price)}
+                                    onMouseEnter={() => handleRowEnter('bid', i)}
+                                    onMouseLeave={handleRowLeave}
+                                >
                                     <div
                                         className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
                                         style={{ width: `${(bid.total / maxVol) * 100}%` }}
                                     ></div>
-                                    <span className="text-long text-2xs relative z-10">{formatPrice(bid.price)}</span>
-                                    <span className="text-gray-300 text-2xs text-right relative z-10">{formatValue(bid.size)}</span>
-                                    <span className="text-text-muted text-2xs text-right relative z-10">{formatValue(bid.total)}</span>
+                                    <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>
+                                    <span className="text-gray-300 text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
+                                    <span className="text-text-muted text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.total)}</span>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
+                        )}
                     </>
                 ) : (
                     // Trades View
@@ -306,34 +455,50 @@ const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) =
                 )}
             </div>
 
-            {/* 7. Footer: Long/Short Ratio (Thick Bar with Internal Text) */}
-            <div className="p-4 border-t border-border bg-bg-primary">
+            {/* 7. Footer: Bid/Ask Ratio Bar */}
+            <div className="px-4 py-3 border-t border-border bg-bg-primary">
                 <div className="h-6 w-full flex rounded-md overflow-hidden text-2xs font-bold relative select-none">
-                    {/* Green bar (Longs) */}
                     <div
                         className="h-full bg-long transition-all duration-500"
                         style={{ width: `${longRatio}%` }}
                     />
-                    {/* Red bar (Shorts) */}
                     <div
                         className="h-full bg-short transition-all duration-500"
                         style={{ width: `${100 - longRatio}%` }}
                     />
-                    {/* Overlay text - always visible */}
                     <div className="absolute inset-0 flex items-center justify-between px-2 pointer-events-none">
                         <span className="text-black font-bold text-2xs drop-shadow-sm">
-                            {longRatio.toFixed(1)}%
+                            Bid {longRatio.toFixed(2)}%
                         </span>
                         <span className="text-black font-bold text-2xs drop-shadow-sm">
-                            {(100 - longRatio).toFixed(1)}%
+                            {(100 - longRatio).toFixed(2)}% Ask
                         </span>
                     </div>
                 </div>
-                <div className="flex justify-between text-2xs mt-2 px-1 font-bold">
-                    <span className="text-long">Longs</span>
-                    <span className="text-short">Shorts</span>
-                </div>
             </div>
+
+            {/* Tooltip via portal — fixed position per side */}
+            {tooltipData && hoveredSide && (() => {
+                const ref = hoveredSide === 'ask' ? asksContainerRef : bidsContainerRef;
+                const rect = ref.current?.getBoundingClientRect();
+                if (!rect) return null;
+                return createPortal(
+                    <div
+                        className="fixed z-[9999] bg-bg-primary border border-border rounded-md p-3 text-2xs shadow-xl whitespace-nowrap pointer-events-none"
+                        style={{
+                            top: rect.top + rect.height / 2,
+                            left: rect.left,
+                            transform: 'translate(-100%, -50%) translateX(-8px)',
+                        }}
+                    >
+                        <div className="flex justify-between gap-4"><span className="text-text-muted">Avg. Price</span><span className="text-white">{formatPrice(tooltipData.avgPrice)}</span></div>
+                        <div className="flex justify-between gap-4"><span className="text-text-muted">Price Distance</span><span className="text-white">{tooltipData.pctDistance.toFixed(2)}%</span></div>
+                        <div className="flex justify-between gap-4"><span className="text-text-muted">Total Size ({tickerName})</span><span className="text-white">{tooltipData.totalSize.toFixed(2)}</span></div>
+                        <div className="flex justify-between gap-4"><span className="text-text-muted">Total Size (USD)</span><span className="text-white">${tooltipData.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+                    </div>,
+                    document.body
+                );
+            })()}
         </div>
     );
 };

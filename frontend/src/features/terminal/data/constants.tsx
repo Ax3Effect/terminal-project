@@ -81,6 +81,7 @@ export interface TickerRow {
   volume: string;
   funding: string;
   oi: string;
+  leverage?: number;
 }
 
 
