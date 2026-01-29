@@ -160,7 +160,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <div className="relative">
                                 <button
                                     onClick={() => setAssetDropdownOpen(!assetDropdownOpen)}
-                                    className="w-full flex items-center justify-between px-3 py-2 bg-input border border-border rounded-lg text-sm font-medium"
+                                    className="w-full flex items-center justify-between px-3 py-2 bg-secondary border border-border rounded-lg text-sm font-medium"
                                 >
                                     <span>{config.asset}</span>
                                     <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
@@ -172,7 +172,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                 value={assetSearch}
                                                 onChange={(event) => setAssetSearch(event.target.value)}
                                                 placeholder="Search markets"
-                                                className="w-full px-2.5 py-1.5 text-xs bg-input border border-border rounded-md text-text-primary placeholder:text-text-muted"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-text-primary placeholder:text-text-muted"
                                             />
                                         </div>
                                         <div className="py-1">
@@ -225,7 +225,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <select
                                 value={config.longExchange}
                                 onChange={(e) => setConfig({ ...config, longExchange: e.target.value })}
-                                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm"
+                                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm"
                             >
                                 {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
@@ -239,7 +239,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <select
                                 value={config.shortExchange}
                                 onChange={(e) => setConfig({ ...config, shortExchange: e.target.value })}
-                                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm"
+                                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm"
                             >
                                 {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
@@ -256,7 +256,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                         const r30dUsd = config.positionSize * (backtest.r30d / 100);
 
                         return (
-                            <div className="p-3 bg-input rounded-lg">
+                            <div className="p-3 bg-secondary rounded-lg">
                                 <div className="flex items-center justify-between mb-2">
                                     <span className="text-2xs text-text-muted uppercase">Backtest </span>
                                     <span className="text-2xs text-text-muted">from ${config.positionSize.toLocaleString()}</span>
@@ -292,7 +292,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     type="number"
                                     value={config.positionSize}
                                     onChange={(e) => setConfig({ ...config, positionSize: parseFloat(e.target.value) || 0 })}
-                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-right pl-6"
+                                    className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-right pl-6"
                                     min={1000}
                                     step={1000}
                                 />
@@ -310,7 +310,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     type="number"
                                     value={config.targetLeverage}
                                     onChange={(e) => setConfig({ ...config, targetLeverage: parseFloat(e.target.value) || 0 })}
-                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-right pr-6"
+                                    className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-right pr-6"
                                     min={1}
                                     max={10}
                                     step={0.5}
@@ -326,7 +326,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     type="number"
                                     value={config.portfolioStopLoss}
                                     onChange={(e) => setConfig({ ...config, portfolioStopLoss: parseFloat(e.target.value) || 0 })}
-                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-right pr-6"
+                                    className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-right pr-6"
                                     min={1}
                                     max={50}
                                     step={0.5}
@@ -357,7 +357,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Long Account */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <div className="flex items-center gap-2 mb-2">
                             <img src={longEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
                             <span className="text-xs font-medium">{longEx?.name}</span>
@@ -376,7 +376,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Short Account */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <div className="flex items-center gap-2 mb-2">
                             <img src={shortEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
                             <span className="text-xs font-medium">{shortEx?.name}</span>
@@ -409,7 +409,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Spread Analysis */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <p className="text-2xs text-text-muted mb-2">Spread Analysis</p>
                         <div className="space-y-2 text-2xs">
                             <div className="flex justify-between">
@@ -437,7 +437,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
 
                     {/* Funding Income */}
                     <div className="grid grid-cols-2 gap-3">
-                        <div className="p-3 bg-input rounded-lg">
+                        <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
                                 <Zap className="w-3.5 h-3.5 text-brand-500" />
                                 <p className="text-2xs text-text-muted">Daily Funding</p>
@@ -445,7 +445,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <p className="text-sm font-semibold text-long tabular-nums">+${calculations.dailyFundingIncome.toFixed(2)}</p>
                             <p className="text-2xs text-text-muted tabular-nums">~${(calculations.monthlyFundingIncome).toFixed(0)}/mo</p>
                         </div>
-                        <div className="p-3 bg-input rounded-lg">
+                        <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
                                 <TrendingUp className="w-3.5 h-3.5 text-long" />
                                 <p className="text-2xs text-text-muted">Est. APR</p>
@@ -459,7 +459,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-input disabled:text-text-muted text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-secondary disabled:text-text-muted text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
                         <Play className="w-4 h-4" />
                         Deploy Strategy
@@ -550,7 +550,7 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                         <div className="overflow-auto flex-1">
                             <table className="w-full text-left">
                                 <thead className="sticky top-0 z-10">
-                                    <tr className="bg-input text-2xs uppercase text-text-muted font-medium">
+                                    <tr className="bg-secondary text-2xs uppercase text-text-muted font-medium">
                                         <th className="px-6 py-3">Asset</th>
                                         <th className="px-6 py-3">Exchanges</th>
                                         <th className="px-6 py-3 text-right">Position</th>

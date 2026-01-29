@@ -154,7 +154,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <p className="text-2xs text-text-muted mt-0.5">Volume farming with instant delta hedge • OI rewards + Trading activity</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <span className="text-2xs text-text-muted bg-input px-2 py-1 rounded-md">Delta Neutral</span>
+                    <span className="text-2xs text-text-muted bg-secondary px-2 py-1 rounded-md">Delta Neutral</span>
                 </div>
             </div>
 
@@ -169,7 +169,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <div className="relative">
                                 <button
                                     onClick={() => setAssetDropdownOpen(!assetDropdownOpen)}
-                                    className="w-full flex items-center justify-between px-3 py-2 bg-input border border-border rounded-lg text-sm font-medium"
+                                    className="w-full flex items-center justify-between px-3 py-2 bg-secondary border border-border rounded-lg text-sm font-medium"
                                 >
                                     <span>{config.asset}</span>
                                     <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
@@ -181,7 +181,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                 value={assetSearch}
                                                 onChange={(event) => setAssetSearch(event.target.value)}
                                                 placeholder="Search markets"
-                                                className="w-full px-2.5 py-1.5 text-xs bg-input border border-border rounded-md text-text-primary placeholder:text-text-muted"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-text-primary placeholder:text-text-muted"
                                             />
                                         </div>
                                         <div className="py-1">
@@ -234,7 +234,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <select
                                 value={config.primaryExchange}
                                 onChange={(e) => setConfig({ ...config, primaryExchange: e.target.value })}
-                                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm"
+                                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm"
                             >
                                 {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
@@ -248,7 +248,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <select
                                 value={config.hedgeExchange}
                                 onChange={(e) => setConfig({ ...config, hedgeExchange: e.target.value })}
-                                className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm"
+                                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm"
                             >
                                 {exchangeAccounts.map(ex => (
                                     <option key={ex.id} value={ex.id}>{ex.name}</option>
@@ -267,7 +267,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     type="number"
                                     value={config.targetOI}
                                     onChange={(e) => setConfig({ ...config, targetOI: parseFloat(e.target.value) || 0 })}
-                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-right pl-6"
+                                    className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-right pl-6"
                                     min={1000}
                                     step={1000}
                                 />
@@ -285,7 +285,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     type="number"
                                     value={config.portfolioStopLoss}
                                     onChange={(e) => setConfig({ ...config, portfolioStopLoss: parseFloat(e.target.value) || 0 })}
-                                    className="w-full px-3 py-2 bg-input border border-border rounded-lg text-sm text-right pr-6"
+                                    className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-right pr-6"
                                     min={1}
                                     max={50}
                                     step={0.5}
@@ -323,7 +323,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Primary Account */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <div className="flex items-center gap-2 mb-2">
                             <img src={primaryEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
                             <span className="text-xs font-medium">{primaryEx?.name}</span>
@@ -344,7 +344,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Hedge Account */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <div className="flex items-center gap-2 mb-2">
                             <img src={hedgeEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
                             <span className="text-xs font-medium">{hedgeEx?.name}</span>
@@ -365,7 +365,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Combined */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <p className="text-2xs text-text-muted mb-1">Combined Equity</p>
                         <p className="text-lg font-semibold text-brand-400">${calculations.totalEquity.toLocaleString()}</p>
                     </div>
@@ -378,7 +378,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     </div>
 
                     {/* Fee Structure */}
-                    <div className="p-3 bg-input rounded-lg">
+                    <div className="p-3 bg-secondary rounded-lg">
                         <p className="text-2xs text-text-muted mb-2">Fee Structure</p>
                         <div className="grid grid-cols-2 gap-3 text-2xs">
                             <div>
@@ -402,7 +402,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
 
                     {/* Points & ROI Estimation */}
                     <div className="grid grid-cols-2 gap-3">
-                        <div className="p-3 bg-input rounded-lg">
+                        <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
                                 <Zap className="w-3.5 h-3.5 text-brand-500" />
                                 <p className="text-2xs text-text-muted">Est. Points</p>
@@ -410,7 +410,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                             <p className="text-sm font-semibold text-brand-400 tabular-nums">+{calculations.estimatedDailyPoints.toLocaleString()}/day</p>
                             <p className="text-2xs text-text-muted tabular-nums">~{calculations.estimatedMonthlyPoints.toLocaleString()}/month</p>
                         </div>
-                        <div className="p-3 bg-input rounded-lg">
+                        <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
                                 <TrendingUp className="w-3.5 h-3.5 text-long" />
                                 <p className="text-2xs text-text-muted">Est. ROI</p>
@@ -426,7 +426,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-input disabled:text-text-muted text-black text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-secondary disabled:text-text-muted text-black text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
 
                         Deploy Strategy
@@ -515,7 +515,7 @@ const HedgedMM = ({ exchangeAccounts }: HedgedMMProps) => {
                         <div className="overflow-auto flex-1">
                             <table className="w-full text-left">
                                 <thead className="sticky top-0 z-10">
-                                    <tr className="bg-input text-2xs uppercase text-text-muted font-medium">
+                                    <tr className="bg-secondary text-2xs uppercase text-text-muted font-medium">
                                         <th className="px-6 py-3">Asset</th>
                                         <th className="px-6 py-3">Exchanges</th>
                                         <th className="px-6 py-3 text-right">Positions</th>

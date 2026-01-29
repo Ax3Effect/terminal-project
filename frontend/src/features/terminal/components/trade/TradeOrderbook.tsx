@@ -378,6 +378,13 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                         {/* Asks (Top) */}
                         {viewMode !== 'bids' && (
                         <div ref={asksContainerRef} className={`${viewMode === 'asks' ? 'flex-[2]' : 'flex-1'} flex flex-col justify-end overflow-hidden`}>
+                            {!orderbookData && Array.from({ length: 30 }, (_, i) => (
+                                <div key={`ask-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
+                                    <div className="h-3.5 rounded bg-short/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
+                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
+                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
+                                </div>
+                            ))}
                             {asks.map((ask, i) => {
                                 const isInHoveredRange = hoveredSide === 'ask' && hoveredIndex !== null && i >= hoveredIndex && i <= asks.length - 1;
                                 const isHoveredRow = hoveredSide === 'ask' && hoveredIndex === i;
@@ -418,6 +425,13 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                         {/* Bids (Bottom) */}
                         {viewMode !== 'asks' && (
                         <div ref={bidsContainerRef} className={`${viewMode === 'bids' ? 'flex-[2]' : 'flex-1'} flex flex-col overflow-hidden`}>
+                            {!orderbookData && Array.from({ length: 30 }, (_, i) => (
+                                <div key={`bid-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
+                                    <div className="h-3.5 rounded bg-long/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
+                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
+                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
+                                </div>
+                            ))}
                             {bids.map((bid, i) => {
                                 const isInHoveredRange = hoveredSide === 'bid' && hoveredIndex !== null && i >= 0 && i <= hoveredIndex;
                                 const isHoveredRow = hoveredSide === 'bid' && hoveredIndex === i;

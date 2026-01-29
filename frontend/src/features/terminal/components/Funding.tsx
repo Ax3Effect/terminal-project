@@ -241,7 +241,7 @@ const Funding = () => {
                     <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
                         <div className="flex items-center gap-3">
                             <h2 className="text-xs font-medium text-text-secondary">Funding Arbitrage Scanner</h2>
-                            <span className="text-2xs text-text-muted px-2 py-0.5 bg-input rounded-md">
+                            <span className="text-2xs text-text-muted px-2 py-0.5 bg-secondary rounded-md">
                                 Delta Neutral
                             </span>
                         </div>
@@ -263,7 +263,7 @@ const Funding = () => {
                     <div className="flex-1 overflow-auto custom-scrollbar">
                         <table className="w-full text-left">
                             <thead className="sticky top-0 z-10">
-                                <tr className="bg-input text-2xs uppercase text-text-muted font-medium">
+                                <tr className="bg-secondary text-2xs uppercase text-text-muted font-medium">
                                     <th className="p-3 pl-4">Asset</th>
                                     <th className="p-3">Long</th>
                                     <th className="p-3">Short</th>

@@ -74,6 +74,7 @@ export const TVChartContainer = ({
   onGridLineMoveRef.current = onGridLineMove;
   const lastSymbolRef = useRef<string | null>(null);
   const [cssUrl, setCssUrl] = useState<string>("");
+  const [chartReady, setChartReady] = useState(false);
 
   useEffect(() => {
     const cssContent = `
@@ -214,6 +215,7 @@ export const TVChartContainer = ({
 
     tvWidget.onChartReady(() => {
       chartReadyRef.current = true;
+      setChartReady(true);
 
       // Ensure volume study exists (avoid duplicates) and shrink its pane to ~10%
       const chart = tvWidget.activeChart();
@@ -258,6 +260,7 @@ export const TVChartContainer = ({
 
     return () => {
       chartReadyRef.current = false;
+      setChartReady(false);
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
@@ -529,5 +532,54 @@ export const TVChartContainer = ({
     }
   }, [gridPreviewLines]);
 
-  return <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />;
+  return (
+    <div style={{ position: "relative", height: "100%", width: "100%" }}>
+      {!chartReady && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.bg.primary,
+            zIndex: 10,
+          }}
+        >
+          <div style={{ position: "relative", height: 32, overflow: "hidden" }}>
+            <img
+              src="/logo-full.svg"
+              alt="terminal"
+              style={{ height: 32, opacity: 0.25 }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                maskImage: "url(/logo-full.svg)",
+                WebkitMaskImage: "url(/logo-full.svg)",
+                maskSize: "contain",
+                WebkitMaskSize: "contain",
+                maskRepeat: "no-repeat",
+                WebkitMaskRepeat: "no-repeat",
+                maskPosition: "center",
+                WebkitMaskPosition: "center",
+                background:
+                  "linear-gradient(90deg, transparent 0%, transparent 30%, rgba(255,255,255,0.9) 50%, transparent 70%, transparent 100%)",
+                backgroundSize: "200% 100%",
+                animation: "logoSweep 5s ease-in-out infinite",
+              }}
+            />
+          </div>
+          <style>{`
+            @keyframes logoSweep {
+              0% { background-position: 200% 0; }
+              100% { background-position: -200% 0; }
+            }
+          `}</style>
+        </div>
+      )}
+      <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />
+    </div>
+  );
 };
