@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
 import { useExtendedTickers } from '../hooks/useExtendedTickers';
@@ -33,6 +33,12 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     }, [tickers]);
     const [isInitialized, setIsInitialized] = useState(false);
     const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
+    const [gridPreviewLines, setGridPreviewLines] = useState<{ id: string; price: number; label: string; color: 'long' | 'short' | 'sl' | 'tp' }[]>([]);
+    const handleGridPreviewLines = useCallback((lines: typeof gridPreviewLines) => setGridPreviewLines(lines), []);
+    const gridLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
+    const handleGridLineMove = useCallback((id: string, price: number) => {
+        gridLineMoveRef.current?.(id, price);
+    }, []);
 
     // Persist Active Exchange
     useEffect(() => {
@@ -173,6 +179,8 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     activeExchange={safeExchange}
                                     activeTicker={safeTicker}
                                     credentialId={selectedCredentialId}
+                                    gridPreviewLines={gridPreviewLines}
+                                    onGridLineMove={handleGridLineMove}
                                 />
                             </div>
 
@@ -203,6 +211,8 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     activeTicker={safeTicker}
                                     onSelectMarket={handleMarketSelect}
                                     streamConnected={tradingStream.isConnected}
+                                    onGridPreviewLines={handleGridPreviewLines}
+                                    gridLineMoveRef={gridLineMoveRef}
                                 />
                         </div>
                     </Panel>

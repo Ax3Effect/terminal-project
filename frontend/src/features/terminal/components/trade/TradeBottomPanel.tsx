@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
+import type { GridPreviewLine } from './configurators';
 
 // Inline Type Definitions
 interface Position {
@@ -116,6 +117,8 @@ interface TradeBottomPanelProps {
     activeTicker?: { pair: string };
     onSelectMarket?: (market: string) => void;
     streamConnected?: boolean;
+    onGridPreviewLines?: (lines: GridPreviewLine[]) => void;
+    gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
 }
 
 interface SnapshotBalance {
@@ -233,6 +236,8 @@ const TradeBottomPanel = ({
     activeTicker,
     onSelectMarket,
     streamConnected = false,
+    onGridPreviewLines,
+    gridLineMoveRef,
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
     const [activePanel, setActivePanel] = useState('positions');
@@ -256,7 +261,7 @@ const TradeBottomPanel = ({
 
         switch (activeConfigurator) {
             case 'grid':
-                return <GridConfigurator {...commonProps} />;
+                return <GridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} />;
             case 'mm':
                 return <MMConfigurator {...commonProps} />;
             case 'dn':

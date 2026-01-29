@@ -1,42 +1,489 @@
-import { useState } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Slider } from '@/components/ui/slider';
+import { OpenAPI } from '@/client';
+import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
+import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
+
+export interface GridPreviewLine {
+    id: string;
+    price: number;
+    label: string;
+    color: 'long' | 'short' | 'sl' | 'tp';
+}
 
 interface GridConfiguratorProps {
     credentialId?: string | null;
-    activeTicker?: { pair: string };
+    activeTicker?: { pair: string; lastPrice?: number };
     activeExchange?: ExchangeAccount;
     onClose: () => void;
+    onPreviewLines?: (lines: GridPreviewLine[]) => void;
+    gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
 }
 
-const GridConfigurator = ({ activeTicker, activeExchange, onClose }: GridConfiguratorProps) => {
-    const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
-    const [priceMin, setPriceMin] = useState('');
-    const [priceMax, setPriceMax] = useState('');
-    const [gridCount, setGridCount] = useState('10');
-    const [amount, setAmount] = useState('');
+type GridMode = 'bps' | 'range';
+type GridDirection = 'long' | 'short' | 'chop';
+
+interface SnapshotBalance {
+    asset: string;
+    total: number | string;
+    available?: number | string;
+}
+
+interface AccountSnapshot {
+    ok: boolean;
+    balances?: SnapshotBalance[];
+    reason?: string;
+}
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ url: path, method: 'GET' })
+            : OpenAPI.TOKEN;
+    const base = OpenAPI.BASE || '';
+    const res = await fetch(`${base}${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+};
+
+const inputClass =
+    'h-9 text-sm text-right bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
+const pctButtons = [1, 3, 5, 10] as const;
+
+const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef }: GridConfiguratorProps) => {
+    const asset = activeTicker?.pair?.split('/')[0] || 'BTC';
+    const fallbackPrice = activeTicker?.lastPrice ?? 0;
+
+    // Real-time orderbook mid price
+    const [orderbookData, setOrderbookData] = useState<Orderbook | null>(null);
+
+    useEffect(() => {
+        if (!activeExchange?.id || !activeTicker?.pair) return;
+        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        const exchange = activeExchange.id;
+        setOrderbookData(null);
+
+        const subUid = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data: Orderbook) => {
+            setOrderbookData(data);
+        });
+
+        return () => {
+            if (subUid) ExtendedDatafeed.unsubscribe(exchange, subUid);
+        };
+    }, [activeExchange?.id, activeTicker?.pair]);
+
+    const midPrice = useMemo(() => {
+        if (!orderbookData) return 0;
+        const lowestAsk = orderbookData.asks.length > 0 ? orderbookData.asks[0].price : 0;
+        const highestBid = orderbookData.bids.length > 0 ? orderbookData.bids[0].price : 0;
+        if (lowestAsk > 0 && highestBid > 0) return (lowestAsk + highestBid) / 2;
+        return 0;
+    }, [orderbookData]);
+
+    const currentPrice = midPrice || fallbackPrice;
+
+    const [mode, setMode] = useState<GridMode>('bps');
+    const [gridDirection, setGridDirection] = useState<GridDirection>('chop');
+    const [totalAmount, setTotalAmount] = useState('');
+    const [leverage, setLeverage] = useState('1');
     const [isDeploying, setIsDeploying] = useState(false);
+
+    // BPS mode
+    const [bpsStep, setBpsStep] = useState('5');
+    const [slLong, setSlLong] = useState('');
+    const [slShort, setSlShort] = useState('');
+    const [tpLong, setTpLong] = useState('');
+    const [tpShort, setTpShort] = useState('');
+
+    // Range mode
+    const [priceLow, setPriceLow] = useState('');
+    const [priceHigh, setPriceHigh] = useState('');
+    const [gridCount, setGridCount] = useState('10');
+
+    // Default prices to +/-5% — only once when price first becomes available
+    const initializedRef = useRef(false);
+    useEffect(() => {
+        if (initializedRef.current || currentPrice <= 0) return;
+        initializedRef.current = true;
+        setPriceLow((currentPrice * 0.95).toFixed(2));
+        setPriceHigh((currentPrice * 1.05).toFixed(2));
+        setSlLong((currentPrice * 0.95).toFixed(2));
+        setSlShort((currentPrice * 1.05).toFixed(2));
+        setTpLong((currentPrice * 1.05).toFixed(2));
+        setTpShort((currentPrice * 0.95).toFixed(2));
+    }, [currentPrice]);
+
+    // Handle line drag from chart
+    useEffect(() => {
+        if (!gridLineMoveRef) return;
+        const handler = (id: string, price: number) => {
+            const val = price.toFixed(2);
+            switch (id) {
+                case 'sl-long': setSlLong(val); break;
+                case 'sl-short': setSlShort(val); break;
+                case 'tp-long': setTpLong(val); break;
+                case 'tp-short': setTpShort(val); break;
+                case 'range-low': setPriceLow(val); break;
+                case 'range-high': setPriceHigh(val); break;
+                case 'range-mid': {
+                    // Dragging mid shifts both low and high symmetrically
+                    const lo = parseFloat(priceLow) || 0;
+                    const hi = parseFloat(priceHigh) || 0;
+                    const halfSpan = (hi - lo) / 2;
+                    setPriceLow((price - halfSpan).toFixed(2));
+                    setPriceHigh((price + halfSpan).toFixed(2));
+                    break;
+                }
+            }
+        };
+        gridLineMoveRef.current = handler;
+        return () => {
+            if (gridLineMoveRef.current === handler) gridLineMoveRef.current = null;
+        };
+    }, [gridLineMoveRef, priceLow, priceHigh]);
+
+    // Balance query
+    const snapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', credentialId],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const availableBalance = useMemo(() => {
+        const balances = snapshotQuery.data?.balances;
+        if (!balances) return null;
+        const usd = balances.find(
+            (b) => b.asset === 'USD' || b.asset === 'USDT' || b.asset === 'USDC'
+        );
+        return usd ? parseFloat(String(usd.available ?? usd.total)) : null;
+    }, [snapshotQuery.data]);
+
+    // Margin / notional
+    const margin = parseFloat(totalAmount) || 0;
+    const lev = parseFloat(leverage) || 1;
+    const notional = margin * lev;
+
+    // % from current price helper
+    const pctFromPrice = (val: string) => {
+        const v = parseFloat(val);
+        if (!v || !currentPrice) return null;
+        return ((v - currentPrice) / currentPrice) * 100;
+    };
+
+    const fmtPct = (pct: number | null) => {
+        if (pct == null) return '';
+        return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+    };
+
+    const bpsInfo = useMemo(() => {
+        if (!currentPrice || !bpsStep) return null;
+        const step = currentPrice * (parseFloat(bpsStep) / 10000);
+        if (step <= 0) return null;
+
+        let longsDown = 0;
+        let shortsUp = 0;
+
+        if (gridDirection === 'long') {
+            // long: grids from SL Long up to current price, TP above
+            if (slLong) longsDown = Math.floor((currentPrice - parseFloat(slLong)) / step);
+        } else if (gridDirection === 'short') {
+            // short: grids from current price up to SL Short, TP below
+            if (slShort) shortsUp = Math.floor((parseFloat(slShort) - currentPrice) / step);
+        } else {
+            // chop: both sides, no TP
+            if (slLong) longsDown = Math.floor((currentPrice - parseFloat(slLong)) / step);
+            if (slShort) shortsUp = Math.floor((parseFloat(slShort) - currentPrice) / step);
+        }
+
+        const total = longsDown + shortsUp;
+        return { longsDown, shortsUp, total, step };
+    }, [currentPrice, bpsStep, slLong, slShort, gridDirection]);
+
+    const rangeInfo = useMemo(() => {
+        const lo = parseFloat(priceLow);
+        const hi = parseFloat(priceHigh);
+        const count = parseInt(gridCount);
+        if (!lo || !hi || !count || hi <= lo || count < 2) return null;
+        const mid = (lo + hi) / 2;
+        const step = (hi - lo) / count;
+
+        // Build all grid levels, skip zone between currentPrice and mid
+        const levels: { price: number; side: 'buy' | 'sell' }[] = [];
+        for (let i = 0; i <= count; i++) {
+            const p = lo + i * step;
+            if (p < mid) {
+                // Buy zone: only if price is below currentPrice (not between currentPrice and mid)
+                if (p < currentPrice) levels.push({ price: p, side: 'buy' });
+            } else {
+                // Sell zone: only if price is above currentPrice (not between mid and currentPrice)
+                if (p > currentPrice) levels.push({ price: p, side: 'sell' });
+            }
+        }
+
+        return { mid, step, count, levels, lo, hi };
+    }, [priceLow, priceHigh, gridCount, currentPrice]);
+
+    // Emit preview lines to chart
+    useEffect(() => {
+        if (!onPreviewLines || !currentPrice) {
+            onPreviewLines?.([]);
+            return;
+        }
+
+        const lines: GridPreviewLine[] = [];
+
+        if (mode === 'bps' && bpsInfo && bpsInfo.step > 0) {
+            // Grid lines
+            for (let i = 1; i <= bpsInfo.longsDown; i++) {
+                lines.push({ id: `grid-long-${i}`, price: currentPrice - i * bpsInfo.step, label: `L${i}`, color: 'long' });
+            }
+            for (let i = 1; i <= bpsInfo.shortsUp; i++) {
+                lines.push({ id: `grid-short-${i}`, price: currentPrice + i * bpsInfo.step, label: `S${i}`, color: 'short' });
+            }
+            // SL lines
+            if (gridDirection !== 'short' && slLong) {
+                lines.push({ id: 'sl-long', price: parseFloat(slLong), label: 'SL LONG', color: 'sl' });
+            }
+            if (gridDirection !== 'long' && slShort) {
+                lines.push({ id: 'sl-short', price: parseFloat(slShort), label: 'SL SHORT', color: 'sl' });
+            }
+            // TP lines
+            if (gridDirection === 'long' && tpLong) {
+                lines.push({ id: 'tp-long', price: parseFloat(tpLong), label: 'TP LONG', color: 'tp' });
+            }
+            if (gridDirection === 'short' && tpShort) {
+                lines.push({ id: 'tp-short', price: parseFloat(tpShort), label: 'TP SHORT', color: 'tp' });
+            }
+        } else if (mode === 'range' && rangeInfo && rangeInfo.levels.length > 0) {
+            // Grid levels (skip dead zone between currentPrice and mid)
+            rangeInfo.levels.forEach((lvl, i) => {
+                lines.push({
+                    id: `grid-${lvl.side}-${i}`,
+                    price: lvl.price,
+                    label: lvl.side === 'buy' ? `B${i + 1}` : `S${i + 1}`,
+                    color: lvl.side === 'buy' ? 'long' : 'short',
+                });
+            });
+            // Mid line
+            lines.push({ id: 'range-mid', price: rangeInfo.mid, label: 'MID', color: 'tp' });
+            // Range bounds
+            lines.push({ id: 'range-low', price: rangeInfo.lo, label: 'RANGE LOW', color: 'sl' });
+            lines.push({ id: 'range-high', price: rangeInfo.hi, label: 'RANGE HIGH', color: 'sl' });
+        }
+
+        onPreviewLines(lines.filter(l => l.price > 0 && isFinite(l.price)));
+
+        return () => { onPreviewLines([]); };
+    }, [mode, bpsInfo, rangeInfo, gridDirection, slLong, slShort, tpLong, tpShort, priceLow, priceHigh, currentPrice]);
+
+    const isValid =
+        totalAmount &&
+        parseFloat(totalAmount) > 0 &&
+        (mode === 'bps'
+            ? bpsInfo && bpsInfo.total > 0
+            : rangeInfo && rangeInfo.levels.length > 0);
 
     const handleDeploy = async () => {
         setIsDeploying(true);
-        // TODO: Implement actual deploy logic
-        console.log('Deploying Grid strategy:', { asset, priceMin, priceMax, gridCount, amount });
+        const payload =
+            mode === 'bps'
+                ? {
+                    mode, asset, currentPrice, bpsStep, slLong, slShort,
+                    tpLong: gridDirection === 'long' ? tpLong : undefined,
+                    tpShort: gridDirection === 'short' ? tpShort : undefined,
+                    totalAmount, leverage, notional, gridDirection, grids: bpsInfo,
+                }
+                : { mode, asset, priceLow, priceHigh, gridCount, totalAmount, leverage, notional, gridDirection, grids: rangeInfo };
+        console.log('Deploying Grid strategy:', payload);
         setTimeout(() => {
             setIsDeploying(false);
             onClose();
         }, 1000);
     };
 
-    const isValid = asset && priceMin && priceMax && gridCount && amount && parseFloat(priceMin) < parseFloat(priceMax);
+    const fmt = (n: number) =>
+        n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+    const setPctLow = (pct: number) => {
+        if (currentPrice > 0) {
+            const val = (currentPrice * (1 - pct / 100)).toFixed(2);
+            if (mode === 'bps') setSlLong(val);
+            else setPriceLow(val);
+        }
+    };
+
+    const setPctHigh = (pct: number) => {
+        if (currentPrice > 0) {
+            const val = (currentPrice * (1 + pct / 100)).toFixed(2);
+            if (mode === 'bps') setSlShort(val);
+            else setPriceHigh(val);
+        }
+    };
+
+    const setPctTp = (pct: number, dir: 'long' | 'short') => {
+        if (currentPrice > 0) {
+            if (dir === 'long') setTpLong((currentPrice * (1 + pct / 100)).toFixed(2));
+            else setTpShort((currentPrice * (1 - pct / 100)).toFixed(2));
+        }
+    };
+
+    const renderPctButtons = (side: 'low' | 'high') => (
+        <div className="flex gap-1 mt-1">
+            {pctButtons.map((p) => (
+                <button
+                    key={p}
+                    onClick={() => (side === 'low' ? setPctLow(p) : setPctHigh(p))}
+                    className="text-2xs text-text-muted hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-hover transition-colors"
+                >
+                    {p}%
+                </button>
+            ))}
+        </div>
+    );
+
+    const renderTpPctButtons = (dir: 'long' | 'short') => (
+        <div className="flex gap-1 mt-1">
+            {pctButtons.map((p) => (
+                <button
+                    key={p}
+                    onClick={() => setPctTp(p, dir)}
+                    className="text-2xs text-text-muted hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-hover transition-colors"
+                >
+                    {p}%
+                </button>
+            ))}
+        </div>
+    );
+
+    // Determine BPS columns count based on direction
+    // chop: Asset, BPS Step, SL Long, SL Short, Total Amount, Deploy = 6
+    // long: Asset, BPS Step, SL Long, TP Long, Total Amount, Deploy = 6
+    // short: Asset, BPS Step, SL Short, TP Short, Total Amount, Deploy = 6
+
+    // Shared cell heights for grid alignment
+    // Row 1: label  = h-4 (text-2xs uppercase)
+    // Row 2: input  = h-9 + mt-1.5
+    // Row 3: pct buttons = h-6 + mt-1
+    // Row 4: slider = h-4 + mt-1
+    const cellLabel = 'h-4 flex items-center';
+    const cellInput = 'mt-1.5';
+    const cellPct = 'h-6 mt-1 flex items-center';
+    const cellSlider = 'h-4 mt-1 flex items-center';
+
+    const renderTotalAmountCol = () => (
+        <div>
+            <div className={cellLabel}>
+                <label className="text-2xs text-text-muted uppercase flex items-center gap-1">
+                    Margin
+                    {availableBalance != null && (
+                        <span className="text-text-muted font-normal normal-case">
+                            · Max: ${fmt(availableBalance)}
+                        </span>
+                    )}
+                </label>
+            </div>
+            <div className={cellInput}>
+                <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                    <Input
+                        type="number"
+                        value={totalAmount}
+                        onChange={(e) => setTotalAmount(e.target.value)}
+                        placeholder="0.00"
+                        className={`${inputClass} pl-6 ${availableBalance != null ? 'pr-14' : ''}`}
+                    />
+                    {availableBalance != null && (
+                        <button
+                            onClick={() => setTotalAmount(String(availableBalance))}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs font-medium text-brand-500 hover:text-brand-400 transition-colors"
+                        >
+                            MAX
+                        </button>
+                    )}
+                </div>
+            </div>
+            <div className={cellPct}>
+                <span className="text-2xs text-text-muted">
+                    {lev}x · Notional: ${fmt(notional)}
+                </span>
+            </div>
+            <div className={cellSlider}>
+                {availableBalance != null && availableBalance > 0 && (
+                    <Slider
+                        min={0}
+                        max={availableBalance}
+                        step={availableBalance * 0.01}
+                        value={[margin]}
+                        onValueChange={([v]) => setTotalAmount(v.toFixed(2))}
+                        className="w-full"
+                    />
+                )}
+            </div>
+        </div>
+    );
 
     return (
         <div className="p-4">
-            <div className="flex items-center justify-between mb-4">
-                <div>
-                    <h3 className="text-sm font-medium text-text-primary">Grid Strategy</h3>
-                    <p className="text-2xs text-text-muted">Place orders at fixed price intervals</p>
+            {/* Header */}
+            <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-3">
+                    <div>
+                        <h3 className="text-sm font-medium text-text-primary">Grid Strategy</h3>
+                        <p className="text-2xs text-text-muted">Automated grid of limit orders</p>
+                    </div>
+                    {/* Mode toggle */}
+                    <div className="flex items-center bg-bg-input rounded-lg p-0.5 ml-2">
+                        {(['bps', 'range'] as const).map((m) => (
+                            <button
+                                key={m}
+                                onClick={() => setMode(m)}
+                                className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${mode === m
+                                    ? 'bg-bg-hover text-text-primary'
+                                    : 'text-text-muted hover:text-text-secondary'
+                                    }`}
+                            >
+                                {m === 'bps' ? 'BPS' : 'Range'}
+                            </button>
+                        ))}
+                    </div>
+                    {/* Direction toggle */}
+                    <div className="flex items-center bg-bg-input rounded-lg p-0.5">
+                        {(['long', 'chop', 'short'] as const).map((d) => (
+                            <button
+                                key={d}
+                                onClick={() => setGridDirection(d)}
+                                className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${gridDirection === d
+                                    ? 'bg-bg-hover text-text-primary'
+                                    : 'text-text-muted hover:text-text-secondary'
+                                    }`}
+                            >
+                                {d === 'long' ? 'Long' : d === 'short' ? 'Short' : 'Chop'}
+                            </button>
+                        ))}
+                    </div>
+                    {/* Leverage */}
+                    <div className="flex items-center gap-1.5 ml-1">
+                        <span className="text-2xs text-text-muted">Lev</span>
+                        <Input
+                            type="number"
+                            value={leverage}
+                            onChange={(e) => setLeverage(e.target.value)}
+                            min={1}
+                            max={100}
+                            className="h-7 w-14 text-xs text-center bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span className="text-2xs text-text-muted">x</span>
+                    </div>
                 </div>
                 <button
                     onClick={onClose}
@@ -46,87 +493,347 @@ const GridConfigurator = ({ activeTicker, activeExchange, onClose }: GridConfigu
                 </button>
             </div>
 
-            <div className="grid grid-cols-6 gap-3">
-                {/* Asset */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Asset</label>
-                    <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
-                        {activeExchange?.logoFile && (
-                            <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
+            {/* Inputs — all columns share fixed row heights for alignment */}
+            {mode === 'bps' ? (
+                <div className="grid grid-cols-6 gap-3">
+                    {/* Asset */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                        </div>
+                        <div className={cellInput}>
+                            <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                                {activeExchange?.logoFile && (
+                                    <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                                )}
+                                <span className="text-sm font-medium">{asset}/USD</span>
+                            </div>
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider} />
+                    </div>
+
+                    {/* BPS Step */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">BPS Step</label>
+                        </div>
+                        <div className={cellInput}>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">bps</span>
+                                <Input
+                                    type="number"
+                                    value={bpsStep}
+                                    onChange={(e) => setBpsStep(e.target.value)}
+                                    placeholder="5"
+                                    min={1}
+                                    className={`${inputClass} pl-9`}
+                                />
+                            </div>
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider}>
+                            <Slider
+                                min={1}
+                                max={50}
+                                step={1}
+                                value={[parseInt(bpsStep) || 5]}
+                                onValueChange={([v]) => setBpsStep(String(v))}
+                                className="w-full"
+                            />
+                        </div>
+                    </div>
+
+                    {/* SL & TP depend on direction */}
+                    {gridDirection === 'chop' ? (
+                        <>
+                            {/* SL Long */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        SL Long{' '}
+                                        <span className="text-short">{fmtPct(pctFromPrice(slLong))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={slLong} onChange={(e) => setSlLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderPctButtons('low')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice * 0.85} max={currentPrice} step={currentPrice * 0.001} value={[parseFloat(slLong) || currentPrice * 0.95]} onValueChange={([v]) => setSlLong(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* SL Short */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        SL Short{' '}
+                                        <span className="text-short">{fmtPct(pctFromPrice(slShort))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={slShort} onChange={(e) => setSlShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderPctButtons('high')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice} max={currentPrice * 1.15} step={currentPrice * 0.001} value={[parseFloat(slShort) || currentPrice * 1.05]} onValueChange={([v]) => setSlShort(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+                        </>
+                    ) : gridDirection === 'long' ? (
+                        <>
+                            {/* SL Long */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        SL Long{' '}
+                                        <span className="text-short">{fmtPct(pctFromPrice(slLong))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={slLong} onChange={(e) => setSlLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderPctButtons('low')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice * 0.85} max={currentPrice} step={currentPrice * 0.001} value={[parseFloat(slLong) || currentPrice * 0.95]} onValueChange={([v]) => setSlLong(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* TP Long */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        TP Long{' '}
+                                        <span className="text-long">{fmtPct(pctFromPrice(tpLong))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={tpLong} onChange={(e) => setTpLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderTpPctButtons('long')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice} max={currentPrice * 1.15} step={currentPrice * 0.001} value={[parseFloat(tpLong) || currentPrice * 1.05]} onValueChange={([v]) => setTpLong(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            {/* SL Short */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        SL Short{' '}
+                                        <span className="text-short">{fmtPct(pctFromPrice(slShort))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={slShort} onChange={(e) => setSlShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderPctButtons('high')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice} max={currentPrice * 1.15} step={currentPrice * 0.001} value={[parseFloat(slShort) || currentPrice * 1.05]} onValueChange={([v]) => setSlShort(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* TP Short */}
+                            <div>
+                                <div className={cellLabel}>
+                                    <label className="text-2xs text-text-muted uppercase">
+                                        TP Short{' '}
+                                        <span className="text-long">{fmtPct(pctFromPrice(tpShort))}</span>
+                                    </label>
+                                </div>
+                                <div className={cellInput}>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <Input type="number" value={tpShort} onChange={(e) => setTpShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                                    </div>
+                                </div>
+                                <div className={cellPct}>{renderTpPctButtons('short')}</div>
+                                <div className={cellSlider}>
+                                    {currentPrice > 0 && (
+                                        <Slider min={currentPrice * 0.85} max={currentPrice} step={currentPrice * 0.001} value={[parseFloat(tpShort) || currentPrice * 0.95]} onValueChange={([v]) => setTpShort(v.toFixed(2))} className="w-full" />
+                                    )}
+                                </div>
+                            </div>
+                        </>
+                    )}
+
+                    {/* Margin */}
+                    {renderTotalAmountCol()}
+
+                    {/* Deploy */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                        </div>
+                        <div className={cellInput}>
+                            <Button
+                                onClick={handleDeploy}
+                                disabled={!isValid || isDeploying}
+                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                            >
+                                {isDeploying ? 'Deploying...' : 'Deploy'}
+                            </Button>
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider} />
+                    </div>
+                </div>
+            ) : (
+                <div className="grid grid-cols-6 gap-3">
+                    {/* Asset */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                        </div>
+                        <div className={cellInput}>
+                            <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                                {activeExchange?.logoFile && (
+                                    <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                                )}
+                                <span className="text-sm font-medium">{asset}/USD</span>
+                            </div>
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider} />
+                    </div>
+
+                    {/* Price Low */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">
+                                Price Low{' '}
+                                <span className="text-short">{fmtPct(pctFromPrice(priceLow))}</span>
+                            </label>
+                        </div>
+                        <div className={cellInput}>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <Input type="number" value={priceLow} onChange={(e) => setPriceLow(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                            </div>
+                        </div>
+                        <div className={cellPct}>{renderPctButtons('low')}</div>
+                        <div className={cellSlider}>
+                            {currentPrice > 0 && (
+                                <Slider min={0} max={currentPrice} step={currentPrice * 0.001} value={[parseFloat(priceLow) || currentPrice * 0.95]} onValueChange={([v]) => setPriceLow(v.toFixed(2))} className="w-full" />
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Price High */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">
+                                Price High{' '}
+                                <span className="text-long">{fmtPct(pctFromPrice(priceHigh))}</span>
+                            </label>
+                        </div>
+                        <div className={cellInput}>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <Input type="number" value={priceHigh} onChange={(e) => setPriceHigh(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
+                            </div>
+                        </div>
+                        <div className={cellPct}>{renderPctButtons('high')}</div>
+                        <div className={cellSlider}>
+                            {currentPrice > 0 && (
+                                <Slider min={currentPrice} max={currentPrice * 2} step={currentPrice * 0.001} value={[parseFloat(priceHigh) || currentPrice * 1.05]} onValueChange={([v]) => setPriceHigh(v.toFixed(2))} className="w-full" />
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Grid Count */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase">Grid Count</label>
+                        </div>
+                        <div className={cellInput}>
+                            <Input type="number" value={gridCount} onChange={(e) => setGridCount(e.target.value)} min={2} max={100} className={inputClass} />
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider}>
+                            <Slider min={2} max={100} step={1} value={[parseInt(gridCount) || 10]} onValueChange={([v]) => setGridCount(String(v))} className="w-full" />
+                        </div>
+                    </div>
+
+                    {/* Margin */}
+                    {renderTotalAmountCol()}
+
+                    {/* Deploy */}
+                    <div>
+                        <div className={cellLabel}>
+                            <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                        </div>
+                        <div className={cellInput}>
+                            <Button
+                                onClick={handleDeploy}
+                                disabled={!isValid || isDeploying}
+                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                            >
+                                {isDeploying ? 'Deploying...' : 'Deploy'}
+                            </Button>
+                        </div>
+                        <div className={cellPct} />
+                        <div className={cellSlider} />
+                    </div>
+                </div>
+            )}
+
+            {/* Info row */}
+            <div className="mt-2 px-1 text-2xs text-text-muted">
+                {mode === 'bps' && currentPrice > 0 && (
+                    <span>
+                        Mid: ${fmt(currentPrice)}
+                        {bpsInfo && (
+                            <>
+                                {gridDirection !== 'short' && <>{' · '}{bpsInfo.longsDown} longs ↓</>}
+                                {gridDirection !== 'long' && <>{' · '}{bpsInfo.shortsUp} shorts ↑</>}
+                                {' · '}{bpsInfo.total} grids{' · '}step ${fmt(bpsInfo.step)}
+                                {margin > 0 && bpsInfo.total > 0 && (
+                                    <>{' · '}${fmt(notional / bpsInfo.total)}/grid</>
+                                )}
+                            </>
                         )}
-                        <span className="text-sm font-medium">{asset}/USD</span>
-                    </div>
-                </div>
-
-                {/* Price Min */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Price Min</label>
-                    <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
-                        <Input
-                            type="number"
-                            value={priceMin}
-                            onChange={(e) => setPriceMin(e.target.value)}
-                            placeholder="0.00"
-                            className="h-9 text-sm text-right pl-6 bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                    </div>
-                </div>
-
-                {/* Price Max */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Price Max</label>
-                    <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
-                        <Input
-                            type="number"
-                            value={priceMax}
-                            onChange={(e) => setPriceMax(e.target.value)}
-                            placeholder="0.00"
-                            className="h-9 text-sm text-right pl-6 bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                    </div>
-                </div>
-
-                {/* Grid Count */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Grid Count</label>
-                    <Input
-                        type="number"
-                        value={gridCount}
-                        onChange={(e) => setGridCount(e.target.value)}
-                        min={2}
-                        max={100}
-                        className="h-9 text-sm text-right bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                </div>
-
-                {/* Amount */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Total Amount</label>
-                    <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
-                        <Input
-                            type="number"
-                            value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            placeholder="0.00"
-                            className="h-9 text-sm text-right pl-6 bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                    </div>
-                </div>
-
-                {/* Deploy */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase invisible">Action</label>
-                    <Button
-                        onClick={handleDeploy}
-                        disabled={!isValid || isDeploying}
-                        className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
-                    >
-                        {isDeploying ? 'Deploying...' : 'Deploy'}
-                    </Button>
-                </div>
+                    </span>
+                )}
+                {mode === 'range' && rangeInfo && (
+                    <span>
+                        Mid: ${fmt(rangeInfo.mid)}{' · '}Step: ${fmt(rangeInfo.step)}
+                        {' · '}{rangeInfo.levels.filter(l => l.side === 'buy').length} buys ↓
+                        {' · '}{rangeInfo.levels.filter(l => l.side === 'sell').length} sells ↑
+                        {' · '}{rangeInfo.levels.length} active grids
+                        {margin > 0 && rangeInfo.levels.length > 0 && (
+                            <>{' · '}${fmt(notional / rangeInfo.levels.length)}/grid</>
+                        )}
+                    </span>
+                )}
             </div>
         </div>
     );

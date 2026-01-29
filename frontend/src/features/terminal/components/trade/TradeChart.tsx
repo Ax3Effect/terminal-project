@@ -44,13 +44,22 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
   return response.json()
 }
 
+interface GridPreviewLine {
+  id: string
+  price: number
+  label: string
+  color: 'long' | 'short' | 'sl' | 'tp'
+}
+
 interface TradeChartProps {
   activeExchange: { name: string }
   activeTicker: { pair: string; price: string }
   credentialId?: string | null
+  gridPreviewLines?: GridPreviewLine[]
+  onGridLineMove?: (id: string, newPrice: number) => void
 }
 
-const TradeChart = ({ activeExchange, activeTicker, credentialId }: TradeChartProps) => {
+const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLines, onGridLineMove }: TradeChartProps) => {
   const marketParam = activeTicker.pair.replace('/', '-').replace('-PERP', '')
 
   const snapshotQuery = useQuery<AccountSnapshot, Error>({
@@ -103,6 +112,8 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId }: TradeChartPr
           activeTicker={activeTicker}
           openOrders={chartOpenOrders}
           positions={chartPositions}
+          gridPreviewLines={gridPreviewLines}
+          onGridLineMove={onGridLineMove}
         />
       </div>
     </div>

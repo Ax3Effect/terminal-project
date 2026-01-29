@@ -1,4 +1,5 @@
 export { default as GridConfigurator } from './GridConfigurator';
+export type { GridPreviewLine } from './GridConfigurator';
 export { default as MMConfigurator } from './MMConfigurator';
 export { default as DNConfigurator } from './DNConfigurator';
 export { default as FundingConfigurator } from './FundingConfigurator';

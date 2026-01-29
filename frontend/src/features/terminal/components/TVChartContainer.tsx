@@ -29,11 +29,20 @@ interface ChartPosition {
   entryPrice: number | string | null | undefined;
 }
 
+export interface GridPreviewLine {
+  id: string;
+  price: number;
+  label: string;
+  color: 'long' | 'short' | 'sl' | 'tp';
+}
+
 interface TVChartContainerProps {
   activeExchange: { name: string };
   activeTicker: { pair: string };
   openOrders?: ChartOrder[];
   positions?: ChartPosition[];
+  gridPreviewLines?: GridPreviewLine[];
+  onGridLineMove?: (id: string, newPrice: number) => void;
 }
 
 const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) => {
@@ -48,6 +57,8 @@ export const TVChartContainer = ({
   activeTicker,
   openOrders = [],
   positions = [],
+  gridPreviewLines = [],
+  onGridLineMove,
 }: TVChartContainerProps) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
@@ -58,6 +69,9 @@ export const TVChartContainer = ({
   );
   const positionLinesRef = useRef(new Map<string, IPositionLineAdapter>());
   const positionMetaRef = useRef(new Map<string, { price: number; size: string; side: string }>());
+  const gridPreviewLinesRef = useRef(new Map<string, IOrderLineAdapter>());
+  const onGridLineMoveRef = useRef(onGridLineMove);
+  onGridLineMoveRef.current = onGridLineMove;
   const lastSymbolRef = useRef<string | null>(null);
   const [cssUrl, setCssUrl] = useState<string>("");
 
@@ -271,10 +285,12 @@ export const TVChartContainer = ({
     const clearAllLines = () => {
       orderLinesRef.current.forEach((line) => removeOrderLine(line));
       positionLinesRef.current.forEach((line) => removePositionLine(line));
+      gridPreviewLinesRef.current.forEach((line) => removeOrderLine(line));
       orderLinesRef.current.clear();
       orderMetaRef.current.clear();
       positionLinesRef.current.clear();
       positionMetaRef.current.clear();
+      gridPreviewLinesRef.current.clear();
     };
 
     const parseNumber = (value: number | string | null | undefined) => {
@@ -424,6 +440,72 @@ export const TVChartContainer = ({
       console.error("Failed to sync chart lines", error);
     }
   }, [activeExchange.name, activeTicker.pair, openOrders, positions]);
+
+  // Grid preview lines
+  useEffect(() => {
+    if (!tvWidgetRef.current || !chartReadyRef.current) return;
+
+    const chart = tvWidgetRef.current.activeChart();
+
+    const gridColorMap: Record<string, string> = {
+      long: colors.long.DEFAULT,
+      short: colors.short.DEFAULT,
+      sl: '#ef4444',   // red-500
+      tp: '#22c55e',   // green-500
+    };
+
+    const currentIds = new Set(gridPreviewLines.map((l) => l.id));
+
+    // Remove stale
+    gridPreviewLinesRef.current.forEach((line, id) => {
+      if (!currentIds.has(id)) {
+        try { line.remove(); } catch { /* ignore */ }
+        gridPreviewLinesRef.current.delete(id);
+      }
+    });
+
+    // Draggable line IDs (SL, TP, range bounds, mid)
+    const draggableIds = new Set([
+      'sl-long', 'sl-short', 'tp-long', 'tp-short',
+      'range-low', 'range-high', 'range-mid',
+    ]);
+
+    // Add / update
+    for (const preview of gridPreviewLines) {
+      const lineColor = gridColorMap[preview.color] || colors.text.muted;
+      const isSlTp = preview.color === 'sl' || preview.color === 'tp';
+      const isDraggable = draggableIds.has(preview.id);
+
+      const existing = gridPreviewLinesRef.current.get(preview.id);
+      const isNew = !existing;
+      const line = existing ?? chart.createOrderLine({ disableUndo: true });
+
+      line
+        .setPrice(preview.price)
+        .setText(preview.label)
+        .setQuantity('')
+        .setLineColor(lineColor)
+        .setLineStyle(isSlTp ? LineStyle.Solid : LineStyle.Dotted)
+        .setLineWidth(isSlTp ? 2 : 1)
+        .setBodyTextColor(lineColor)
+        .setQuantityTextColor(lineColor)
+        .setBodyBorderColor(lineColor)
+        .setQuantityBorderColor(lineColor)
+        .setExtendLeft(true)
+        .setEditable(isDraggable)
+        .setCancellable(false);
+
+      if (isDraggable && isNew) {
+        const lineId = preview.id;
+        line.onMove(function (this: IOrderLineAdapter) {
+          const newPrice = this.getPrice();
+          onGridLineMoveRef.current?.(lineId, newPrice);
+        });
+      }
+
+      gridPreviewLinesRef.current.set(preview.id, line);
+    }
+  }, [gridPreviewLines]);
 
   return <div ref={chartContainerRef} style={{ height: "100%", width: "100%" }} />;
 };
