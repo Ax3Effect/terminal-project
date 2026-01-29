@@ -57,6 +57,9 @@ class VariationalOmniConnector(ExchangeConnector):
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
         raise NotImplementedError
 
+    async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
+        raise NotImplementedError
+
     async def get_balances(self) -> list[Balance]:
         raise NotImplementedError
 

@@ -15,7 +15,16 @@ from decimal import Decimal
 
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.exchanges.service import ExchangeService
-from app.models import BotRun, BotStatus, Exchange, ExchangeCredential, Strategy, StrategyLeg
+from app.models import (
+    BotRun,
+    BotStatus,
+    Exchange,
+    ExchangeCredential,
+    RiskState,
+    Strategy,
+    StrategyLeg,
+    StrategyStatus,
+)
 
 
 @dataclass
@@ -109,6 +118,17 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         strategy = session.get(Strategy, bot_run.strategy_id)
         if not strategy:
             _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
+            return
+        risk_state = session.exec(select(RiskState)).first()
+        if risk_state and risk_state.kill_switch:
+            bot_run.status = BotStatus.STOPPED
+            bot_run.error_message = "Kill switch active"
+            bot_run.stopped_at = datetime.now(timezone.utc)
+            strategy.status = StrategyStatus.PAUSED
+            strategy.updated_at = datetime.now(timezone.utc)
+            session.add(bot_run)
+            session.add(strategy)
+            session.commit()
             return
         has_legs = (
             session.exec(select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id))

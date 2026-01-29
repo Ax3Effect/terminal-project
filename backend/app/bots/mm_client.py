@@ -84,3 +84,9 @@ async def cancel_all_orders(credential_id: str, *, market: str | None = None) ->
     return await _request(
         "POST", f"/credentials/{credential_id}/orders/cancel-all", json=payload
     )
+
+
+async def close_position(credential_id: str, payload: dict) -> dict:
+    return await _request(
+        "POST", f"/credentials/{credential_id}/positions/close", json=payload
+    )

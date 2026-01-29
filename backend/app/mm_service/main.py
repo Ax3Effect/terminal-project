@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from fastapi import Depends, FastAPI
 
@@ -13,6 +14,7 @@ from app.mm_service.orders import (
     cancel_order,
     get_open_orders,
     get_trade_history,
+    close_position,
     place_order,
 )
 from app.mm_service.runner import recover_runs, start_run, stop_run
@@ -43,6 +45,14 @@ class CancelOrderPayload(BaseModel):
 
 class CancelAllOrdersPayload(BaseModel):
     market: str | None = None
+
+
+class ClosePositionPayload(BaseModel):
+    market: str
+    side: str | None = None
+    size: Decimal | None = None
+    order_type: str | None = None
+    price: Decimal | None = None
 
 
 @app.get("/health")
@@ -121,3 +131,19 @@ async def cancel_exchange_orders(
     _: None = Depends(require_mm_token),
 ) -> dict[str, object]:
     return await cancel_all_orders(credential_id, market=payload.market)
+
+
+@app.post("/credentials/{credential_id}/positions/close")
+async def close_exchange_position(
+    credential_id: uuid.UUID,
+    payload: ClosePositionPayload,
+    _: None = Depends(require_mm_token),
+) -> dict[str, object]:
+    return await close_position(
+        credential_id,
+        payload.market,
+        payload.side,
+        size=payload.size,
+        order_type=payload.order_type,
+        price=payload.price,
+    )

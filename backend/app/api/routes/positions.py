@@ -1,40 +1,24 @@
+from decimal import Decimal
+
 from fastapi import APIRouter
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
-from app.models import ActivePositionPublic, Exchange, PositionSnapshot, Strategy
+from app.models import ActivePositionPublic, Exchange, OrderSide, PositionSnapshot, Strategy
 
 router = APIRouter(prefix="/positions", tags=["positions"])
 
-MOCK_ACTIVE_POSITIONS: list[ActivePositionPublic] = [
-    ActivePositionPublic(
-        id="pos-alpha",
-        strategy_id="strat-01",
-        size="$8,450",
-        pnl="+$124",
-        delta=0.02,
-        status="Running",
-        venue="Variational Omni Exchange",
-    ),
-    ActivePositionPublic(
-        id="pos-beta",
-        strategy_id="strat-01",
-        size="$8,442",
-        pnl="-$102",
-        delta=-0.02,
-        status="Running",
-        venue="Extended Exchange",
-    ),
-    ActivePositionPublic(
-        id="pos-gamma",
-        strategy_id="strat-02",
-        size="$2,500",
-        pnl="+$15",
-        delta=0.0,
-        status="Rebalancing",
-        venue="Extended Exchange",
-    ),
-]
+def _format_currency(value: Decimal | None) -> str:
+    if value is None:
+        return "$0"
+    return f"${float(value):,.2f}"
+
+
+def _format_pnl(value: Decimal | None) -> str:
+    if value is None:
+        return "$0"
+    sign = "+" if value >= 0 else "-"
+    return f"{sign}${abs(float(value)):,.2f}"
 
 
 @router.get("", response_model=list[PositionSnapshot])
@@ -60,16 +44,29 @@ def list_active_positions(
         .where(Strategy.user_id == current_user.id)
     )
     snapshots = list(session.exec(statement))
-    if not snapshots:
-        return MOCK_ACTIVE_POSITIONS
-    response: list[ActivePositionPublic] = []
+    latest: dict[tuple[str, str, str], tuple[PositionSnapshot, Exchange]] = {}
     for snap, exchange in snapshots:
+        key = (str(snap.strategy_id), str(snap.exchange_id), snap.market)
+        current = latest.get(key)
+        if current is None or snap.timestamp > current[0].timestamp:
+            latest[key] = (snap, exchange)
+    response: list[ActivePositionPublic] = []
+    for snap, exchange in latest.values():
+        size = snap.size or Decimal("0")
+        mark_price = snap.mark_price or snap.entry_price
+        notional = abs(size) * (mark_price or Decimal("0"))
+        size_display = _format_currency(notional) if notional else str(size)
+        pnl_value: Decimal | None = None
+        if snap.entry_price is not None and snap.mark_price is not None and snap.size:
+            pnl_value = (snap.mark_price - snap.entry_price) * snap.size
+            if snap.side == OrderSide.SELL:
+                pnl_value = -pnl_value
         response.append(
             ActivePositionPublic(
                 id=str(snap.id),
                 strategy_id=str(snap.strategy_id),
-                size=str(snap.size or 0),
-                pnl="0",
+                size=size_display,
+                pnl=_format_pnl(pnl_value),
                 delta=0.0,
                 status="Running",
                 venue=exchange.name,

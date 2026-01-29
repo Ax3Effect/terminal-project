@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterable
+import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 import logging
@@ -279,6 +280,72 @@ class ExtendedExchangeConnector(ExchangeConnector):
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
         raise NotImplementedError
 
+    async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
+        if self._config is None:
+            raise RuntimeError("Connector not connected.")
+        from x10.perpetual.stream_client import PerpetualStreamClient
+
+        stream_client = PerpetualStreamClient(api_url=self._config.stream_url)
+        trades: list[Trade] = []
+        try:
+            async with stream_client.subscribe_to_public_trades(market) as stream:
+                try:
+                    msg = await asyncio.wait_for(stream.recv(), timeout=3.0)
+                except asyncio.TimeoutError:
+                    return []
+                data = getattr(msg, "data", None) or []
+                for trade in data[:limit]:
+                    price = getattr(trade, "price", None)
+                    size = (
+                        getattr(trade, "qty", None)
+                        or getattr(trade, "size", None)
+                        or getattr(trade, "amount", None)
+                    )
+                    side_value = getattr(trade, "side", None)
+                    side = None
+                    if side_value is not None:
+                        side = (
+                            OrderSide.BUY
+                            if str(side_value).upper() == "BUY"
+                            else OrderSide.SELL
+                        )
+                    timestamp_value = (
+                        getattr(trade, "timestamp", None)
+                        or getattr(trade, "created_time", None)
+                    )
+                    timestamp = None
+                    if timestamp_value is not None:
+                        try:
+                            ts = float(timestamp_value)
+                            if ts > 1e12:
+                                ts = ts / 1000
+                            timestamp = datetime.fromtimestamp(ts, tz=timezone.utc)
+                        except Exception:
+                            timestamp = None
+                    raw = (
+                        trade.model_dump()
+                        if hasattr(trade, "model_dump")
+                        else getattr(trade, "__dict__", {})
+                    )
+                    trades.append(
+                        Trade(
+                            id=str(getattr(trade, "id", "") or f"{market}-{len(trades)}"),
+                            market=market,
+                            price=price,
+                            size=size,
+                            side=side,
+                            timestamp=timestamp,
+                            raw=raw,
+                        )
+                    )
+        finally:
+            close_method = getattr(stream_client, "close", None)
+            if close_method is not None:
+                result = close_method()
+                if hasattr(result, "__await__"):
+                    await result
+        return trades
+
     async def get_balances(self) -> list[Balance]:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
@@ -540,7 +607,19 @@ class ExtendedExchangeConnector(ExchangeConnector):
         )
 
     async def get_rate_limits(self) -> list[RateLimit]:
-        return []
+        return [
+            RateLimit(
+                limit=60,
+                remaining=None,
+                reset_at=None,
+                raw={
+                    "scope": "general",
+                    "interval": "1s",
+                    "source": "static",
+                },
+            )
+        ]
 
     async def estimate_activity_points(self, order_or_fill: Order | OrderFill) -> int:
-        raise NotImplementedError
+        _ = order_or_fill
+        return 0

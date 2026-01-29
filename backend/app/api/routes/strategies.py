@@ -334,6 +334,11 @@ async def list_strategy_summary(
     strategies = list(session.exec(statement))
     if not strategies:
         return []
+    exchange_ids = {strategy.exchange_id for strategy in strategies}
+    exchanges = list(
+        session.exec(select(Exchange).where(Exchange.id.in_(exchange_ids)))
+    )
+    exchange_lookup = {exchange.id: exchange for exchange in exchanges}
     strategy_ids = [strategy.id for strategy in strategies]
     runs = list(
         session.exec(
@@ -387,15 +392,30 @@ async def list_strategy_summary(
         run = latest_run.get(strategy.id)
         status = "Stopped"
         stale_run = False
+        last_heartbeat_at = None
         if run:
             if run.status == BotStatus.RUNNING:
                 heartbeat = run.last_heartbeat_at or run.started_at
+                last_heartbeat_at = run.last_heartbeat_at or run.started_at
                 stale_run = _is_stale_heartbeat(heartbeat)
                 status = "Paused" if stale_run else "Running"
             elif run.status == BotStatus.ERROR:
                 status = "Paused"
             elif run.status == BotStatus.STOPPED:
                 status = "Stopped"
+        exchange = exchange_lookup.get(strategy.exchange_id)
+        exchange_slug = exchange.slug if exchange else "unknown"
+        exchange_name = exchange.name if exchange else "Unknown Exchange"
+        base_status = (
+            strategy.status.value
+            if hasattr(strategy.status, "value")
+            else str(strategy.status)
+        )
+        lifecycle_status = base_status
+        if run and run.status == BotStatus.RUNNING and not stale_run:
+            lifecycle_status = "active"
+        elif run and (run.status == BotStatus.ERROR or stale_run):
+            lifecycle_status = "error"
         market = str(strategy.config.get("market") or "")
         symbol = _market_symbol(market)
         token_value = 0.0
@@ -446,8 +466,11 @@ async def list_strategy_summary(
             StrategySummary(
                 id=strategy.id,
                 name=strategy.name,
+                exchange_slug=exchange_slug,
+                exchange_name=exchange_name,
                 status=status,
                 market=market or "—",
+                lifecycle_status=lifecycle_status,
                 inventory={
                     "token": _format_number(token_value, 4),
                     "symbol": symbol,
@@ -468,6 +491,8 @@ async def list_strategy_summary(
                     "isPositive": pnl_is_positive,
                 },
                 uptime=_format_duration(run.started_at if run else None),
+                last_heartbeat_at=last_heartbeat_at,
+                is_stale=stale_run,
             )
         )
     return response
