@@ -13,7 +13,7 @@
 ## Suggested model structure (backend)
 - Exchange
   - id (uuid)
-  - name (string, unique) — "Extended Exchange", "Variational Omni Exchange"
+  - name (string, unique) — "Extended", "Variational"
   - status (enum: active, disabled, maintenance)
   - base_url (string, optional)
   - created_at, updated_at
@@ -129,6 +129,6 @@
 - Error handling:
   - Raise typed exceptions (`AuthenticationError`, `RateLimitError`, `OrderRejected`, `NetworkError`) for consistent retries.
   - Standardize `client_order_id` generation to ensure idempotency across retries.
-- Extended Exchange SDK integration:
+- Extended SDK integration:
   - Wrap `x10` client in an `ExtendedExchangeConnector` implementing the contract.
   - Map SDK objects to unified models and fill `raw` with SDK payloads.

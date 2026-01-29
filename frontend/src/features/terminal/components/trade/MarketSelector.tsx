@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Search } from 'lucide-react';
+import { Input } from '@/components/ui/input';
 import type { TickerRow } from '../../data/constants';
 
 const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
@@ -140,13 +141,13 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
             <div className="p-3 border-b border-border">
                 <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
-                    <input
+                    <Input
                         autoFocus
                         type="text"
                         placeholder="Search market..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full bg-bg-input border border-border rounded-xl pl-9 pr-4 py-2 text-2xs text-text-primary placeholder-text-muted focus:outline-none focus:border-border-500 focus:ring-1 focus:ring-brand-500/50 transition-all"
+                        className="pl-9 text-2xs"
                     />
                 </div>
             </div>
@@ -159,7 +160,7 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                         onClick={() => setActiveCategory(cat.key)}
                         className={`px-3 py-1 rounded-xl text-2xs font-medium transition-colors ${
                             activeCategory === cat.key
-                                ? 'bg-bg-input text-text-primary'
+                                ? 'bg-input text-text-primary'
                                 : 'text-text-muted hover:text-text-primary'
                         }`}
                     >
@@ -191,14 +192,14 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                         <div
                             key={t.pair}
                             onClick={() => onSelect(t)}
-                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-b border-bg-hover transition-colors items-center group"
+                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-bg-hover transition-colors items-center group"
                         >
                             <div className="col-span-2 flex items-center gap-2">
                                 <span className={`text-2xs font-medium ${t.pair === activeTicker.pair ? 'text-brand-400' : 'text-text-secondary group-hover:text-text-primary'}`}>
                                     {t.pair.replace('-PERP', '')}
                                 </span>
                                 {t.leverage && (
-                                    <span className="text-3xs font-medium text-text-muted bg-bg-input rounded px-1 py-0.5">
+                                    <span className="text-3xs font-medium text-text-muted bg-input rounded px-1 py-0.5">
                                         {t.leverage}x
                                     </span>
                                 )}

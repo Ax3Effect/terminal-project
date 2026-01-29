@@ -48,7 +48,7 @@ interface ExchangeInfo {
 const EXCHANGES: ExchangeInfo[] = [
     {
         slug: 'extended',
-        name: 'Extended Exchange',
+        name: 'Extended',
         logo: '/exchanges/ExtendedTerminalLogoMini.png',
         description: 'Hyperliquid-based perp DEX with points rewards',
         requiredFields: ['api_key', 'public_key', 'private_key', 'vault'],
@@ -56,7 +56,7 @@ const EXCHANGES: ExchangeInfo[] = [
     },
     {
         slug: 'variational-omni',
-        name: 'Variational Omni Exchange',
+        name: 'Variational',
         logo: '/exchanges/VariationalTerminalLogoMini.png',
         description: 'Multi-venue execution with omni points',
         requiredFields: ['api_key', 'api_secret'],
@@ -364,7 +364,7 @@ const Keys = () => {
                             </div>
                         ) : credentials.length === 0 ? (
                             <div className="bg-bg-primary border border-border rounded-2xl p-12 text-center">
-                                <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-bg-input flex items-center justify-center border border-border">
+                                <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-input flex items-center justify-center border border-border">
                                     <Key className="w-10 h-10 text-text-muted" />
                                 </div>
                                 <h3 className="text-xl font-bold text-white mb-2">No API Keys Connected</h3>
@@ -395,7 +395,7 @@ const Keys = () => {
                                             >
                                                 <div className="flex items-center gap-3">
                                                     {isCollapsed ? <ChevronRight className="w-4 h-4 text-text-muted" /> : <ChevronDown className="w-4 h-4 text-text-muted" />}
-                                                    <div className="w-8 h-8 rounded-lg bg-bg-input flex items-center justify-center overflow-hidden">
+                                                    <div className="w-8 h-8 rounded-lg bg-input flex items-center justify-center overflow-hidden">
                                                         {exchange?.logo ? (
                                                             <img src={exchange.logo} alt={exchange.name} className="w-5 h-5 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                                                         ) : (
@@ -444,7 +444,7 @@ const Keys = () => {
                                                                                     type="text"
                                                                                     value={editingLabel}
                                                                                     onChange={(e) => setEditingLabel(e.target.value)}
-                                                                                    className="px-2 py-1 bg-bg-input border border-brand-500 rounded text-sm text-white w-32 focus:outline-none"
+                                                                                    className="px-2 py-1 bg-input border border-brand-500 rounded text-sm text-white w-32 focus:outline-none"
                                                                                     autoFocus
                                                                                     onKeyDown={(e) => { if (e.key === 'Enter') handleSaveEdit(cred.id); if (e.key === 'Escape') handleCancelEdit(); }}
                                                                                 />
@@ -459,7 +459,7 @@ const Keys = () => {
                                                                         )}
                                                                     </td>
                                                                     <td className="px-4 py-3">
-                                                                        <span className="font-mono text-xs text-text-muted bg-bg-input px-2 py-0.5 rounded">{cred.api_key_hint || '••••••••'}</span>
+                                                                        <span className="font-mono text-xs text-text-muted bg-input px-2 py-0.5 rounded">{cred.api_key_hint || '••••••••'}</span>
                                                                     </td>
                                                                     <td className="px-4 py-3 text-right">
                                                                         <span className="text-sm font-medium text-white">{formatBalance(cred.balance)}</span>
@@ -488,7 +488,7 @@ const Keys = () => {
                                                                             <Button
                                                                                 onClick={() => handleValidate(cred.id)}
                                                                                 disabled={validatingId === cred.id}
-                                                                                className="p-1.5 rounded bg-bg-input hover:bg-bg-hover text-text-muted hover:text-brand-400 transition-colors disabled:opacity-50"
+                                                                                className="p-1.5 rounded bg-input hover:bg-bg-hover text-text-muted hover:text-brand-400 transition-colors disabled:opacity-50"
                                                                                 title="Test connection"
                                                                             >
                                                                                 <RefreshCw className={`w-3.5 h-3.5 ${validatingId === cred.id ? 'animate-spin' : ''}`} />
@@ -496,7 +496,7 @@ const Keys = () => {
                                                                             <Button
                                                                                 onClick={() => handleDelete(cred.id)}
                                                                                 disabled={deletingId === cred.id}
-                                                                                className="p-1.5 rounded bg-bg-input hover:bg-red-900/20 text-text-muted hover:text-red-400 transition-colors disabled:opacity-50"
+                                                                                className="p-1.5 rounded bg-input hover:bg-red-900/20 text-text-muted hover:text-red-400 transition-colors disabled:opacity-50"
                                                                                 title="Delete"
                                                                             >
                                                                                 <Trash2 className="w-3.5 h-3.5" />
@@ -535,7 +535,7 @@ const Keys = () => {
                                                 key={exchange.slug}
                                                 onClick={() => { setSelectedExchange(exchange); setError(null); setSuccessMessage(null); }}
                                                 className={`w-full p-3 rounded-xl border transition-colors text-left flex items-center gap-3
-                                                           ${isSelected ? 'bg-brand-500/10 border-brand-500/50' : 'bg-bg-input border-border hover:border-border-subtle hover:bg-bg-hover'}`}
+                                                           ${isSelected ? 'bg-brand-500/10 border-brand-500/50' : 'bg-input border-border hover:border-border-subtle hover:bg-bg-hover'}`}
                                             >
                                                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${isSelected ? 'bg-brand-500/20' : 'bg-bg-primary'}`}>
                                                     {exchange.logo ? (
@@ -564,7 +564,7 @@ const Keys = () => {
                             <div className="bg-bg-primary border border-border rounded-2xl overflow-hidden">
                                 {!selectedExchange ? (
                                     <div className="p-12 text-center">
-                                        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-bg-input flex items-center justify-center border border-border">
+                                        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-input flex items-center justify-center border border-border">
                                             <ChevronRight className="w-8 h-8 text-text-muted" />
                                         </div>
                                         <h3 className="text-lg font-bold text-white mb-2">Select an Exchange</h3>
@@ -575,7 +575,7 @@ const Keys = () => {
                                         {/* Form Header */}
                                         <div className="px-6 py-4 border-b border-border bg-bg-secondary/50 flex items-center justify-between">
                                             <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-xl bg-bg-input flex items-center justify-center">
+                                                <div className="w-10 h-10 rounded-xl bg-input flex items-center justify-center">
                                                     {selectedExchange.logo ? <img src={selectedExchange.logo} alt={selectedExchange.name} className="w-6 h-6 object-contain" /> : <Key className="w-5 h-5 text-brand-400" />}
                                                 </div>
                                                 <div>
@@ -606,18 +606,18 @@ const Keys = () => {
 
                                             <div>
                                                 <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">Account Label</label>
-                                                <input type="text" value={formData.label} onChange={e => setFormData(prev => ({ ...prev, label: e.target.value }))} placeholder="e.g., Main Trading, Arbitrage Bot" className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
+                                                <input type="text" value={formData.label} onChange={e => setFormData(prev => ({ ...prev, label: e.target.value }))} placeholder="e.g., Main Trading, Arbitrage Bot" className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
                                             </div>
 
                                             <div>
                                                 <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">API Key <span className="text-red-400">*</span></label>
-                                                <input type={showSecrets ? 'text' : 'password'} value={formData.api_key} onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))} placeholder="Enter your API key" required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
+                                                <input type={showSecrets ? 'text' : 'password'} value={formData.api_key} onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))} placeholder="Enter your API key" required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
                                             </div>
 
                                             {selectedExchange.requiredFields.includes('api_secret') && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">API Secret <span className="text-red-400">*</span></label>
-                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.api_secret} onChange={e => setFormData(prev => ({ ...prev, api_secret: e.target.value }))} placeholder="Enter your API secret" required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
+                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.api_secret} onChange={e => setFormData(prev => ({ ...prev, api_secret: e.target.value }))} placeholder="Enter your API secret" required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
                                                 </div>
                                             )}
 
@@ -626,7 +626,7 @@ const Keys = () => {
                                                     <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
                                                         {selectedExchange.slug === 'extended' ? 'Stark Key Public' : 'Public Key'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key public' : 'Enter your public key'} required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
+                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key public' : 'Enter your public key'} required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
                                                 </div>
                                             )}
 
@@ -635,7 +635,7 @@ const Keys = () => {
                                                     <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
                                                         {selectedExchange.slug === 'extended' ? 'Stark Key Private' : 'Private Key'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key private' : 'Enter your private key'} required rows={3} className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono resize-none" />
+                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key private' : 'Enter your private key'} required rows={3} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono resize-none" />
                                                 </div>
                                             )}
 
@@ -644,7 +644,7 @@ const Keys = () => {
                                                     <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
                                                         {selectedExchange.slug === 'extended' ? 'Vault Number' : 'Vault ID'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <input type="number" value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your vault number' : 'Enter your vault ID'} required className="w-full px-4 py-3 bg-bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
+                                                    <input type="number" value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your vault number' : 'Enter your vault ID'} required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
                                                 </div>
                                             )}
 

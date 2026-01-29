@@ -22,7 +22,7 @@ const PortfolioTable = () => {
         >
             {activeTab === 'positions' && (
                 <table className="w-full text-left">
-                    <thead className="bg-bg-input text-[10px] text-text-muted uppercase ">
+                    <thead className="bg-input text-[10px] text-text-muted uppercase ">
                         <tr>
                             <th className="px-6 py-3 font-semibold">Strategy / Market</th>
                             <th className="px-6 py-3 font-semibold">Size</th>
@@ -37,7 +37,7 @@ const PortfolioTable = () => {
                                 <td className="px-6 py-4">
                                     <div className="flex flex-col">
                                         <span className="text-text-secondary font-sans font-medium">EXT_ETH_Basis_Arb</span>
-                                        <span className="text-[10px] text-text-muted">Extended Exchange • ETH-PERP</span>
+                                        <span className="text-[10px] text-text-muted">Extended • ETH-PERP</span>
                                     </div>
                                 </td>
                                 <td className="px-6 py-4 text-text-tertiary">42.50 ETH</td>

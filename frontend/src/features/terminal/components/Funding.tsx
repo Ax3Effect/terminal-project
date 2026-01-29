@@ -66,18 +66,18 @@ interface LorisPayload {
 
 // --- Constants ---
 const EXCHANGE_LOGOS: Record<string, string> = {
-    'Extended Exchange': '/exchanges/ExtendedTerminalLogoMini.png',
-    'Variational Omni Exchange': '/exchanges/VariationalTerminalLogoMini.png',
+    'Extended': '/exchanges/ExtendedTerminalLogoMini.png',
+    'Variational': '/exchanges/VariationalTerminalLogoMini.png',
 };
 
 const EXCHANGE_ALIASES: Record<string, string> = {
-    extended: 'Extended Exchange',
-    'extended exchange': 'Extended Exchange',
-    extendedexchange: 'Extended Exchange',
-    variational: 'Variational Omni Exchange',
-    'variational-omni': 'Variational Omni Exchange',
-    'variational omni exchange': 'Variational Omni Exchange',
-    variationalomni: 'Variational Omni Exchange',
+    extended: 'Extended',
+    'Extended': 'Extended',
+    extendedexchange: 'Extended',
+    variational: 'Variational',
+    'variational-omni': 'Variational',
+    'Variational': 'Variational',
+    variationalomni: 'Variational',
 };
 
 // ==========================================
@@ -221,7 +221,7 @@ const Funding = () => {
     const selectedOpp = opportunities.find(d => d.id === selectedId);
 
     const getExchangeLogo = (exchange: string) =>
-        EXCHANGE_LOGOS[exchange] || EXCHANGE_LOGOS['Extended Exchange'];
+        EXCHANGE_LOGOS[exchange] || EXCHANGE_LOGOS['Extended'];
 
     const formatLeverage = (value?: number | null) => (value ? `${value}x` : '—');
     const formatOiRank = (rank?: string | number | null) => {
@@ -241,7 +241,7 @@ const Funding = () => {
                     <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
                         <div className="flex items-center gap-3">
                             <h2 className="text-xs font-medium text-text-secondary">Funding Arbitrage Scanner</h2>
-                            <span className="text-2xs text-text-muted px-2 py-0.5 bg-bg-input rounded-md">
+                            <span className="text-2xs text-text-muted px-2 py-0.5 bg-input rounded-md">
                                 Delta Neutral
                             </span>
                         </div>
@@ -263,7 +263,7 @@ const Funding = () => {
                     <div className="flex-1 overflow-auto custom-scrollbar">
                         <table className="w-full text-left">
                             <thead className="sticky top-0 z-10">
-                                <tr className="bg-bg-input text-2xs uppercase text-text-muted font-medium">
+                                <tr className="bg-input text-2xs uppercase text-text-muted font-medium">
                                     <th className="p-3 pl-4">Asset</th>
                                     <th className="p-3">Long</th>
                                     <th className="p-3">Short</th>
@@ -626,7 +626,7 @@ const Funding = () => {
                                 {/* BOTTOM SECTION */}
                                 <div className="flex flex-col gap-3 mt-4">
                                     {/* Summary Stats */}
-                                    <div className="bg-bg-input rounded-xl p-3 space-y-2 border border-border">
+                                    <div className="bg-input rounded-xl p-3 space-y-2 border border-border">
                                         <div className="flex justify-between text-2xs">
                                             <span className="text-text-muted">Est. Monthly Yield</span>
                                             <span className="text-brand-400 font-bold">+${((Number(amounts[selectedOpp.id] || 0) * (selectedOpp.funding.rYear / 100)) / 12).toFixed(2)}</span>
@@ -657,7 +657,7 @@ const Funding = () => {
                             </div>
                         ) : (
                             <div className="h-full flex flex-col items-center justify-center text-center text-text-muted py-12">
-                                <div className="w-12 h-12 rounded-full bg-bg-input flex items-center justify-center mb-4">
+                                <div className="w-12 h-12 rounded-full bg-input flex items-center justify-center mb-4">
                                     <Activity className="w-6 h-6 opacity-50" />
                                 </div>
                                 <h4 className="font-medium text-text-secondary mb-1">No Opportunity Selected</h4>

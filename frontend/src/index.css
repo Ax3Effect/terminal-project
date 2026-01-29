@@ -22,6 +22,12 @@
    Tailwind v4 design tokens
    ======================================== */
 @theme inline {
+  --color-white: #f9f9f9;
+
+  /* --- Font Weights --- */
+  --font-weight-medium: 400;
+  --font-weight-bold: 500;
+
   /* --- Typography --- */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -96,9 +102,9 @@
   --color-brand-100: #dcfce7;
   --color-brand-200: #bbf7d0;
   --color-brand-300: #86efac;
-  --color-brand-400: var(--color-white);
+  --color-brand-400: #f9f9f9;
   --color-brand-500: #0ff378;
-  --color-brand-600: var(--color-white);
+  --color-brand-600: #f9f9f9;
   --color-brand-700: #15803d;
   --color-brand-800: #166534;
   --color-brand-900: #14532d;
@@ -115,7 +121,6 @@
   --color-bg-secondary: #0c0c0c;
   --color-bg-tertiary: #2a2a2a;
   --color-bg-dropdown: #1a1a1a;
-  --color-bg-input: #181818;
   --color-bg-hover: #1a1a1a;
   --color-bg-hover-alt: #1e1e1e;
   --color-bg-border: #2525256d;
@@ -205,7 +210,7 @@
   --popover-foreground: oklch(0.985 0 0);
   --primary: var(--color-brand-500);
   --primary-foreground: oklch(0% 0 0);
-  --secondary: oklch(0.269 0 0);
+  --secondary: oklch(0.2 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
@@ -340,7 +345,7 @@ body,
 
 /* --- Input Styles --- */
 .terminal-input {
-  background: var(--color-bg-input);
+  background: var(--input);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   color: var(--color-text-primary);
@@ -376,7 +381,7 @@ body,
 }
 
 .btn-secondary {
-  background: var(--color-bg-input);
+  background: var(--input);
   color: var(--color-text-primary);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
@@ -501,9 +506,9 @@ body,
    ======================================== */
 .skeleton {
   background: linear-gradient(90deg,
-      var(--color-bg-input) 25%,
+      var(--input) 25%,
       var(--color-bg-tertiary) 50%,
-      var(--color-bg-input) 75%);
+      var(--input) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite ease-in-out;
   border-radius: 4px;

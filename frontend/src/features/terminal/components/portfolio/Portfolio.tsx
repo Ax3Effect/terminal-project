@@ -75,7 +75,7 @@ const PortfolioChart = () => {
                         </span>
                     </div>
                 </div>
-                <div className="flex bg-bg-input rounded-lg p-0.5">
+                <div className="flex bg-input rounded-lg p-0.5">
                     {['24h', '7d', '30d', 'All'].map(t => (
                         <button
                             key={t}
@@ -198,7 +198,7 @@ const ExposureMonitor = ({ delta }: { delta: number }) => {
                             {delta > 0 ? '+' : ''}{delta.toFixed(4)} BTC
                         </span>
                     </div>
-                    <div className="h-2 bg-bg-input rounded-full relative overflow-hidden">
+                    <div className="h-2 bg-input rounded-full relative overflow-hidden">
                         <div className="absolute left-1/2 top-0 bottom-0 w-px bg-text-muted/30" />
                         <div
                             className={`absolute top-0 bottom-0 w-3 rounded-full transition-all ${isNeutral ? 'bg-long' : 'bg-accent-yellow'
@@ -231,7 +231,7 @@ const QuickActions = () => (
     <div className="bg-bg-primary rounded-xl p-4">
         <h3 className="text-xs font-medium text-text-secondary mb-4">Emergency Controls</h3>
         <div className="grid grid-cols-3 gap-2">
-            <button className="flex flex-col items-center justify-center p-3 bg-bg-input rounded-lg hover:bg-bg-hover transition-colors group">
+            <button className="flex flex-col items-center justify-center p-3 bg-input rounded-lg hover:bg-bg-hover transition-colors group">
                 <RotateCcw className="w-4 h-4 mb-1.5 text-text-muted group-hover:text-text-primary transition-colors" />
                 <span className="text-2xs font-medium text-text-secondary">Grace Close</span>
             </button>

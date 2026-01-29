@@ -55,7 +55,7 @@ const ReferralDashboard = () => {
                     <div className="lg:col-span-2 space-y-8">
                         {/* Invite Codes */}
                         <div className="bg-bg-primary border border-border rounded-xl overflow-hidden">
-                            <div className="p-4 border-b border-border flex justify-between items-center bg-bg-input">
+                            <div className="p-4 border-b border-border flex justify-between items-center bg-input">
                                 <h3 className="font-bold text-white flex items-center gap-2">
                                     <Users className="h-4 w-4 text-brand-500" />
                                     Available Assets (Codes)
@@ -151,7 +151,7 @@ const ReferralDashboard = () => {
                                             <div className="text-xs text-text-muted mt-1 mb-2">Req: {tier.minVol} Vol</div>
                                             <div className="flex flex-wrap gap-1">
                                                 {tier.perks.map(perk => (
-                                                    <span key={perk} className=" text-2xs bg-bg-input px-2 py-0.5 rounded-xl text-text-secondary">
+                                                    <span key={perk} className=" text-2xs bg-input px-2 py-0.5 rounded-xl text-text-secondary">
                                                         {perk}
                                                     </span>
                                                 ))}

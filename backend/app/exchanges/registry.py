@@ -26,12 +26,12 @@ def get_connector(
         raise ValueError(f"Unknown exchange connector: {name}")
     if credentials is None:
         if connector_cls is ExtendedExchangeConnector:
-            raise ValueError("Extended Exchange credentials are required.")
+            raise ValueError("Extended credentials are required.")
         raise ValueError("Credentials are required for this connector.")
     if connector_cls is ExtendedExchangeConnector and not isinstance(
         credentials, ExtendedExchangeCredentials
     ):
-        raise ValueError("Extended Exchange credentials are required.")
+        raise ValueError("Extended credentials are required.")
     if connector_cls is ExtendedExchangeConnector:
         environment = settings.EXTENDED_EXCHANGE_ENV or "testnet"
         return connector_cls(credentials, environment=environment)

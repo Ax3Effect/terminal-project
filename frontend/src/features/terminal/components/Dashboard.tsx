@@ -345,7 +345,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
 
                 {strategies.length === 0 ? (
                     <div className="bg-bg-primary border border-border rounded-xl p-12 text-center">
-                        <div className="w-20 h-20 mx-auto mb-6 rounded-xl bg-bg-input flex items-center justify-center border border-border">
+                        <div className="w-20 h-20 mx-auto mb-6 rounded-xl bg-input flex items-center justify-center border border-border">
                             <Cpu className="w-10 h-10 text-text-muted" />
                         </div>
                         <h3 className="text-xl font-bold text-white mb-2">No Strategy Templates</h3>
@@ -491,7 +491,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                                 variant="outline"
                                                 role="combobox"
                                                 aria-expanded={wizardMarketOpen}
-                                                className="w-full h-10 justify-between bg-bg-input border-border text-white rounded-xl px-3 text-sm font-normal hover:bg-bg-input hover:text-white"
+                                                className="w-full h-10 justify-between bg-input border-border text-white rounded-xl px-3 text-sm font-normal hover:bg-input hover:text-white"
                                             >
                                                 <span className={`truncate ${wizardMarket ? 'text-white' : 'text-text-muted'}`}>
                                                     {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
@@ -564,7 +564,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         step="any"
                                         value={wizardBudget}
                                         onChange={(event) => setWizardBudget(event.target.value)}
-                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500 placeholder:text-text-muted"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500 placeholder:text-text-muted"
                                         placeholder={showWizard.minCapital.toString()}
                                     />
                                 </div>
@@ -576,7 +576,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         max="12"
                                         value={wizardLevels}
                                         onChange={(event) => setWizardLevels(event.target.value)}
-                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500"
                                     />
                                 </div>
                                 <div>
@@ -587,7 +587,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         step="1"
                                         value={wizardSpacing}
                                         onChange={(event) => setWizardSpacing(event.target.value)}
-                                        className="h-10 bg-bg-input border-border text-white rounded-xl focus:border-brand-500"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500"
                                     />
                                 </div>
                             </div>
@@ -597,7 +597,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 <span>Min Req: ${showWizard.minCapital}</span>
                             </div>
 
-                            <div className="p-4 bg-bg-input rounded-xl">
+                            <div className="p-4 bg-input rounded-xl">
                                 <p className="text-2xs text-text-muted uppercase mb-2">Strategy Logic</p>
                                 <p className="text-sm text-text-secondary leading-relaxed">{showWizard.description}</p>
                             </div>
@@ -644,7 +644,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 <h3 className="text-lg font-bold text-white">Connect {connectModal.name}</h3>
                                 <p className="text-xs text-text-muted  ">Secure API Handshake</p>
                             </div>
-                            <div className="h-8 w-8 rounded-full bg-bg-input flex items-center justify-center">
+                            <div className="h-8 w-8 rounded-full bg-input flex items-center justify-center">
                                 <Plug className="w-4 h-4 text-brand-500" />
                             </div>
                         </div>

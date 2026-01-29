@@ -2,7 +2,7 @@
 
 terminal is a multi-exchange crypto terminal that runs market-maker bots and
 automated buy/sell strategies to farm future activity points on supported
-exchanges. Initial exchange targets: Extended Exchange and Variational Omni
+exchanges. Initial exchange targets: Extended and Variational Omni
 Exchange.
 
 ## What this repo includes
@@ -51,7 +51,7 @@ Key fields:
 - Postgres settings (`POSTGRES_*`)
 
 ## Domain model (high level)
-- Exchanges: Extended Exchange, Variational Omni Exchange
+- Exchanges: Extended, Variational
 - Strategies: per-exchange market maker settings (pairs, spreads, limits)
 - Bots: execute strategies and emit order intents
 - Orders: tracked asynchronously with exchange IDs

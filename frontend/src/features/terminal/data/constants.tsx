@@ -120,7 +120,7 @@ export const WORKFLOW_STEPS = [
   },
   {
     title: 'Hedge',
-    description: 'Instant opening of counter-positions on secondary venues (e.g., Extended Exchange or Variational Omni Exchange) to maintain neutrality.',
+    description: 'Instant opening of counter-positions on secondary venues (e.g., Extended or Variational) to maintain neutrality.',
     icon: ShieldCheck
   },
   {
@@ -137,7 +137,7 @@ export const FAQ_ITEMS = [
   },
   {
     question: "Which exchanges are supported?",
-    answer: "We currently support Extended Exchange and Variational Omni Exchange, with additional venues planned after stability milestones."
+    answer: "We currently support Extended and Variational, with additional venues planned after stability milestones."
   },
   {
     question: "What is the expected yield?",
@@ -147,14 +147,14 @@ export const FAQ_ITEMS = [
 
 export const PLATFORMS = [
   {
-    name: 'Extended Exchange',
+    name: 'Extended',
     logoColor: 'text-emerald-400',
     description: 'Core perp venue with deep liquidity incentives.',
     points: 'Extended Points',
     fee: 'Maker Rebates'
   },
   {
-    name: 'Variational Omni Exchange',
+    name: 'Variational',
     logoColor: 'text-sky-400',
     description: 'Omni-venue routing with native activity points.',
     points: 'Omni Points',
@@ -204,7 +204,7 @@ export const RESEARCH_DATA = [
     content: (
       <>
         <p className="mb-4">
-          Analysis of slippage impact on retail orders &gt;$10k across Extended Exchange and Variational Omni Exchange.
+          Analysis of slippage impact on retail orders &gt;$10k across Extended and Variational.
         </p>
         <p>
           Our findings suggest splitting orders reduces net cost basis by an average of 12bps.

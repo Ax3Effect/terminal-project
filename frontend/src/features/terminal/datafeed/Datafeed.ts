@@ -213,7 +213,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     onSymbolResolvedCallback: ResolveCallback,
     onResolveErrorCallback: DatafeedErrorCallback,
   ) => {
-    const defaultExchange = EXCHANGE_ACCOUNTS[0]?.name || "Extended Exchange";
+    const defaultExchange = EXCHANGE_ACCOUNTS[0]?.name || "Extended";
     let exchange = defaultExchange;
     let ticker = symbolName;
 
@@ -276,7 +276,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     onErrorCallback: DatafeedErrorCallback,
   ) => {
     const { from, to } = periodParams;
-    const exchange = symbolInfo.exchange || "Extended Exchange";
+    const exchange = symbolInfo.exchange || "Extended";
 
     const connector = getConnector(exchange);
     const cleanSymbol = symbolInfo.name.includes(":")

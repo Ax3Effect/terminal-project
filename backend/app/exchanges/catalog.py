@@ -18,7 +18,7 @@ class ExchangeSeed(TypedDict):
 SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
     {
         "slug": "extended",
-        "name": "Extended Exchange",
+        "name": "Extended",
         "status": ExchangeStatus.ACTIVE,
         "base_url": "https://api.starknet.extended.exchange",
         "logo_file": "/exchanges/ExtendedTerminalLogoMini.png",
@@ -27,7 +27,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
     },
     {
         "slug": "variational-omni",
-        "name": "Variational Omni Exchange",
+        "name": "Variational",
         "status": ExchangeStatus.ACTIVE,
         "base_url": None,
         "logo_file": "/exchanges/VariationalTerminalLogoMini.png",

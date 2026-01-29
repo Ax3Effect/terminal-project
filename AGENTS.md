@@ -3,7 +3,7 @@
 ## Project overview
 - terminal is a multi-exchange crypto terminal.
 - It runs market-maker bots and automated buy/sell strategies to farm future activity points.
-- Current target exchanges: Extended Exchange, Variational Omni Exchange.
+- Current target exchanges: Extended, Variational.
 
 ## Local dev
 - Start stack: `docker compose up -d`
@@ -14,12 +14,12 @@
 
 ## Exchange connectors
 - Connector abstraction lives in `backend/app/exchanges/` with `ExchangeConnector` base.
-- Extended Exchange SDK dependency: `x10-python-trading-starknet==0.0.17`.
+- Extended SDK dependency: `x10-python-trading-starknet==0.0.17`.
 - Settings-backed connector factory: `ExchangeService` / `get_connector_from_settings`.
 - Market-maker loop scaffold: `backend/app/exchanges/market_maker.py`.
 - API routes: `/api/v1/exchanges`, `/api/v1/exchanges/{exchange}/health`, `/api/v1/exchanges/{exchange}/markets`.
 
-## Extended Exchange env vars
+## Extended env vars
 - `EXTENDED_EXCHANGE_ENV` (testnet/mainnet)
 - `EXTENDED_EXCHANGE_API_KEY`
 - `EXTENDED_EXCHANGE_PUBLIC_KEY`

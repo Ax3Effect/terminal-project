@@ -53,7 +53,7 @@ export const ModalInput = ({
 }: ModalInputProps) => (
     <div className="flex flex-col gap-1.5">
         <label className="text-2xs text-text-muted font-medium">{label}</label>
-        <div className={`flex items-center bg-bg-input border rounded-lg px-3 py-2 transition-colors
+        <div className={`flex items-center bg-input border rounded-lg px-3 py-2 transition-colors
             ${error ? 'border-short' : 'border-border hover:border-border-subtle focus-within:border-brand-500'}`}>
             {prefix && <span className="text-text-muted text-2xs mr-2">{prefix}</span>}
             <input
@@ -202,7 +202,7 @@ export const ModalDualInput = ({
                 <label className={`text-2xs font-medium ${color1 === 'long' ? 'text-long' : color1 === 'short' ? 'text-short' : 'text-text-muted'}`}>
                     {label1}
                 </label>
-                <div className={`flex items-center bg-bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color1]}`}>
+                <div className={`flex items-center bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color1]}`}>
                     <input
                         type="number"
                         value={value1}
@@ -216,7 +216,7 @@ export const ModalDualInput = ({
                 <label className={`text-2xs font-medium ${color2 === 'long' ? 'text-long' : color2 === 'short' ? 'text-short' : 'text-text-muted'}`}>
                     {label2}
                 </label>
-                <div className={`flex items-center bg-bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color2]}`}>
+                <div className={`flex items-center bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color2]}`}>
                     <input
                         type="number"
                         value={value2}

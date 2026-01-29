@@ -209,6 +209,14 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
         return val.toFixed(4);
     };
 
+    const formatTotal = (val: number) => {
+        if (!val && val !== 0) return '-';
+        if (denomination === 'USD') {
+            return Math.round(val * (orderbookData?.bids[0]?.price || 1)).toLocaleString('en-US');
+        }
+        return val.toFixed(4);
+    };
+
     const tickerName = activeTicker.pair.split('/')[0] || 'TICKER';
 
     const midPrice = asks.length > 0 && bids.length > 0
@@ -249,7 +257,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                         <button
                             key={tab}
                             onClick={() => setActiveTab(tab as 'book' | 'trades')}
-                            className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${activeTab === tab ? 'bg-bg-input text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
+                            className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${activeTab === tab ? 'bg-secondary text-brand-400 shadow-sm' : 'text-text-muted hover:text-text-secondary'
                                 }`}
                         >
                             {tab.toUpperCase()}
@@ -342,7 +350,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                                     setPrecision(opt);
                                                     setIsPrecisionOpen(false);
                                                 }}
-                                                className={`px-3 py-1.5 text-right text-2xs hover:bg-bg-input ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
+                                                className={`px-3 py-1.5 text-right text-2xs hover:bg-secondary ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
                                             >
                                                 {opt}
                                             </button>
@@ -376,7 +384,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                 return (
                                 <div
                                     key={`ask-${i}`}
-                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-bg-input relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
+                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
                                     onClick={() => onPriceClick?.(ask.price)}
                                     onMouseEnter={() => handleRowEnter('ask', i)}
                                     onMouseLeave={handleRowLeave}
@@ -386,8 +394,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                         style={{ width: `${(ask.total / maxVol) * 100}%` }}
                                     ></div>
                                     <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
-                                    <span className="text-gray-300 text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
-                                    <span className="text-text-muted text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.total)}</span>
+                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
+                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(ask.total)}</span>
                                 </div>
                                 );
                             })}
@@ -416,7 +424,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                 return (
                                 <div
                                     key={`bid-${i}`}
-                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-bg-input relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
+                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
                                     onClick={() => onPriceClick?.(bid.price)}
                                     onMouseEnter={() => handleRowEnter('bid', i)}
                                     onMouseLeave={handleRowLeave}
@@ -426,8 +434,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                         style={{ width: `${(bid.total / maxVol) * 100}%` }}
                                     ></div>
                                     <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>
-                                    <span className="text-gray-300 text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
-                                    <span className="text-text-muted text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.total)}</span>
+                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
+                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(bid.total)}</span>
                                 </div>
                                 );
                             })}
@@ -443,7 +451,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                             <span className="text-right">Time</span>
                         </div>
                         {trades.map((trade, i) => (
-                            <div key={`trade-${i}`} className="grid grid-cols-3 px-4 py-[2px] hover:bg-bg-input cursor-pointer">
+                            <div key={`trade-${i}`} className="grid grid-cols-3 px-4 py-[2px] hover:bg-secondary cursor-pointer">
                                 <span className={` text-2xs ${trade.side === 'buy' ? 'text-long' : 'text-short'}`}>
                                     {trade.price.toFixed(2)}
                                 </span>

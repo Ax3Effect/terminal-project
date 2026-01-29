@@ -215,7 +215,7 @@ const TradeBalance = ({
                         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
                         className="h-7 flex items-center gap-1.5 bg-bg-hover hover:bg-bg-hoverAlt border border-border rounded-lg px-2 py-1 transition-colors group"
                     >
-                        <span className="text-2xs font-medium text-long group-hover:text-brand-400 transition-colors">
+                        <span className="text-2xs font-medium text-white group-hover:text-brand-400 transition-colors">
                             {accountPrefix}:{selectedLabel}
                         </span>
                         <ChevronsUpDown className="w-2.5 h-2.5 text-text-muted group-hover:text-text-primary" />

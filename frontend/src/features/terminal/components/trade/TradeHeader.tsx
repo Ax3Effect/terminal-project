@@ -258,7 +258,7 @@ const TradeHeader = ({
                             key={ex.id}
                             onClick={() => setActiveExchange(ex)}
                             className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn  ${activeExchange.id === ex.id
-                                ? 'bg-bg-input text-text-primary'
+                                ? 'bg-secondary text-text-primary'
                                 : 'bg-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
                                 }`}
                         >

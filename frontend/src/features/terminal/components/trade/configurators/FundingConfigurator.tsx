@@ -49,7 +49,7 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                 {/* Asset */}
                 <div className="space-y-1.5">
                     <label className="text-2xs text-text-muted uppercase">Asset</label>
-                    <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                    <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
                         {activeExchange?.logoFile && (
                             <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
                         )}
@@ -63,7 +63,7 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                     <select
                         value={exchangePairLong}
                         onChange={(e) => setExchangePairLong(e.target.value)}
-                        className="w-full h-9 px-3 bg-bg-input border border-border rounded-lg text-sm"
+                        className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm"
                     >
                         <option value="">Select...</option>
                         <option value="extended">Extended</option>
@@ -77,7 +77,7 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                     <select
                         value={exchangePairShort}
                         onChange={(e) => setExchangePairShort(e.target.value)}
-                        className="w-full h-9 px-3 bg-bg-input border border-border rounded-lg text-sm"
+                        className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm"
                     >
                         <option value="">Select...</option>
                         <option value="extended">Extended</option>
@@ -95,7 +95,7 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                             value={size}
                             onChange={(e) => setSize(e.target.value)}
                             placeholder="10000"
-                            className="h-9 text-sm text-right pl-6 bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="h-9 text-sm text-right pl-6 bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                     </div>
                 </div>
@@ -106,7 +106,7 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                     <Button
                         onClick={handleDeploy}
                         disabled={!isValid || isDeploying}
-                        className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                        className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
                     >
                         {isDeploying ? 'Deploying...' : 'Deploy'}
                     </Button>

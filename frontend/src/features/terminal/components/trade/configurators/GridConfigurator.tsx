@@ -54,7 +54,7 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
 };
 
 const inputClass =
-    'h-9 text-sm text-right bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+    'h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
 const pctButtons = [1, 3, 5, 10] as const;
 
@@ -442,7 +442,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                         <p className="text-2xs text-text-muted">Automated grid of limit orders</p>
                     </div>
                     {/* Mode toggle */}
-                    <div className="flex items-center bg-bg-input rounded-lg p-0.5 ml-2">
+                    <div className="flex items-center bg-input rounded-lg p-0.5 ml-2">
                         {(['bps', 'range'] as const).map((m) => (
                             <button
                                 key={m}
@@ -457,7 +457,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                         ))}
                     </div>
                     {/* Direction toggle */}
-                    <div className="flex items-center bg-bg-input rounded-lg p-0.5">
+                    <div className="flex items-center bg-input rounded-lg p-0.5">
                         {(['long', 'chop', 'short'] as const).map((d) => (
                             <button
                                 key={d}
@@ -480,7 +480,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             onChange={(e) => setLeverage(e.target.value)}
                             min={1}
                             max={100}
-                            className="h-7 w-14 text-xs text-center bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="h-7 w-14 text-xs text-center bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                         <span className="text-2xs text-text-muted">x</span>
                     </div>
@@ -502,7 +502,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <label className="text-2xs text-text-muted uppercase">Asset</label>
                         </div>
                         <div className={cellInput}>
-                            <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                            <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
                                 {activeExchange?.logoFile && (
                                     <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
                                 )}
@@ -697,7 +697,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>
@@ -714,7 +714,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <label className="text-2xs text-text-muted uppercase">Asset</label>
                         </div>
                         <div className={cellInput}>
-                            <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                            <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
                                 {activeExchange?.logoFile && (
                                     <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
                                 )}
@@ -795,7 +795,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>

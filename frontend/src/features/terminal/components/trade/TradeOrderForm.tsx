@@ -303,7 +303,7 @@ const TradeOrderForm = ({
             setSubmitError('Order placement is only supported on Extended for now.');
             return;
         }
-        if (orderType === 'STOP') {
+        if (orderType === 'PRO') {
             setSubmitError('Stop orders are not supported yet.');
             return;
         }
@@ -477,14 +477,14 @@ const TradeOrderForm = ({
                         <div className="flex items-center justify-between">
                             <Button
                                 onClick={toggleMarginMode}
-                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-bg-input hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
+                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-secondary hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
                             >
                                 {marginMode}
                             </Button>
 
                             <Button
                                 onClick={() => setIsLeverageModalOpen(true)}
-                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-bg-input hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
+                                className="h-7 rounded-xl text-2xs font-bold px-3 py-1.5 bg-secondary hover:bg-white/10 text-white transition-colors border border-border active:scale-95"
                             >
                                 {leverage}x
                             </Button>
@@ -492,11 +492,11 @@ const TradeOrderForm = ({
                         {/* 1. Order Type Selector (Top) */}
                         <Tabs value={orderType} onValueChange={value => setOrderType(value)}>
                             <TabsList className="flex w-full bg-bg-primary border border-border rounded-xl p-1">
-                                {['LIMIT', 'MARKET', 'STOP'].map(type => (
+                                {['LIMIT', 'MARKET', 'PRO'].map(type => (
                                     <TabsTrigger
                                         key={type}
                                         value={type}
-                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-bg-input data-[state=active]:text-brand-400 text-text-muted hover:text-text-secondary"
+                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-secondary data-[state=active]:text-brand-400 text-text-muted hover:text-text-secondary"
                                     >
                                         {type}
                                     </TabsTrigger>
@@ -679,7 +679,7 @@ const TradeOrderForm = ({
                         )}
 
                         {/* Summary Stats */}
-                        <div className={`bg-bg-input rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
+                        <div className={`bg-secondary rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
                             <div className="flex justify-between text-2xs">
                                 <span className="text-text-muted">Order Value</span>
                                 <span className="text-white font-bold">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -769,7 +769,7 @@ const TradeOrderForm = ({
                                     onClick={() => setLeverage(val)}
                                     className={`h-7 rounded-xl text-xs font-bold transition-all ${leverage === val
                                         ? 'bg-brand-500 text-black shadow-lg shadow-brand-500/20'
-                                        : 'bg-bg-input text-text-muted hover:bg-bg-hover hover:text-white'
+                                        : 'bg-secondary text-text-muted hover:bg-bg-hover hover:text-white'
                                         }`}
                                 >
                                     {val}x

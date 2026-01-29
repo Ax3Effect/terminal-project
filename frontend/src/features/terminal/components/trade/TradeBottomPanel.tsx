@@ -740,7 +740,7 @@ const TradeBottomPanel = ({
         console.log(`[TradeBottomPanel] Subscribing to ORDERBOOK for ${activeExchange.name} with ${positions.length} positions`);
 
         positions.forEach(pos => {
-            // Parse symbol (e.g., "Extended Exchange:BTC-USD" -> "BTC-USD")
+            // Parse symbol (e.g., "Extended:BTC-USD" -> "BTC-USD")
             let symbol = pos.market;
             if (symbol.includes(':')) symbol = symbol.split(':')[1];
 
@@ -908,7 +908,7 @@ const TradeBottomPanel = ({
                 accessor: 'market',
                 className: 'text-text-primary font-medium',
                 render: (row: Position) => {
-                    // Strip exchange prefix like "Variational Omni Exchange:" or "Extended Exchange:"
+                    // Strip exchange prefix like "Variational:" or "Extended:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
                     return onSelectMarket ? (
                         <Button
@@ -1347,7 +1347,7 @@ const TradeBottomPanel = ({
                                     value={tpSlModal.tp}
                                     onChange={(e) => setTpSlModal(prev => ({ ...prev, tp: e.target.value }))}
                                     placeholder="Price"
-                                    className="h-8 text-xs text-right bg-bg-input border-border focus-visible:ring-0 focus-visible:border-long"
+                                    className="h-8 text-xs text-right bg-input border-border focus-visible:ring-0 focus-visible:border-long"
                                 />
                             </div>
                             <div className="flex flex-col gap-1.5">
@@ -1356,7 +1356,7 @@ const TradeBottomPanel = ({
                                     value={tpSlModal.sl}
                                     onChange={(e) => setTpSlModal(prev => ({ ...prev, sl: e.target.value }))}
                                     placeholder="Price"
-                                    className="h-8 text-xs text-right bg-bg-input border-border focus-visible:ring-0 focus-visible:border-short"
+                                    className="h-8 text-xs text-right bg-input border-border focus-visible:ring-0 focus-visible:border-short"
                                 />
                             </div>
                         </div>
@@ -1402,7 +1402,7 @@ const TradeBottomPanel = ({
                         <div className="flex justify-end gap-2 pt-2">
                             <Button
                                 variant="secondary"
-                                className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                                className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
                                 onClick={closeTpSlModal}
                             >
                                 Cancel
@@ -1433,7 +1433,7 @@ const TradeBottomPanel = ({
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
-                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
                             onClick={() => setCancelAllConfirmOpen(false)}
                         >
                             Keep Orders
@@ -1466,7 +1466,7 @@ const TradeBottomPanel = ({
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
-                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
                             onClick={() => setReverseConfirm({ open: false, row: null })}
                         >
                             Cancel
