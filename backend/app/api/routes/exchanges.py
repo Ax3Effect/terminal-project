@@ -91,7 +91,13 @@ async def list_linked_exchanges(
             .where(ExchangeCredential.user_id == current_user.id)
             .where(ExchangeCredential.exchange_id == exchange.id)
         ).first()
-        connected = credential is not None
+        is_validated = False
+        if credential:
+            if credential.validation_status == "valid":
+                is_validated = True
+            elif credential.validation_status is None and credential.last_validated_at:
+                is_validated = True
+        connected = bool(is_validated)
         api_key_hint = None
         if credential:
             api_key_hint = _mask_secret(decrypt_secret(credential.api_key_encrypted))
@@ -110,7 +116,7 @@ async def list_linked_exchanges(
         u_pnl = float(mock["u_pnl"])
         r_pnl = float(mock["r_pnl"])
         balance_display = str(mock["balance"])
-        if credential:
+        if credential and connected:
             try:
                 snapshot = await get_account_snapshot(str(credential.id))
             except MmBotError:
@@ -161,4 +167,33 @@ async def exchange_markets(exchange: str) -> dict[str, object]:
             markets = await connector.list_markets()
         return {"items": markets}
     except (ValueError, ExchangeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{exchange}/markets/{market}/orderbook")
+async def exchange_orderbook(
+    exchange: str, market: str, depth: int = 20
+) -> dict[str, object]:
+    try:
+        async with service.connector(exchange) as connector:
+            orderbook = await connector.get_orderbook(market, depth=depth)
+        return {
+            "market": orderbook.market,
+            "bids": [level.model_dump() for level in orderbook.bids],
+            "asks": [level.model_dump() for level in orderbook.asks],
+            "timestamp": orderbook.timestamp,
+        }
+    except (ValueError, ExchangeError, NotImplementedError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{exchange}/markets/{market}/trades")
+async def exchange_trades(
+    exchange: str, market: str, limit: int = 20
+) -> dict[str, object]:
+    try:
+        async with service.connector(exchange) as connector:
+            trades = await connector.get_recent_trades(market, limit=limit)
+        return {"market": market, "items": [trade.model_dump() for trade in trades]}
+    except (ValueError, ExchangeError, NotImplementedError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

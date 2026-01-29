@@ -215,6 +215,10 @@ class ExchangeCredentialCreate(SQLModel):
     extra: dict[str, Any] | None = Field(default=None, alias="metadata")
 
 
+class ExchangeCredentialUpdate(SQLModel):
+    label: str | None = None
+
+
 class ExchangeCredential(ExchangeCredentialBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     exchange_id: uuid.UUID = Field(
@@ -414,16 +418,29 @@ class OrderIntent(SQLModel, table=True):
         sa_column=sa.Column(ORDER_STATUS_ENUM, nullable=False),
     )
     external_order_id: str | None = Field(default=None, max_length=128)
+    exchange_order_id: str | None = Field(default=None, max_length=128)
+    timestamp: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
 class OrderFill(SQLModel, table=True):
+    __table_args__ = (
+        sa.Index(
+            "ix_orderfill_exchange_market_timestamp", "exchange_id", "market", "timestamp"
+        ),
+    )
+
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     order_intent_id: uuid.UUID = Field(
         foreign_key="orderintent.id", nullable=False, ondelete="CASCADE"
     )
     exchange_id: uuid.UUID = Field(
         foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
+    )
+    market: str | None = Field(default=None, max_length=64)
+    side: OrderSide = Field(
+        default=OrderSide.BUY,
+        sa_column=sa.Column(ORDER_SIDE_ENUM, nullable=False),
     )
     price: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
@@ -435,11 +452,22 @@ class OrderFill(SQLModel, table=True):
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
     fee_asset: str | None = Field(default=None, max_length=32)
+    external_order_id: str | None = Field(default=None, max_length=128)
+    exchange_order_id: str | None = Field(default=None, max_length=128)
     timestamp: datetime = Field(default_factory=utcnow)
     raw: dict[str, Any] = Field(default_factory=dict, sa_column=sa.Column(sa.JSON))
 
 
 class PositionSnapshot(SQLModel, table=True):
+    __table_args__ = (
+        sa.Index(
+            "ix_positionsnapshot_strategy_exchange_timestamp",
+            "strategy_id",
+            "exchange_id",
+            "timestamp",
+        ),
+    )
+
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     strategy_id: uuid.UUID = Field(
         foreign_key="strategy.id", nullable=False, ondelete="CASCADE"
@@ -455,12 +483,17 @@ class PositionSnapshot(SQLModel, table=True):
     size: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
+    price: Decimal | None = Field(
+        default=None, sa_column=sa.Column(sa.Numeric(36, 18))
+    )
     entry_price: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
     mark_price: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
     )
+    external_order_id: str | None = Field(default=None, max_length=128)
+    exchange_order_id: str | None = Field(default=None, max_length=128)
     timestamp: datetime = Field(default_factory=utcnow)
 
 
@@ -471,6 +504,30 @@ class PnLSnapshot(SQLModel, table=True):
     )
     exchange_id: uuid.UUID = Field(
         foreign_key="exchange.id", nullable=False, ondelete="CASCADE"
+    )
+    realized_pnl: Decimal | None = Field(
+        default=None, sa_column=sa.Column(sa.Numeric(36, 18))
+    )
+    unrealized_pnl: Decimal | None = Field(
+        default=None, sa_column=sa.Column(sa.Numeric(36, 18))
+    )
+    equity: Decimal | None = Field(
+        default=None, sa_column=sa.Column(sa.Numeric(36, 18))
+    )
+    timestamp: datetime = Field(default_factory=utcnow)
+
+
+class EquitySnapshot(SQLModel, table=True):
+    __table_args__ = (
+        sa.Index("ix_equitysnapshot_strategy_timestamp", "strategy_id", "timestamp"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    strategy_id: uuid.UUID = Field(
+        foreign_key="strategy.id", nullable=False, ondelete="CASCADE"
+    )
+    credential_id: uuid.UUID = Field(
+        foreign_key="exchangecredential.id", nullable=False, ondelete="CASCADE"
     )
     realized_pnl: Decimal | None = Field(
         default=None, sa_column=sa.Column(sa.Numeric(36, 18))
@@ -531,14 +588,19 @@ class StrategySummary(SQLModel):
 
     id: uuid.UUID
     name: str
+    exchange_slug: str = Field(alias="exchangeSlug")
+    exchange_name: str = Field(alias="exchangeName")
     status: str
     market: str
+    lifecycle_status: str = Field(alias="lifecycleStatus")
     inventory: dict[str, str]
     error_message: str | None = Field(default=None, alias="errorMessage")
     hedge_tolerance: str = Field(alias="hedgeTolerance")
     current_deviation: str = Field(alias="currentDeviation")
     pnl: dict[str, Any]
     uptime: str
+    last_heartbeat_at: datetime | None = Field(default=None, alias="lastHeartbeatAt")
+    is_stale: bool = Field(default=False, alias="isStale")
 
 
 class RiskState(SQLModel, table=True):
@@ -573,6 +635,7 @@ class PerformancePoint(SQLModel):
     time: str
     volume: float
     pnl: float
+    equity: float
 
 
 # Generic message

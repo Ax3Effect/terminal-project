@@ -185,17 +185,26 @@ const Keys = () => {
     const handleValidate = async (id: string) => {
         setValidatingId(id);
         try {
-            const result = await fetchWithAuth<{ ok: boolean; missing: string[] }>(`/api/v1/keys/${id}/validate`, {
+            const result = await fetchWithAuth<{
+                ok: boolean;
+                missing: string[];
+                credential?: ExchangeCredential;
+                validation?: { reason?: string; error?: string };
+            }>(`/api/v1/keys/${id}/validate`, {
                 method: 'POST',
             });
-            if (result.ok) {
+            if (result.credential) {
                 setCredentials(prev => prev.map(c =>
-                    c.id === id ? { ...c, last_validated_at: new Date().toISOString(), validation_error: null } : c
+                    c.id === id ? { ...c, ...result.credential } : c
                 ));
-                return;
             }
-            const missing = result.missing?.length ? `Missing: ${result.missing.join(', ')}` : 'Validation failed';
-            setError(missing);
+            if (!result.ok) {
+                const missing = result.missing?.length ? `Missing: ${result.missing.join(', ')}` : null;
+                const reason = result.credential?.validation_error || result.validation?.reason || result.validation?.error;
+                setError(reason || missing || 'Validation failed');
+            } else {
+                setError(null);
+            }
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Validation failed';
             setError(message);
@@ -226,10 +235,11 @@ const Keys = () => {
 
     const handleSaveEdit = async (id: string) => {
         try {
-            // TODO: API call to update label
-            setCredentials(prev => prev.map(c =>
-                c.id === id ? { ...c, label: editingLabel || null } : c
-            ));
+            const updated = await fetchWithAuth<ExchangeCredential>(`/api/v1/keys/${id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ label: editingLabel || null }),
+            });
+            setCredentials(prev => prev.map(c => (c.id === id ? { ...c, ...updated } : c)));
             setEditingId(null);
             setEditingLabel('');
         } catch (_err) {
@@ -276,6 +286,36 @@ const Keys = () => {
 
     const getTotalBalance = (creds: ExchangeCredential[]) => {
         return creds.reduce((sum, c) => sum + (c.balance || 0), 0);
+    };
+
+    const getValidationMeta = (cred: ExchangeCredential) => {
+        const rawStatus = (cred.validation_status ?? (cred.last_validated_at ? 'valid' : 'pending')).toLowerCase();
+        switch (rawStatus) {
+            case 'valid':
+                return {
+                    label: 'Valid',
+                    className: 'text-green-400 bg-green-900/30',
+                    icon: <CheckCircle className="w-3 h-3" />,
+                    tooltip: 'Verified',
+                    error: null as string | null,
+                };
+            case 'invalid':
+                return {
+                    label: 'Invalid',
+                    className: 'text-red-400 bg-red-900/30',
+                    icon: <XCircle className="w-3 h-3" />,
+                    tooltip: cred.validation_error || 'Validation failed',
+                    error: cred.validation_error || null,
+                };
+            default:
+                return {
+                    label: 'Pending',
+                    className: 'text-yellow-400 bg-yellow-900/30',
+                    icon: <AlertTriangle className="w-3 h-3" />,
+                    tooltip: 'Pending verification',
+                    error: null as string | null,
+                };
+        }
     };
 
     return (
@@ -392,7 +432,7 @@ const Keys = () => {
                                                     </thead>
                                                     <tbody className="divide-y divide-border">
                                                         {creds.map(cred => {
-                                                            const isValidated = !!cred.last_validated_at;
+                                                            const validation = getValidationMeta(cred);
                                                             const isEditing = editingId === cred.id;
 
                                                             return (
@@ -425,9 +465,23 @@ const Keys = () => {
                                                                         <span className="text-sm font-medium text-white">{formatBalance(cred.balance)}</span>
                                                                     </td>
                                                                     <td className="px-4 py-3 text-center">
-                                                                        <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full ${isValidated ? 'text-green-400 bg-green-900/30' : 'text-yellow-400 bg-yellow-900/30'}`} title={isValidated ? 'Verified' : 'Pending verification'}>
-                                                                            {isValidated ? <CheckCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                                                                        </span>
+                                                                        <div className="flex flex-col items-center gap-1">
+                                                                            <span
+                                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${validation.className}`}
+                                                                                title={validation.tooltip}
+                                                                            >
+                                                                                {validation.icon}
+                                                                                {validation.label}
+                                                                            </span>
+                                                                            {validation.error && (
+                                                                                <span
+                                                                                    className="text-[10px] text-red-400/80 max-w-[120px] truncate"
+                                                                                    title={validation.error}
+                                                                                >
+                                                                                    {validation.error}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
                                                                     </td>
                                                                     <td className="px-4 py-3">
                                                                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">

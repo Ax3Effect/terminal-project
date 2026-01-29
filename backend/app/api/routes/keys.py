@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -13,6 +14,7 @@ from app.models import (
     ExchangeCredential,
     ExchangeCredentialCreate,
     ExchangeCredentialPublic,
+    ExchangeCredentialUpdate,
     Message,
 )
 
@@ -157,9 +159,88 @@ async def validate_credential(
         if credential.vault is None:
             missing.append("vault")
     if missing:
-        return {"ok": False, "missing": missing}
+        credential.last_validated_at = datetime.now(timezone.utc)
+        credential.validation_status = "invalid"
+        credential.validation_error = f"Missing: {', '.join(missing)}"
+        session.add(credential)
+        session.commit()
+        session.refresh(credential)
+        return {
+            "ok": False,
+            "missing": missing,
+            "credential": ExchangeCredentialPublic(
+                id=credential.id,
+                exchange_id=credential.exchange_id,
+                exchange_slug=exchange.slug,
+                label=credential.label,
+                api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+                last_validated_at=credential.last_validated_at,
+                validation_status=credential.validation_status,
+                validation_error=credential.validation_error,
+                created_at=credential.created_at,
+            ),
+        }
     try:
         validation = await validate_with_mm(str(credential.id))
     except MmBotError:
         validation = {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
-    return {"ok": bool(validation.get("ok")), "missing": [], "validation": validation}
+    ok = bool(validation.get("ok"))
+    credential.last_validated_at = datetime.now(timezone.utc)
+    credential.validation_status = "valid" if ok else "invalid"
+    error_message = None
+    if not ok:
+        error_message = validation.get("reason") or validation.get("error") or "Validation failed"
+        if error_message == "mm_bot_unavailable":
+            error_message = "MM bot unavailable"
+    credential.validation_error = error_message
+    session.add(credential)
+    session.commit()
+    session.refresh(credential)
+    return {
+        "ok": ok,
+        "missing": [],
+        "validation": validation,
+        "credential": ExchangeCredentialPublic(
+            id=credential.id,
+            exchange_id=credential.exchange_id,
+            exchange_slug=exchange.slug,
+            label=credential.label,
+            api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+            last_validated_at=credential.last_validated_at,
+            validation_status=credential.validation_status,
+            validation_error=credential.validation_error,
+            created_at=credential.created_at,
+        ),
+    }
+
+
+@router.patch("/{credential_id}", response_model=ExchangeCredentialPublic)
+def update_credential(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    credential_id: uuid.UUID,
+    credential_in: ExchangeCredentialUpdate,
+) -> ExchangeCredentialPublic:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential or credential.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    exchange = session.get(Exchange, credential.exchange_id)
+    if exchange is None:
+        raise HTTPException(status_code=404, detail="Exchange not found")
+    update_data = credential_in.model_dump(exclude_unset=True)
+    credential.sqlmodel_update(update_data)
+    credential.updated_at = datetime.now(timezone.utc)
+    session.add(credential)
+    session.commit()
+    session.refresh(credential)
+    return ExchangeCredentialPublic(
+        id=credential.id,
+        exchange_id=credential.exchange_id,
+        exchange_slug=exchange.slug,
+        label=credential.label,
+        api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+        last_validated_at=credential.last_validated_at,
+        validation_status=credential.validation_status,
+        validation_error=credential.validation_error,
+        created_at=credential.created_at,
+    )
