@@ -6,8 +6,6 @@ import {
     ChevronDown,
     X,
     AlertTriangle,
-    Calculator,
-    Wallet,
     TrendingUp,
     Zap,
     ShieldAlert,
@@ -399,7 +397,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     {/* Combined */}
                     <div className="p-3 bg-brand-500/10 rounded-lg border border-brand-500/20">
                         <p className="text-2xs text-text-muted mb-1">Combined Equity</p>
-                        <p className="text-lg font-semibold text-brand-400 tabular-nums">${calculations.totalEquity.toLocaleString()}</p>
+                        <p className="text-lg font-semibold text-brand-400">${calculations.totalEquity.toLocaleString()}</p>
                     </div>
                 </div>
 

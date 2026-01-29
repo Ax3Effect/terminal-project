@@ -3,18 +3,13 @@ import {
     Check,
     ChevronRight,
     ChevronsUpDown,
-    Database,
     Cpu,
-    TrendingUp,
-    Zap,
     Plug,
-    Key,
-    Server
+    Key
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Command,
     CommandEmpty,
@@ -24,7 +19,6 @@ import {
     CommandList
 } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
 import {
     Select,
     SelectContent,

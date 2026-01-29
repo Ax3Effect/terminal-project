@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Inbox, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
-import TablePanel, { TabConfig } from '../common/TablePanel';
+import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
 
 // Inline Type Definitions
 interface Position {
@@ -236,6 +237,36 @@ const TradeBottomPanel = ({
     const queryClient = useQueryClient();
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
+    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
+
+    const strategyButtons: StrategyButtonConfig[] = [
+        { id: 'grid', label: 'Grid' },
+        { id: 'mm', label: 'MM' },
+        { id: 'dn', label: 'DN' },
+        { id: 'funding', label: 'Funding' },
+    ];
+
+    const renderConfigurator = () => {
+        const commonProps = {
+            credentialId,
+            activeTicker,
+            activeExchange,
+            onClose: () => setActiveConfigurator(null),
+        };
+
+        switch (activeConfigurator) {
+            case 'grid':
+                return <GridConfigurator {...commonProps} />;
+            case 'mm':
+                return <MMConfigurator {...commonProps} />;
+            case 'dn':
+                return <DNConfigurator {...commonProps} />;
+            case 'funding':
+                return <FundingConfigurator {...commonProps} />;
+            default:
+                return null;
+        }
+    };
     const [prices, setPrices] = useState<{ [key: string]: number }>({});
     const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
     const [cancelAllLoading, setCancelAllLoading] = useState(false);
@@ -1247,10 +1278,15 @@ const TradeBottomPanel = ({
                 activeView={activeView}
                 onViewChange={setActiveView}
                 showViewToggle={true}
-                tableHeader={renderTableHeader()}
+                tableHeader={activeConfigurator ? undefined : renderTableHeader()}
                 className="h-full"
+                strategyButtons={strategyButtons}
+                activeConfigurator={activeConfigurator}
+                onConfiguratorChange={(id) => setActiveConfigurator(id as typeof activeConfigurator)}
             >
-                {activeData.length > 0 ? (
+                {activeConfigurator ? (
+                    renderConfigurator()
+                ) : activeData.length > 0 ? (
                     <div className="text-xs">
                         {activeData.map((row: any) => (
                             <div

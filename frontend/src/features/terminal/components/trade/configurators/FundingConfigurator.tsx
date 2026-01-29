@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { ExchangeAccount } from '../../../types/types';
+
+interface FundingConfiguratorProps {
+    credentialId?: string | null;
+    activeTicker?: { pair: string };
+    activeExchange?: ExchangeAccount;
+    onClose: () => void;
+}
+
+const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingConfiguratorProps) => {
+    const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
+    const [exchangePairLong, setExchangePairLong] = useState(activeExchange?.id || '');
+    const [exchangePairShort, setExchangePairShort] = useState('');
+    const [size, setSize] = useState('');
+    const [isDeploying, setIsDeploying] = useState(false);
+
+    const handleDeploy = async () => {
+        setIsDeploying(true);
+        // TODO: Implement actual deploy logic
+        console.log('Deploying Funding strategy:', { asset, exchangePairLong, exchangePairShort, size });
+        setTimeout(() => {
+            setIsDeploying(false);
+            onClose();
+        }, 1000);
+    };
+
+    const isValid = asset && exchangePairLong && exchangePairShort && size && exchangePairLong !== exchangePairShort;
+
+    return (
+        <div className="p-4">
+            <div className="flex items-center justify-between mb-4">
+                <div>
+                    <h3 className="text-sm font-medium text-text-primary">Funding Arbitrage</h3>
+                    <p className="text-2xs text-text-muted">Capture funding rate differentials</p>
+                </div>
+                <button
+                    onClick={onClose}
+                    className="p-1.5 hover:bg-bg-hover rounded-lg transition-colors text-text-muted hover:text-text-primary"
+                >
+                    <X className="w-4 h-4" />
+                </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-3">
+                {/* Asset */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-text-muted uppercase">Asset</label>
+                    <div className="flex items-center gap-2 px-3 h-9 bg-bg-input border border-border rounded-lg">
+                        {activeExchange?.logoFile && (
+                            <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
+                        )}
+                        <span className="text-sm font-medium">{asset}/USD</span>
+                    </div>
+                </div>
+
+                {/* Exchange Pair Long */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-text-muted uppercase">Long Exchange</label>
+                    <select
+                        value={exchangePairLong}
+                        onChange={(e) => setExchangePairLong(e.target.value)}
+                        className="w-full h-9 px-3 bg-bg-input border border-border rounded-lg text-sm"
+                    >
+                        <option value="">Select...</option>
+                        <option value="extended">Extended</option>
+                        <option value="variational-omni">Variational</option>
+                    </select>
+                </div>
+
+                {/* Exchange Pair Short */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-text-muted uppercase">Short Exchange</label>
+                    <select
+                        value={exchangePairShort}
+                        onChange={(e) => setExchangePairShort(e.target.value)}
+                        className="w-full h-9 px-3 bg-bg-input border border-border rounded-lg text-sm"
+                    >
+                        <option value="">Select...</option>
+                        <option value="extended">Extended</option>
+                        <option value="variational-omni">Variational</option>
+                    </select>
+                </div>
+
+                {/* Size */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-text-muted uppercase">Size</label>
+                    <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                        <Input
+                            type="number"
+                            value={size}
+                            onChange={(e) => setSize(e.target.value)}
+                            placeholder="10000"
+                            className="h-9 text-sm text-right pl-6 bg-bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                    </div>
+                </div>
+
+                {/* Deploy */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                    <Button
+                        onClick={handleDeploy}
+                        disabled={!isValid || isDeploying}
+                        className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-bg-input disabled:text-text-muted"
+                    >
+                        {isDeploying ? 'Deploying...' : 'Deploy'}
+                    </Button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default FundingConfigurator;
