@@ -45,7 +45,7 @@ const Header = ({ activeTab, onLogout, userLabel }: HeaderProps) => {
     const isExecutionActive = activeTab === 'factory' || EXECUTION_SUBMENU.some(item => item.id === activeTab);
 
     return (
-        <header className="w-full h-12 min-h-12 flex items-center justify-between px-4 bg-bg-primary sticky top-0 z-50">
+        <header className="w-full h-12 min-h-12 flex items-center justify-between px-4 bg-bg-secondary sticky top-0 z-50">
             {/* Left: Brand */}
             <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold tracking-wide text-foreground">

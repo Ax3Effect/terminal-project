@@ -15,7 +15,7 @@ export const colors = {
     950: "#181010ff",
   },
   bg: {
-    primary: "#0b0f12",
+    primary: "rgba(16,16,16,1)",
     secondary: "rgba(12, 12, 12, 1)",
     tertiary: "#2a2a2a",
     dropdown: "#252525ff",
