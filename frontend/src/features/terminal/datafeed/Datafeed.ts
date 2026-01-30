@@ -16,6 +16,8 @@ import type { ExchangeAccount } from "../types/types";
 import { BaseExchange } from "./BaseExchange";
 import { BinanceConnector } from "./connectors/BinanceConnector";
 import { ExtendedConnector } from "./connectors/ExtendedConnector";
+import { EtherealConnector } from "./connectors/EtherealConnector";
+
 import { LighterConnector } from "./connectors/LighterConnector";
 import type { Bar, ExchangeConfig, Orderbook, SymbolInfo, Ticker } from "./types";
 
@@ -83,7 +85,9 @@ const buildExchangeConfig = (acc: ExchangeAccount): ExchangeConfig => ({
       ? `${apiBase}/api/v1/extended`
       : acc.id === "lighter"
         ? "https://api.lighter.xyz"
-        : "",
+        : acc.id === "ethereal"
+          ? "https://tradingview.ethereal.trade"
+          : "",
 });
 
 const EXCHANGES: ExchangeConfig[] = EXCHANGE_ACCOUNTS.map(buildExchangeConfig);
@@ -121,6 +125,8 @@ const initConnectors = () => {
       connector = new LighterConnector(exchangeConfig);
     } else if (acc.id === "binance") {
       connector = new BinanceConnector(exchangeConfig);
+    } else if (acc.id === "ethereal") {
+      connector = new EtherealConnector(exchangeConfig);
     } else {
       connector = new EmptyConnector(exchangeConfig);
     }
@@ -137,6 +143,7 @@ const normalizeExchangeKey = (exchangeName: string): string => {
   if (key.includes("variational")) return "variational-omni";
   if (key.includes("lighter")) return "lighter";
   if (key.includes("binance")) return "binance";
+  if (key.includes("ethereal")) return "ethereal";
   return exchangeName;
 };
 
@@ -232,7 +239,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       scale: number,
     ): LibrarySymbolInfo & { full_name: string } => ({
       ticker: symbolName,
-      name: ticker,
+      name: `${exchange}:${ticker}`,
       full_name: symbolName,
       description: ticker,
       type: "crypto",

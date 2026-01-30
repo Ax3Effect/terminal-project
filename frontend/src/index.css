@@ -36,7 +36,7 @@
   /* --- Font Sizes (Fluid - scales with viewport) --- */
   /* clamp(min, preferred, max) - preferred uses vw for fluid scaling */
   --text-xs: clamp(0.75rem, 0.7rem + 0.15vw, 0.9rem);
-  --text-2xs: clamp(0.625rem, 0.6rem + 0.12vw, 0.75rem);
+  --text-2xs: clamp(0.7rem, 0.65rem + 0.12vw, 0.8rem);
   --text-2xs--letter-spacing: -0.02em;
   --text-3xs: clamp(0.5rem, 0.48rem + 0.1vw, 0.625rem);
   --text-3xs--letter-spacing: -0.02em;
@@ -130,7 +130,7 @@
   /* --- Text Colors --- */
   --color-text-primary: #ffffff;
   --color-text-secondary: #e5e5e5;
-  --color-text-tertiary: #a3a3a3;
+  --color-text-tertiary: #a3a3a3d1;
   --color-text-muted: #6b7280;
   --color-text-disabled: #4b5563;
 
@@ -141,12 +141,14 @@
   --color-border-focus: #22c55e80;
 
   /* --- Trading Colors --- */
-  --color-long: #2ebd85;
+  --color-long: #2EBD85;
   --color-long-light: #3dd996;
   --color-long-dark: #1a9e6a;
-  --color-short: #f6465d;
+  --color-long-muted: #152A22;
+  --color-short: #F6465D;
   --color-short-light: #ff6b7d;
   --color-short-dark: #d93651;
+  --color-short-muted: #33191C;
 
   /* --- Accent Colors --- */
   --color-accent-yellow: #eab308;

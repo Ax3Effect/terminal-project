@@ -43,6 +43,8 @@ interface TVChartContainerProps {
   positions?: ChartPosition[];
   gridPreviewLines?: GridPreviewLine[];
   onGridLineMove?: (id: string, newPrice: number) => void;
+  arbitrageMode?: boolean;
+  arbitrageExchanges?: { name: string }[];
 }
 
 const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) => {
@@ -59,6 +61,8 @@ export const TVChartContainer = ({
   positions = [],
   gridPreviewLines = [],
   onGridLineMove,
+  arbitrageMode = false,
+  arbitrageExchanges = [],
 }: TVChartContainerProps) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
@@ -73,6 +77,7 @@ export const TVChartContainer = ({
   const onGridLineMoveRef = useRef(onGridLineMove);
   onGridLineMoveRef.current = onGridLineMove;
   const lastSymbolRef = useRef<string | null>(null);
+  const compareStudyIdRef = useRef<string | null>(null);
   const [cssUrl, setCssUrl] = useState<string>("");
   const [chartReady, setChartReady] = useState(false);
 
@@ -152,7 +157,6 @@ export const TVChartContainer = ({
     const disabledFeatures: ChartingLibraryFeatureset[] = [
       "use_localstorage_for_settings",
       "header_symbol_search",
-      "header_compare",
       "header_settings",
       "header_screenshot",
       "header_undo_redo",
@@ -531,6 +535,53 @@ export const TVChartContainer = ({
       gridPreviewLinesRef.current.set(preview.id, line);
     }
   }, [gridPreviewLines]);
+
+  // Arbitrage mode: overlay second exchange as Compare study, switch to Line chart
+  useEffect(() => {
+    if (!tvWidgetRef.current || !chartReadyRef.current) return;
+
+    const chart = tvWidgetRef.current.activeChart();
+
+    if (arbitrageMode && arbitrageExchanges.length === 2) {
+      // Switch to Line chart type
+      chart.setChartType(2);
+
+      // Set symbol to exchange A
+      const pair = activeTicker.pair.replace("/", "-").replace("-PERP", "");
+      const symbolA = `${arbitrageExchanges[0].name}:${pair}`;
+      chart.setSymbol(symbolA);
+
+      // Remove previous compare study if exists
+      if (compareStudyIdRef.current) {
+        try {
+          chart.removeEntity(compareStudyIdRef.current);
+        } catch { /* ignore */ }
+        compareStudyIdRef.current = null;
+      }
+
+      // Add Overlay study for exchange B (actual prices, same right scale, with exchange name)
+      const symbolB = `${arbitrageExchanges[1].name}:${pair}`;
+      chart.createStudy(
+        'Overlay',
+        true,   // forceOverlay — draw on main pane
+        false,  // lock
+        { symbol: symbolB },
+        {},     // overrides
+        { priceScale: 'as-series' }  // same price scale as main series (right)
+      ).then((entityId: string) => {
+        compareStudyIdRef.current = entityId;
+      });
+    } else {
+      // Remove compare study and switch back to Candles
+      if (compareStudyIdRef.current) {
+        try {
+          chart.removeEntity(compareStudyIdRef.current);
+        } catch { /* ignore */ }
+        compareStudyIdRef.current = null;
+      }
+      chart.setChartType(1);
+    }
+  }, [arbitrageMode, arbitrageExchanges, chartReady, activeTicker.pair]);
 
   return (
     <div style={{ position: "relative", height: "100%", width: "100%" }}>

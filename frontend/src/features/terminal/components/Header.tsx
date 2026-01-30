@@ -27,7 +27,7 @@ const TAB_PATHS: Record<string, string> = {
     keys: '/keys',
 };
 
-const Header = ({ activeTab, onLogout, userLabel }: HeaderProps) => {
+const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => {
     const [showExecutionDropdown, setShowExecutionDropdown] = useState(false);
     const executionDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -122,14 +122,7 @@ const Header = ({ activeTab, onLogout, userLabel }: HeaderProps) => {
 
             {/* Right: User & Disconnect */}
             <div className="flex items-center gap-4">
-                <div className="hidden md:flex flex-col items-end">
-                    <div className="flex items-center gap-2">
-                        <div className="w-1 h-1 bg-green-500 rounded-full shadow-[0_0_5px_rgba(34,197,94,0.8)]" />
-                        <span className="text-2xs text-brand-400">
-                            {userLabel || "connected"}
-                        </span>
-                    </div>
-                </div>
+                
 
                 <button
                     onClick={onLogout}

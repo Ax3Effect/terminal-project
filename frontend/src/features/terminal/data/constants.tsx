@@ -64,6 +64,36 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     apiKey: 'vox_main_72a9b01c',
     bias: { side: 'LONG', percentage: 58 },
     logoFile: '/exchanges/VariationalTerminalLogoMini.png'
+  },
+  {
+    id: 'ethereal',
+    name: 'Ethereal',
+    status: 'connected',
+    equity: 0,
+    uPnl: 0,
+    rPnl: 0,
+    pointsLabel: 'Ethereal Points',
+    pointsValue: '0',
+    color: 'text-purple-400',
+    balance: '$0.00',
+    apiKey: null,
+    bias: { side: 'LONG', percentage: 50 },
+    logoFile: '/exchanges/etherealTerminalLogoMini.jpg'
+  },
+  {
+    id: 'hype',
+    name: 'Hype',
+    status: 'connected',
+    equity: 0,
+    uPnl: 0,
+    rPnl: 0,
+    pointsLabel: 'Hype Points',
+    pointsValue: '0',
+    color: 'text-green-400',
+    balance: '$0.00',
+    apiKey: null,
+    bias: { side: 'LONG', percentage: 50 },
+    logoFile: '/exchanges/hypeTerminalLogoMini.png'
   }
 ];
 

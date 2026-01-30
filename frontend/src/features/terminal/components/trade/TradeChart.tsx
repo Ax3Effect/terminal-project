@@ -57,9 +57,11 @@ interface TradeChartProps {
   credentialId?: string | null
   gridPreviewLines?: GridPreviewLine[]
   onGridLineMove?: (id: string, newPrice: number) => void
+  arbitrageMode?: boolean
+  arbitrageExchanges?: { name: string }[]
 }
 
-const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLines, onGridLineMove }: TradeChartProps) => {
+const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLines, onGridLineMove, arbitrageMode, arbitrageExchanges }: TradeChartProps) => {
   const marketParam = activeTicker.pair.replace('/', '-').replace('-PERP', '')
 
   const snapshotQuery = useQuery<AccountSnapshot, Error>({
@@ -114,6 +116,8 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
           positions={chartPositions}
           gridPreviewLines={gridPreviewLines}
           onGridLineMove={onGridLineMove}
+          arbitrageMode={arbitrageMode}
+          arbitrageExchanges={arbitrageExchanges}
         />
       </div>
     </div>

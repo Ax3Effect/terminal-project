@@ -1,17 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import {
-    ChevronDown,
-    Check,
-    Settings
-} from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import MarketSelector from './MarketSelector';
+import ExchangeSelector from './ExchangeSelector';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker } from '../../datafeed/types';
 import type { ExchangeAccount } from '../../types/types';
-
-// Detect if user is on Mac
-const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 
 // Map symbol to CryptoLogos.cc slug
 const COIN_SLUGS: Record<string, string> = {
@@ -70,6 +64,10 @@ interface TradeHeaderProps {
     exchangeAccounts: ExchangeAccount[];
     tickers: TickerRow[];
     streamConnected?: boolean;
+    arbitrageMode?: boolean;
+    onArbitrageModeChange?: (enabled: boolean, selectedExchanges: ExchangeAccount[]) => void;
+    fundingMode?: boolean;
+    onFundingModeChange?: (enabled: boolean) => void;
 }
 
 const TradeHeader = ({
@@ -80,6 +78,10 @@ const TradeHeader = ({
     exchangeAccounts,
     tickers,
     streamConnected = false,
+    arbitrageMode,
+    onArbitrageModeChange,
+    fundingMode,
+    onFundingModeChange,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -145,14 +147,6 @@ const TradeHeader = ({
         };
     }, [activeExchange.name, activeTicker.pair]);
 
-    useEffect(() => {
-        if (exchangeAccounts.length) {
-            setVisibleExchangeIds(exchangeAccounts.map(e => e.id));
-        }
-    }, [exchangeAccounts]);
-
-
-
 
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
@@ -183,154 +177,26 @@ const TradeHeader = ({
         ? (parseFloat(marketStats.fundingRate) * 100).toFixed(4) + '%'
         : activeTicker.funding;
 
-    // State for Quick Access Bar
-    const [settingsOpen, setSettingsOpen] = useState(false);
-    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(
-        exchangeAccounts.map(e => e.id)
-    );
-
-    const toggleExchangeVisibility = (id: string) => {
-        if (visibleExchangeIds.includes(id)) {
-            setVisibleExchangeIds(visibleExchangeIds.filter(e => e !== id));
-        } else {
-            setVisibleExchangeIds([...visibleExchangeIds, id]);
-        }
-    };
-
-    // Keyboard Shortcuts for Exchange Selection (⌘ + Number on Mac, Alt + Number on Windows/Linux)
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // Check for modifier key + Number (1-9)
-            // Mac: ⌘ (metaKey), Windows/Linux: Alt (altKey)
-            const modifierPressed = isMac ? (e.metaKey && !e.altKey) : (e.altKey && !e.metaKey);
-
-            if (modifierPressed && !e.ctrlKey && !e.shiftKey) {
-                const key = parseInt(e.key);
-                if (!isNaN(key) && key > 0 && key <= 9) {
-                    const visibleExchanges = exchangeAccounts.filter(ex => visibleExchangeIds.includes(ex.id));
-                    const targetIndex = key - 1;
-
-                    if (visibleExchanges[targetIndex]) {
-                        e.preventDefault(); // Prevent default browser behavior
-                        setActiveExchange(visibleExchanges[targetIndex]);
-                    }
-                }
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [visibleExchangeIds, setActiveExchange]);
-
     return (
         <div className="flex flex-col gap-1 w-full">
             {/* Global Backdrop for Dropdowns */}
-            {(tickerDropdownOpen || settingsOpen) && (
+            {tickerDropdownOpen && (
                 <div
                     className="fixed inset-0 z-[40]"
-                    onClick={() => {
-                        setTickerDropdownOpen(false);
-                        setSettingsOpen(false);
-                    }}
+                    onClick={() => setTickerDropdownOpen(false)}
                 />
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            <div className="w-full bg-bg-primary border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
-                {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
-                <div className="flex items-center h-full overflow-x-auto no-scrollbar">
-                    {/* Keyboard Shortcut Prefix - simple title tooltip */}
-                    <div className="flex items-center h-full px-3  shrink-0">
-                        <kbd
-                            className="px-1.5 py-0.5 border border-border-subtle rounded text-2xs font-medium cursor-help"
-                            style={{ backgroundColor: '#2e2e2e38', color: '#3d3d3d' }}
-                            title={`Fast Access to Active Exchanges\n${isMac ? '⌘' : 'Alt'} + number to switch`}
-                        >
-                            {isMac ? '⌘' : 'Alt+'}
-                        </kbd>
-                    </div>
-
-                    {/* Exchange Buttons */}
-                    {exchangeAccounts
-                        .filter(ex => visibleExchangeIds.includes(ex.id))
-                        .map((ex, index) => (
-                        <button
-                            key={ex.id}
-                            onClick={() => setActiveExchange(ex)}
-                            className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn  ${activeExchange.id === ex.id
-                                ? 'bg-secondary text-text-primary'
-                                : 'bg-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
-                                }`}
-                        >
-                            <img
-                                src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
-                                alt={ex.name}
-                                className={`w-4 h-4 object-contain transition-opacity ${activeExchange.id === ex.id ? 'opacity-100' : 'opacity-60 group-hover/btn:opacity-100'}`}
-                            />
-                            <span className="text-2xs font-semibold tracking-wide whitespace-nowrap">{ex.name}</span>
-
-                            {/* Keyboard Number Badge - always visible, muted */}
-                            {index < 9 && (
-                                <kbd
-                                    className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${activeExchange.id === ex.id
-                                        ? 'bg-bg-tertiary border-border-subtle'
-                                        : 'border-transparent group-hover/btn:border-border-subtle'
-                                        }`}
-                                    style={activeExchange.id === ex.id
-                                        ? { color: '#9d9d9d' }
-                                        : { backgroundColor: '#2e2e2e38', color: '#3d3d3d' }
-                                    }
-                                >
-                                    {index + 1}
-                                </kbd>
-                            )}
-                        </button>
-                        ))}
-                </div>
-
-                {/* Settings Gear */}
-                <div className="flex items-center h-full border-l border-border px-2">
-                    <button
-                        onClick={() => setSettingsOpen(!settingsOpen)}
-                        className={`p-1.5 rounded-lg hover:bg-bg-hover transition-colors ${settingsOpen ? 'text-text-primary' : 'text-text-muted'}`}
-                    >
-                        <Settings className="w-4 h-4" />
-                    </button>
-
-                    {/* Settings Dropdown */}
-                    {settingsOpen && (
-                        <div className="absolute top-[44px] right-0 w-[240px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-                            <div className="px-3 py-2 border-b border-border flex justify-between items-center">
-                                <span className=" text-2xs font-bold text-text-muted uppercase ">Quick Access</span>
-                            </div>
-                            <div className="py-1 max-h-[300px] overflow-y-auto">
-                                {exchangeAccounts.map((ex) => (
-                                    <button
-                                        key={ex.id}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            toggleExchangeVisibility(ex.id);
-                                        }}
-                                        className="w-full px-4 py-2 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors group"
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <div className={`w-4 h-4 flex items-center justify-center border rounded border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-brand-500 border-border-500' : 'group-hover:border-text-secondary'}`}>
-                                                {visibleExchangeIds.includes(ex.id) && <Check className="w-3 h-3 text-black" />}
-                                            </div>
-                                            <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-text-primary' : 'text-text-muted'}`}>
-                                                {ex.name}
-                                            </span>
-                                        </div>
-                                        {ex.status === 'connected' && (
-                                            <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)]" />
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            </div>
+            <ExchangeSelector
+                activeExchange={activeExchange}
+                setActiveExchange={setActiveExchange}
+                exchangeAccounts={exchangeAccounts}
+                arbitrageMode={arbitrageMode}
+                onArbitrageModeChange={onArbitrageModeChange}
+                fundingMode={fundingMode}
+                onFundingModeChange={onFundingModeChange}
+            />
 
             {/* --- Info Header --- */}
             <div className="w-full bg-bg-primary border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">

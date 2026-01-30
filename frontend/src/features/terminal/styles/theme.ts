@@ -26,10 +26,11 @@ export const colors = {
     dark: "#0e0e0e",
   },
   long: {
-    DEFAULT: "#2ebd85",
+    DEFAULT: "#2EBD85",
+    muted: "#152A22",
   },
   short: {
-    DEFAULT: "#f6465d",
+    DEFAULT: "#F6465D",
   },
   text: {
     primary: "#ffffff",

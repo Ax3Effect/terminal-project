@@ -8,6 +8,7 @@ import TradeBottomPanel from './trade/TradeBottomPanel';
 import TradeOrderbook from './trade/TradeOrderbook';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
+import FundingChart from './trade/FundingChart';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
@@ -40,6 +41,14 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const [gridPreviewLines, setGridPreviewLines] = useState<{ id: string; price: number; label: string; color: 'long' | 'short' | 'sl' | 'tp' }[]>([]);
     const handleGridPreviewLines = useCallback((lines: typeof gridPreviewLines) => setGridPreviewLines(lines), []);
     const gridLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
+    const [arbitrageMode, setArbitrageMode] = useState(false);
+    const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
+    const handleArbitrageModeChange = useCallback((enabled: boolean, exchanges: ExchangeAccount[]) => {
+        setArbitrageMode(enabled);
+        setArbitrageExchanges(exchanges);
+        if (!enabled) setFundingMode(false);
+    }, []);
+    const [fundingMode, setFundingMode] = useState(false);
     const handleGridLineMove = useCallback((id: string, price: number) => {
         gridLineMoveRef.current?.(id, price);
     }, []);
@@ -178,6 +187,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     tickers={tickers}
                                     exchangeAccounts={exchangeAccounts}
                                     streamConnected={tradingStream.isConnected}
+                                    arbitrageMode={arbitrageMode}
+                                    onArbitrageModeChange={handleArbitrageModeChange}
+                                    fundingMode={fundingMode}
+                                    onFundingModeChange={setFundingMode}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
@@ -185,7 +198,18 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     credentialId={selectedCredentialId}
                                     gridPreviewLines={gridPreviewLines}
                                     onGridLineMove={handleGridLineMove}
+                                    arbitrageMode={arbitrageMode}
+                                    arbitrageExchanges={arbitrageExchanges}
                                 />
+                                {fundingMode && arbitrageExchanges.length === 2 && (
+                                    <div className="shrink-0 h-[180px] bg-bg-primary border border-none rounded-xl overflow-hidden">
+                                        <FundingChart
+                                            market={safeTicker.pair.replace('/', '-').replace('-PERP', '')}
+                                            exchangeA={{ id: arbitrageExchanges[0].id, name: arbitrageExchanges[0].name }}
+                                            exchangeB={{ id: arbitrageExchanges[1].id, name: arbitrageExchanges[1].name }}
+                                        />
+                                    </div>
+                                )}
                             </div>
 
                             {/* Orderbook */}

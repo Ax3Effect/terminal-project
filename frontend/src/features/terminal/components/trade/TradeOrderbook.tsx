@@ -332,33 +332,33 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                             </div>
                             {/* Precision Dropdown */}
                             <div className="relative">
-                            <button
-                                onClick={() => setIsPrecisionOpen(!isPrecisionOpen)}
-                                className="flex items-center gap-1 text-2xs font-bold text-text-secondary hover:text-white transition-colors"
-                            >
-                                {precision} <ChevronDown className={`w-3 h-3 transition-transform ${isPrecisionOpen ? 'rotate-180' : ''}`} />
-                            </button>
+                                <button
+                                    onClick={() => setIsPrecisionOpen(!isPrecisionOpen)}
+                                    className="flex items-center gap-1 text-2xs font-bold text-text-secondary hover:text-white transition-colors"
+                                >
+                                    {precision} <ChevronDown className={`w-3 h-3 transition-transform ${isPrecisionOpen ? 'rotate-180' : ''}`} />
+                                </button>
 
-                            {isPrecisionOpen && (
-                                <>
-                                    <div className="fixed inset-0 z-40" onClick={() => setIsPrecisionOpen(false)}></div>
-                                    <div className="absolute right-0 top-full mt-1 bg-bg-dropdown border border-border rounded-md shadow-xl py-1 z-50 w-20 flex flex-col">
-                                        {precisionOptions.map((opt) => (
-                                            <button
-                                                key={opt}
-                                                onClick={() => {
-                                                    setPrecision(opt);
-                                                    setIsPrecisionOpen(false);
-                                                }}
-                                                className={`px-3 py-1.5 text-right text-2xs hover:bg-secondary ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
-                                            >
-                                                {opt}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </>
-                            )}
-                        </div>
+                                {isPrecisionOpen && (
+                                    <>
+                                        <div className="fixed inset-0 z-40" onClick={() => setIsPrecisionOpen(false)}></div>
+                                        <div className="absolute right-0 top-full mt-1 bg-bg-dropdown border border-border rounded-md shadow-xl py-1 z-50 w-20 flex flex-col">
+                                            {precisionOptions.map((opt) => (
+                                                <button
+                                                    key={opt}
+                                                    onClick={() => {
+                                                        setPrecision(opt);
+                                                        setIsPrecisionOpen(false);
+                                                    }}
+                                                    className={`px-3 py-1.5 text-right text-2xs hover:bg-secondary ${precision === opt ? 'text-long' : 'text-text-secondary'}`}
+                                                >
+                                                    {opt}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
                         </div>
                     </div>
                 )}
@@ -377,83 +377,83 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
 
                         {/* Asks (Top) */}
                         {viewMode !== 'bids' && (
-                        <div ref={asksContainerRef} className={`${viewMode === 'asks' ? 'flex-[2]' : 'flex-1'} flex flex-col justify-end overflow-hidden`}>
-                            {!orderbookData && Array.from({ length: 30 }, (_, i) => (
-                                <div key={`ask-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
-                                    <div className="h-3.5 rounded bg-short/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
-                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
-                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
-                                </div>
-                            ))}
-                            {asks.map((ask, i) => {
-                                const isInHoveredRange = hoveredSide === 'ask' && hoveredIndex !== null && i >= hoveredIndex && i <= asks.length - 1;
-                                const isHoveredRow = hoveredSide === 'ask' && hoveredIndex === i;
-                                return (
-                                <div
-                                    key={`ask-${i}`}
-                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
-                                    onClick={() => onPriceClick?.(ask.price)}
-                                    onMouseEnter={() => handleRowEnter('ask', i)}
-                                    onMouseLeave={handleRowLeave}
-                                >
-                                    <div
-                                        className="absolute right-0 top-0 bottom-0 bg-short opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
-                                        style={{ width: `${(ask.total / maxVol) * 100}%` }}
-                                    ></div>
-                                    <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
-                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
-                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(ask.total)}</span>
-                                </div>
-                                );
-                            })}
-                        </div>
+                            <div ref={asksContainerRef} className={`${viewMode === 'asks' ? 'flex-[2]' : 'flex-1'} flex flex-col justify-end overflow-hidden`}>
+                                {!orderbookData && Array.from({ length: 30 }, (_, i) => (
+                                    <div key={`ask-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
+                                        <div className="h-3.5 rounded bg-short/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
+                                        <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
+                                        <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
+                                    </div>
+                                ))}
+                                {asks.map((ask, i) => {
+                                    const isInHoveredRange = hoveredSide === 'ask' && hoveredIndex !== null && i >= hoveredIndex && i <= asks.length - 1;
+                                    const isHoveredRow = hoveredSide === 'ask' && hoveredIndex === i;
+                                    return (
+                                        <div
+                                            key={`ask-${i}`}
+                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
+                                            onClick={() => onPriceClick?.(ask.price)}
+                                            onMouseEnter={() => handleRowEnter('ask', i)}
+                                            onMouseLeave={handleRowLeave}
+                                        >
+                                            <div
+                                                className="absolute right-0 top-0 bottom-0 bg-short opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
+                                                style={{ width: `${(ask.total / maxVol) * 100}%` }}
+                                            ></div>
+                                            <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
+                                            <span className="text-text-tertiary text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
+                                            <span className="text-text-tertiary text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(ask.total)}</span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         )}
 
                         {/* 6. Mid Price Section (Card Style) */}
-                        <div className="mx-3 my-0.5 bg-bg-primary border border-border rounded-md py-0.5 flex items-center justify-center gap-3 relative z-20 shrink-0 text-[11px] font-bold">
-                            <span className="text-long">
+                        <div className="mx-3 my-0.5 bg-bg-primary border border-border rounded-md py-0.5 flex items-center justify-center gap-3 relative z-20 shrink-0 ">
+                            <span className="text-long text-2xs">
                                 {midPrice !== null ? formatPrice(midPrice) : '-'}
                             </span>
-                            <span className="text-text-tertiary font-normal">|</span>
-                            <span className="text-white">
+                            <span className="text-text-tertiary font-normal text-2xs">|</span>
+                            <span className="text-text-tertiary text-2xs">
                                 {asks.length > 0 ? formatPrice(asks[asks.length - 1].price) : '-'}
                             </span>
-                            <span className="text-text-tertiary font-normal">|</span>
-                            <span className="text-text-secondary">{spreadPercent.toFixed(2)}%</span>
+                            <span className="text-text-tertiary font-normal text-2xs">|</span>
+                            <span className="text-text-tertiary text-2xs">{spreadPercent.toFixed(2)}%</span>
                         </div>
 
                         {/* Bids (Bottom) */}
                         {viewMode !== 'asks' && (
-                        <div ref={bidsContainerRef} className={`${viewMode === 'bids' ? 'flex-[2]' : 'flex-1'} flex flex-col overflow-hidden`}>
-                            {!orderbookData && Array.from({ length: 30 }, (_, i) => (
-                                <div key={`bid-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
-                                    <div className="h-3.5 rounded bg-long/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
-                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
-                                    <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
-                                </div>
-                            ))}
-                            {bids.map((bid, i) => {
-                                const isInHoveredRange = hoveredSide === 'bid' && hoveredIndex !== null && i >= 0 && i <= hoveredIndex;
-                                const isHoveredRow = hoveredSide === 'bid' && hoveredIndex === i;
-                                return (
-                                <div
-                                    key={`bid-${i}`}
-                                    className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
-                                    onClick={() => onPriceClick?.(bid.price)}
-                                    onMouseEnter={() => handleRowEnter('bid', i)}
-                                    onMouseLeave={handleRowLeave}
-                                >
-                                    <div
-                                        className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
-                                        style={{ width: `${(bid.total / maxVol) * 100}%` }}
-                                    ></div>
-                                    <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>
-                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
-                                    <span className="text-[#c8c8c8] text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(bid.total)}</span>
-                                </div>
-                                );
-                            })}
-                        </div>
+                            <div ref={bidsContainerRef} className={`${viewMode === 'bids' ? 'flex-[2]' : 'flex-1'} flex flex-col overflow-hidden`}>
+                                {!orderbookData && Array.from({ length: 30 }, (_, i) => (
+                                    <div key={`bid-skel-${i}`} className="grid grid-cols-3 px-4 py-px gap-2">
+                                        <div className="h-3.5 rounded bg-long/15 animate-pulse" style={{ width: `${55 + (i % 4) * 10}%` }} />
+                                        <div className="skeleton h-3.5 ml-auto" style={{ width: `${40 + (i % 3) * 12}%` }} />
+                                        <div className="skeleton h-3.5 ml-auto" style={{ width: `${35 + (i % 5) * 8}%` }} />
+                                    </div>
+                                ))}
+                                {bids.map((bid, i) => {
+                                    const isInHoveredRange = hoveredSide === 'bid' && hoveredIndex !== null && i >= 0 && i <= hoveredIndex;
+                                    const isHoveredRow = hoveredSide === 'bid' && hoveredIndex === i;
+                                    return (
+                                        <div
+                                            key={`bid-${i}`}
+                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
+                                            onClick={() => onPriceClick?.(bid.price)}
+                                            onMouseEnter={() => handleRowEnter('bid', i)}
+                                            onMouseLeave={handleRowLeave}
+                                        >
+                                            <div
+                                                className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
+                                                style={{ width: `${(bid.total / maxVol) * 100}%` }}
+                                            ></div>
+                                            <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>
+                                            <span className="text-text-tertiary text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
+                                            <span className="text-text-tertiary text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(bid.total)}</span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         )}
                     </>
                 ) : (
@@ -481,18 +481,18 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
             <div className="px-4 py-3 border-t border-border bg-bg-primary">
                 <div className="h-6 w-full flex rounded-md overflow-hidden text-2xs font-bold relative select-none">
                     <div
-                        className="h-full bg-long transition-all duration-500"
+                        className="h-full bg-long-muted transition-all duration-500"
                         style={{ width: `${longRatio}%` }}
                     />
                     <div
-                        className="h-full bg-short transition-all duration-500"
+                        className="h-full bg-short-muted transition-all duration-500"
                         style={{ width: `${100 - longRatio}%` }}
                     />
                     <div className="absolute inset-0 flex items-center justify-between px-2 pointer-events-none">
-                        <span className="text-black font-bold text-2xs drop-shadow-sm">
+                        <span className="text-long font-bold text-2xs drop-shadow-sm">
                             Bid {longRatio.toFixed(2)}%
                         </span>
-                        <span className="text-black font-bold text-2xs drop-shadow-sm">
+                        <span className="text-short font-bold text-2xs drop-shadow-sm">
                             {(100 - longRatio).toFixed(2)}% Ask
                         </span>
                     </div>

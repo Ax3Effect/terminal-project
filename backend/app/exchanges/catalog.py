@@ -34,6 +34,15 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
         "points_label": "Omni Points",
         "color": "text-sky-400",
     },
+    {
+        "slug": "ethereal",
+        "name": "Ethereal",
+        "status": ExchangeStatus.ACTIVE,
+        "base_url": "https://tradingview.ethereal.trade",
+        "logo_file": "/exchanges/etherealTerminalLogoMini.jpg",
+        "points_label": "Ethereal Points",
+        "color": "text-purple-400",
+    },
 ]
 
 
