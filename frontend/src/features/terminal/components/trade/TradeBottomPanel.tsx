@@ -284,6 +284,15 @@ const TradeBottomPanel = ({
         open: false,
         row: null,
     });
+    const [closeConfirm, setCloseConfirm] = useState<{
+        open: boolean;
+        row: Position | null;
+        mode: 'market' | 'limit';
+    }>({
+        open: false,
+        row: null,
+        mode: 'market',
+    });
 
     // TP/SL Modal State
     const [tpSlModal, setTpSlModal] = useState<{
@@ -297,6 +306,7 @@ const TradeBottomPanel = ({
         tp: '',
         sl: ''
     });
+    const [tpSlError, setTpSlError] = useState<string | null>(null);
 
     const openTpSlModal = (position: Position) => {
         setTpSlModal({
@@ -305,16 +315,60 @@ const TradeBottomPanel = ({
             tp: position.tpSl?.tp || '',
             sl: position.tpSl?.sl || ''
         });
+        setTpSlError(null);
     };
 
     const closeTpSlModal = () => {
         setTpSlModal(prev => ({ ...prev, isOpen: false }));
+        setTpSlError(null);
     };
 
-    const handleTpSlSave = () => {
-        // TODO: Implement actual save logic
-        console.log('Saving TP/SL:', tpSlModal.tp, tpSlModal.sl, 'for position:', tpSlModal.position?.id);
-        closeTpSlModal();
+    const handleTpSlSave = async () => {
+        if (!credentialId || !tpSlModal.position) return;
+        const position = tpSlModal.position;
+        const size = Math.abs(position.sizeValue ?? 0);
+        if (!size) {
+            setTpSlError('Position size unavailable.');
+            return;
+        }
+        const side = getCloseSide(position);
+        const tp = tpSlModal.tp ? Number(tpSlModal.tp) : null;
+        const sl = tpSlModal.sl ? Number(tpSlModal.sl) : null;
+        const orders: Array<{ price: number; label: string }> = [];
+
+        if (tp !== null && Number.isFinite(tp)) {
+            orders.push({ price: tp, label: 'TP' });
+        }
+
+        if (sl !== null && Number.isFinite(sl)) {
+            orders.push({ price: sl, label: 'SL' });
+        }
+
+        if (orders.length === 0) {
+            setTpSlError('Enter a take profit and/or stop loss price.');
+            return;
+        }
+
+        try {
+            for (const order of orders) {
+                await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                    method: 'POST',
+                    body: {
+                        market: position.market,
+                        side,
+                        order_type: 'limit',
+                        price: order.price,
+                        size,
+                        reduce_only: true,
+                    },
+                });
+            }
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+            closeTpSlModal();
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to save TP/SL';
+            setTpSlError(message);
+        }
     };
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
@@ -1005,14 +1059,14 @@ const TradeBottomPanel = ({
                 render: (row: Position) => (
                     <div className="flex space-x-1.5">
                         <Button
-                            onClick={() => handleCloseLimit(row)}
+                            onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
                             disabled={closeLoadingId === row.id}
                             className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Limit
                         </Button>
                         <Button
-                            onClick={() => handleCloseMarket(row)}
+                            onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
                             disabled={closeLoadingId === row.id}
                             className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
@@ -1399,6 +1453,12 @@ const TradeBottomPanel = ({
                             </div>
                         </div>
 
+                        {tpSlError && (
+                            <div className="text-2xs text-short bg-short/10 border border-short/20 rounded-lg px-3 py-2">
+                                {tpSlError}
+                            </div>
+                        )}
+
                         <div className="flex justify-end gap-2 pt-2">
                             <Button
                                 variant="secondary"
@@ -1414,6 +1474,52 @@ const TradeBottomPanel = ({
                                 Save
                             </Button>
                         </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* Close Position Confirmation */}
+            <Dialog
+                open={closeConfirm.open}
+                onOpenChange={(open) => !open && setCloseConfirm({ open: false, row: null, mode: 'market' })}
+            >
+                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            Close position ({closeConfirm.mode === 'market' ? 'Market' : 'Limit'})
+                        </DialogTitle>
+                        {closeConfirm.row && (
+                            <DialogDescription className="text-text-muted text-xs">
+                                {closeConfirm.row.market}
+                            </DialogDescription>
+                        )}
+                    </DialogHeader>
+                    <div className="text-2xs text-text-muted">
+                        This will submit a reduce-only {closeConfirm.mode} close for the full position size.
+                    </div>
+                    <div className="flex justify-end gap-2 pt-3">
+                        <Button
+                            variant="secondary"
+                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            onClick={() => setCloseConfirm({ open: false, row: null, mode: 'market' })}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            className="h-8 text-xs bg-short text-black hover:bg-short/80"
+                            onClick={async () => {
+                                if (closeConfirm.row) {
+                                    if (closeConfirm.mode === 'market') {
+                                        await handleCloseMarket(closeConfirm.row);
+                                    } else {
+                                        await handleCloseLimit(closeConfirm.row);
+                                    }
+                                }
+                                setCloseConfirm({ open: false, row: null, mode: 'market' });
+                            }}
+                        >
+                            Confirm Close
+                        </Button>
                     </div>
                 </DialogContent>
             </Dialog>

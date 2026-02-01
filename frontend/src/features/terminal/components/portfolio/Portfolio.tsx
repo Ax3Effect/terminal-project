@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import {
     AlertTriangle,
@@ -9,6 +9,7 @@ import {
     AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
 import PortfolioTable from './PortfolioTable';
+import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
 
 interface PortfolioProps {
@@ -21,7 +22,30 @@ interface PortfolioProps {
     setConnectModal?: Dispatch<SetStateAction<ExchangeAccount | null>>;
 }
 
-const PERFORMANCE_DATA: { time: string; equity: number; pnl: number }[] = [];
+interface PerformancePoint {
+    time: string;
+    equity: number;
+    pnl: number;
+}
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+    const method = 'GET' as const;
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method, url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
 
 // ==========================================
 // Stat Card Component
@@ -58,6 +82,30 @@ const StatCard = ({ label, value, change, changeType = 'neutral', icon }: StatCa
 // ==========================================
 const PortfolioChart = () => {
     const [range, setRange] = useState('24h');
+    const [performanceData, setPerformanceData] = useState<PerformancePoint[]>([]);
+    const [isLoading, setIsLoading] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        const rangeKey = range.toLowerCase() === 'all' ? 'all' : range.toLowerCase();
+        setIsLoading(true);
+        fetchWithAuth<PerformancePoint[]>(`/api/v1/dashboard/performance?range=${rangeKey}`)
+            .then((data) => {
+                if (!active) return;
+                setPerformanceData(data);
+            })
+            .catch(() => {
+                if (!active) return;
+                setPerformanceData([]);
+            })
+            .finally(() => {
+                if (!active) return;
+                setIsLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [range]);
 
     return (
         <div className="bg-bg-primary rounded-xl p-4 h-full flex flex-col">
@@ -92,13 +140,13 @@ const PortfolioChart = () => {
             </div>
 
             <div className="flex-1 min-h-0 relative">
-                {PERFORMANCE_DATA.length === 0 ? (
+                {performanceData.length === 0 ? (
                     <div className="absolute inset-0 flex items-center justify-center text-2xs text-text-muted">
-                        No portfolio performance data yet.
+                        {isLoading ? 'Loading performance data...' : 'No portfolio performance data yet.'}
                     </div>
                 ) : (
                     <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={PERFORMANCE_DATA} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                        <AreaChart data={performanceData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                             <defs>
                                 <linearGradient id="colorEquity" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.15} />

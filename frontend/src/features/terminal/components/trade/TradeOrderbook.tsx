@@ -1,8 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
-import { ExtendedDatafeed } from '../../datafeed/Datafeed';
-import type { Orderbook } from '../../datafeed/types';
+import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
 
 interface TradeOrderbookProps {
@@ -11,7 +10,44 @@ interface TradeOrderbookProps {
     onPriceClick?: (price: number) => void;
 }
 
-const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrderbookProps) => {
+interface OrderbookLevel {
+    price: number;
+    size: number;
+}
+
+interface OrderbookResponse {
+    market: string;
+    bids: Array<{ price: number | string; size: number | string }>;
+    asks: Array<{ price: number | string; size: number | string }>;
+    timestamp?: string;
+}
+
+interface TradeItem {
+    price: number;
+    size: number;
+    side: 'buy' | 'sell';
+    time: string;
+}
+
+const fetchWithAuth = async <T,>(path: string): Promise<T> => {
+    const token =
+        typeof OpenAPI.TOKEN === 'function'
+            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
+            : OpenAPI.TOKEN;
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+    return response.json() as Promise<T>;
+};
+
+const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) => {
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>('book');
     const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>('split');
     const [precision, setPrecision] = useState<string | null>(null);
@@ -33,7 +69,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
     }, []);
 
     // Real-time Orderbook State
-    const [orderbookData, setOrderbookData] = useState<Orderbook | null>(null);
+    const [orderbookData, setOrderbookData] = useState<{ bids: OrderbookLevel[]; asks: OrderbookLevel[] } | null>(null);
+    const [trades, setTrades] = useState<TradeItem[]>([]);
 
     // Derive tick size from orderbook prices by detecting max decimal places
     const precisionOptions = useMemo(() => {
@@ -72,24 +109,85 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
     }, [precisionOptions]);
 
     useEffect(() => {
-        let subUid: string | null = null;
-
         const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
-        // Use exchange name or value. EXCHANGE_ACCOUNTS provides the display name.
         const exchange = activeExchange.id;
 
         // Reset data on switch
         setOrderbookData(null);
-        setPrecision(null);
+        let active = true;
 
-        subUid = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data: Orderbook) => {
-            setOrderbookData(data);
-        });
-
-        return () => {
-            if (subUid) {
-                ExtendedDatafeed.unsubscribe(exchange, subUid);
+        const loadOrderbook = async () => {
+            try {
+                const data = await fetchWithAuth<OrderbookResponse>(
+                    `/api/v1/exchanges/${exchange}/markets/${symbol}/orderbook?depth=20`,
+                );
+                if (!active) return;
+                const bids = (data.bids || []).map((bid) => ({
+                    price: Number(bid.price),
+                    size: Number(bid.size),
+                }));
+                const asks = (data.asks || []).map((ask) => ({
+                    price: Number(ask.price),
+                    size: Number(ask.size),
+                }));
+                setOrderbookData({ bids, asks });
+            } catch {
+                if (!active) return;
+                setOrderbookData(null);
             }
+        };
+
+        loadOrderbook();
+        const interval = setInterval(loadOrderbook, 2500);
+        return () => {
+            active = false;
+            clearInterval(interval);
+        };
+    }, [activeExchange.id, activeTicker.pair]);
+
+    useEffect(() => {
+        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        const exchange = activeExchange.id;
+        let active = true;
+
+        const loadTrades = async () => {
+            try {
+                const data = await fetchWithAuth<{ items?: Array<{ price?: number | string; size?: number | string; side?: string; timestamp?: string }> }>(
+                    `/api/v1/exchanges/${exchange}/markets/${symbol}/trades?limit=20`,
+                );
+                if (!active) return;
+                const items: TradeItem[] = (data.items || []).map((trade) => {
+                    const price = Number(trade.price ?? 0);
+                    const size = Number(trade.size ?? 0);
+                    const side: TradeItem['side'] =
+                        String(trade.side || '').toLowerCase() === 'sell' ? 'sell' : 'buy';
+                    const time = trade.timestamp
+                        ? new Date(trade.timestamp).toLocaleTimeString([], {
+                            hour12: false,
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                        })
+                        : new Date().toLocaleTimeString([], {
+                            hour12: false,
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                        });
+                    return { price, size, side, time };
+                });
+                setTrades(items);
+            } catch {
+                if (!active) return;
+                setTrades([]);
+            }
+        };
+
+        loadTrades();
+        const interval = setInterval(loadTrades, 3000);
+        return () => {
+            active = false;
+            clearInterval(interval);
         };
     }, [activeExchange.id, activeTicker.pair]);
 
@@ -176,15 +274,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
         };
     }, [orderbookData, precision]);
 
-    const trades = useMemo(() => {
-        // TODO: Real-time trades subscription
-        return Array.from({ length: 20 }, (_, i) => ({
-            price: 86420 + (Math.random() * 100 - 50),
-            size: Math.random() * 0.5,
-            side: Math.random() > 0.5 ? 'buy' : 'sell',
-            time: new Date(Date.now() - i * 1000 * 60).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-        }));
-    }, []);
+    const tradeRows = useMemo(() => trades, [trades]);
 
     const countDecimals = (val: string) => {
         if (Math.floor(Number(val)) === Number(val)) return 0;
@@ -464,8 +554,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                             <span className="text-right">Size</span>
                             <span className="text-right">Time</span>
                         </div>
-                        {trades.map((trade, i) => (
-                            <div key={`trade-${i}`} className="grid grid-cols-3 px-4 py-[2px] hover:bg-secondary cursor-pointer">
+                        {tradeRows.map((trade, i) => (
+                            <div key={`trade-${i}`} className="grid grid-cols-3 px-4 py-[2px] hover:bg-bg-input cursor-pointer">
                                 <span className={` text-2xs ${trade.side === 'buy' ? 'text-long' : 'text-short'}`}>
                                     {trade.price.toFixed(2)}
                                 </span>

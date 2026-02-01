@@ -5,7 +5,7 @@ import {
     ChevronsUpDown,
     Cpu,
     Plug,
-    Key
+    Key,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +35,7 @@ import TradeDashboard from './TradeDashboard';
 import Funding from './Funding';
 import HedgedMM from './execution/HedgedMM';
 import FundingArbitrage from './execution/FundingArbitrage';
+import StrategyList from './execution/StrategyList';
 import Keys from './Keys';
 import { Strategy, ExchangeAccount } from '../types/types';
 import { OpenAPI } from '@/client';
@@ -354,38 +355,37 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                         </p>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {strategies.map((strat) => (
-                            <div
-                                key={strat.id}
-                                className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group flex flex-col"
-                            >
-                                <div className="p-6 flex flex-col flex-1">
+                    <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {strategies.map((strat) => (
+                                <div
+                                    key={strat.id}
+                                    className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group flex flex-col"
+                                >
+                                    <div className="p-6 flex flex-col flex-1">
+                                        {/* Title & Subtitle */}
+                                        <h3 className="text-lg font-bold text-white mb-1">{strat.title}</h3>
+                                        <div className="text-xs text-brand-400 mb-4">{strat.subtitle}</div>
 
+                                        {/* Description */}
+                                        <p className="text-sm text-text-muted mb-6 flex-1">{strat.description}</p>
 
-                                    {/* Title & Subtitle */}
-                                    <h3 className="text-lg font-bold text-white mb-1">{strat.title}</h3>
-                                    <div className="text-xs text-brand-400 mb-4">{strat.subtitle}</div>
-
-                                    {/* Description */}
-                                    <p className="text-sm text-text-muted mb-6 flex-1">{strat.description}</p>
-
-
-
-
-                                    {/* CTA Button */}
-                                    <button
-                                        onClick={() => setShowWizard(strat)}
-                                        className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
-                                    >
-                                        Configure <ChevronRight className="w-4 h-4" />
-                                    </button>
+                                        {/* CTA Button */}
+                                        <button
+                                            onClick={() => setShowWizard(strat)}
+                                            className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
+                                        >
+                                            Configure <ChevronRight className="w-4 h-4" />
+                                        </button>
+                                    </div>
                                 </div>
+                            ))}
+                        </div>
 
-
-                            </div>
-                        ))}
-                    </div>
+                        <div className="mt-8">
+                            <StrategyList />
+                        </div>
+                    </>
                 )}
             </div>
         </div>
