@@ -47,7 +47,7 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     return response.json() as Promise<T>;
 };
 
-const TradeOrderbook = ({ activeExchange, activeTicker }: TradeOrderbookProps) => {
+const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrderbookProps) => {
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>('book');
     const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>('split');
     const [precision, setPrecision] = useState<string | null>(null);

@@ -59,7 +59,7 @@ const EXCHANGES: ExchangeInfo[] = [
         name: 'Variational',
         logo: '/exchanges/VariationalTerminalLogoMini.png',
         description: 'Multi-venue execution with omni points',
-        requiredFields: ['api_key', 'api_secret'],
+        requiredFields: ['api_key'],
         docUrl: '#'
     }
 ];
@@ -317,6 +317,8 @@ const Keys = () => {
                 };
         }
     };
+
+    const isVariational = selectedExchange?.slug === 'variational-omni';
 
     return (
         <div className="page-container-padded custom-scrollbar">
@@ -580,13 +582,17 @@ const Keys = () => {
                                                 </div>
                                                 <div>
                                                     <h3 className="text-base font-bold text-white">Connect {selectedExchange.name}</h3>
-                                                    <p className="text-xs text-text-muted">Enter your API credentials below</p>
+                                                    <p className="text-xs text-text-muted">
+                                                        {isVariational ? 'Paste your VR token to connect' : 'Enter your API credentials below'}
+                                                    </p>
                                                 </div>
                                             </div>
-                                            <a href={selectedExchange.docUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-brand-400 hover:text-brand-300">
-                                                <ExternalLink className="w-3.5 h-3.5" />
-                                                How to get API keys
-                                            </a>
+                                            {!isVariational && (
+                                                <a href={selectedExchange.docUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-brand-400 hover:text-brand-300">
+                                                    <ExternalLink className="w-3.5 h-3.5" />
+                                                    How to get API keys
+                                                </a>
+                                            )}
                                         </div>
 
                                         {/* Form Fields */}
@@ -609,9 +615,34 @@ const Keys = () => {
                                                 <input type="text" value={formData.label} onChange={e => setFormData(prev => ({ ...prev, label: e.target.value }))} placeholder="e.g., Main Trading, Arbitrage Bot" className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors" />
                                             </div>
 
+                                            {isVariational && (
+                                                <div className="bg-bg-secondary/40 border border-border rounded-xl p-4">
+                                                    <div className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
+                                                        <Key className="w-4 h-4 text-brand-400" />
+                                                        Get your Variational Token (vr-token)
+                                                    </div>
+                                                    <ol className="space-y-2 text-xs text-text-muted list-decimal list-inside">
+                                                        <li>Right-click anywhere on the page and select "Inspect".</li>
+                                                        <li>Navigate to the "Application" tab in developer tools.</li>
+                                                        <li>Click on "Cookies" in the left sidebar.</li>
+                                                        <li>Select https://omni.variational.io/ from the cookie list.</li>
+                                                        <li>Find the <span className="text-white font-medium">vr-token</span> entry and copy the entire token value.</li>
+                                                    </ol>
+                                                </div>
+                                            )}
+
                                             <div>
-                                                <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">API Key <span className="text-red-400">*</span></label>
-                                                <input type={showSecrets ? 'text' : 'password'} value={formData.api_key} onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))} placeholder="Enter your API key" required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono" />
+                                                <label className="block text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
+                                                    {isVariational ? 'Variational Token (vr-token)' : 'API Key'} <span className="text-red-400">*</span>
+                                                </label>
+                                                <input
+                                                    type={showSecrets ? 'text' : 'password'}
+                                                    value={formData.api_key}
+                                                    onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))}
+                                                    placeholder={isVariational ? 'Paste the vr-token value' : 'Enter your API key'}
+                                                    required
+                                                    className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-text-muted focus:border-brand-500 focus:outline-none transition-colors font-mono"
+                                                />
                                             </div>
 
                                             {selectedExchange.requiredFields.includes('api_secret') && (
