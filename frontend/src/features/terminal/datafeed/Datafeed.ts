@@ -179,6 +179,7 @@ type ExtendedDatafeedType = IBasicDataFeed & {
     callback: (data: Ticker) => void,
   ) => string;
   unsubscribe: (exchange: string, uid: string) => void;
+  getBarsForExchange: (exchange: string, symbol: string, resolution: string, from: number, to: number) => Promise<Bar[]>;
 };
 
 export const ExtendedDatafeed: ExtendedDatafeedType = {
@@ -388,5 +389,10 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
   unsubscribe: (exchange: string, uid: string) => {
     const connector = getConnector(exchange);
     connector.unsubscribe(uid);
+  },
+
+  getBarsForExchange: (exchange: string, symbol: string, resolution: string, from: number, to: number) => {
+    const connector = getConnector(exchange);
+    return connector.getBars(symbol, resolution, from, to);
   },
 };
