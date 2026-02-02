@@ -130,7 +130,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         rPnl: 0,
         pointsLabel: '',
         pointsValue: '',
-        color: 'text-text-muted',
+        color: 'text-muted-foreground',
         balance: '$0.00',
         apiKey: null,
         bias: undefined,
@@ -152,7 +152,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const tradingStream = useTradingStream(selectedCredentialId);
 
     return (
-        <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-bg-secondary">
+        <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-background">
 
             {/* Left Section: Resizable Chart + BottomPanel */}
             <div className="flex-1 flex flex-col gap-1 min-w-0">
@@ -202,7 +202,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     arbitrageExchanges={arbitrageExchanges}
                                 />
                                 {fundingMode && arbitrageExchanges.length === 2 && (
-                                    <div className="shrink-0 h-[180px] bg-bg-primary border border-none rounded-xl overflow-hidden">
+                                    <div className="shrink-0 h-[180px] bg-card border border-none rounded-xl overflow-hidden">
                                         <FundingChart
                                             market={safeTicker.pair.replace('/', '-').replace('-PERP', '')}
                                             exchangeA={{ id: arbitrageExchanges[0].id, name: arbitrageExchanges[0].name }}
@@ -228,7 +228,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
 
                     {/* Resize Handle */}
                     <Separator className="group h-2 flex items-center justify-center cursor-row-resize">
-                        <div className="w-16 h-1 rounded-full bg-bg-primary group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
+                        <div className="w-16 h-1 rounded-full bg-card group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
                     </Separator>
 
                     {/* Bottom: Positions Table */}

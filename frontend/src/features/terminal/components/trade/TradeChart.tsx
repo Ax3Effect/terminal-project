@@ -107,7 +107,7 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
   }, [openOrdersQuery.data, marketParam])
 
   return (
-    <div className="flex-1 bg-bg-primary border border-none rounded-xl overflow-hidden relative group flex flex-col">
+    <div className="flex-1 bg-card border border-none rounded-xl overflow-hidden relative group flex flex-col">
       <div className="flex-1 relative w-full h-full">
         <TVChartContainer
           activeExchange={activeExchange}

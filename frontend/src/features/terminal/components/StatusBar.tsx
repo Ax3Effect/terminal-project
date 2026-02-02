@@ -5,7 +5,7 @@ export const StatusBar = () => {
     const ping = 42; // TODO: Replace with actual ping calculation
 
     return (
-        <div className="h-7 bg-bg-primary border-t border-border flex items-center justify-between px-4 text-xs text-text-muted">
+        <div className="h-7 bg-card border-t border-border flex items-center justify-between px-4 text-xs text-muted-foreground">
             {/* Left: Status */}
             <div
                 className="flex items-center gap-2 cursor-default"
@@ -13,11 +13,11 @@ export const StatusBar = () => {
                 onMouseLeave={() => setShowPing(false)}
             >
                 <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full bg-brand-500" />
-                    <span className="text-text-secondary font-medium">Online</span>
+                    <div className="w-2 h-2 rounded-full bg-primary" />
+                    <span className="text-foreground font-medium">Online</span>
                 </div>
                 {showPing && (
-                    <span className="text-text-muted">
+                    <span className="text-muted-foreground">
                         {ping}ms
                     </span>
                 )}
@@ -28,7 +28,7 @@ export const StatusBar = () => {
                 href="https://discord.gg/your-server"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-text-muted hover:text-text-primary transition-colors"
+                className="text-muted-foreground hover:text-foreground transition-colors"
             >
                 Docs
             </a>

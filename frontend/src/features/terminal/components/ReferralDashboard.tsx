@@ -18,32 +18,32 @@ const ReferralDashboard = () => {
                             Build your Squad. Mine access codes. Dominate the volume leaderboards.
                         </p>
                     </div>
-                    <div className="px-4 py-2 bg-brand-900/20 border border-border-500/20 text-brand-400 text-sm font-bold">
+                    <div className="px-4 py-2 bg-brand-900/20 border border-primary/20 text-primary text-sm font-bold">
                         SQUAD TIER: OPERATOR
                     </div>
                 </div>
 
                 {/* Mining Progress */}
-                <div className="bg-bg-primary border border-border rounded-xl p-8 mb-8 relative overflow-hidden">
+                <div className="bg-card border border-border rounded-xl p-8 mb-8 relative overflow-hidden">
                     <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
                         <Fingerprint className="w-48 h-48" />
                     </div>
 
                     <div className="relative z-10">
                         <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                            <Lock className="w-4 h-4 text-brand-500" /> Access Code Mining
+                            <Lock className="w-4 h-4 text-primary" /> Access Code Mining
                         </h3>
 
-                        <div className="flex justify-between text-sm mb-2 text-text-secondary  ">
+                        <div className="flex justify-between text-sm mb-2 text-foreground  ">
                             <span>Current Volume: $840,000</span>
                             <span>Target: $1,000,000</span>
                         </div>
 
-                        <div className="h-4 bg-bg-primary rounded-full overflow-hidden border border-border mb-4">
+                        <div className="h-4 bg-card rounded-full overflow-hidden border border-border mb-4">
                             <div className="h-full bg-brand-600 w-[84%]"></div>
                         </div>
 
-                        <p className="text-xs text-text-muted">
+                        <p className="text-xs text-muted-foreground">
                             Generate 1 new invite code for every $1M volume traded by your Squad.
                         </p>
                     </div>
@@ -54,29 +54,29 @@ const ReferralDashboard = () => {
                     {/* Left Col: Invites */}
                     <div className="lg:col-span-2 space-y-8">
                         {/* Invite Codes */}
-                        <div className="bg-bg-primary border border-border rounded-xl overflow-hidden">
+                        <div className="bg-card border border-border rounded-xl overflow-hidden">
                             <div className="p-4 border-b border-border flex justify-between items-center bg-input">
                                 <h3 className="font-bold text-white flex items-center gap-2">
-                                    <Users className="h-4 w-4 text-brand-500" />
+                                    <Users className="h-4 w-4 text-primary" />
                                     Available Assets (Codes)
                                 </h3>
                             </div>
                             <div className="p-4 space-y-3">
                                 {inviteCodes.length === 0 ? (
-                                    <div className="p-6 text-center text-xs text-text-muted">
+                                    <div className="p-6 text-center text-xs text-muted-foreground">
                                         No invite codes yet.
                                     </div>
                                 ) : (
                                     inviteCodes.map((invite, idx) => (
-                                        <div key={idx} className="flex items-center justify-between p-4 border border-border   bg-bg-primary hover:border-border-500/30 transition-colors group">
+                                        <div key={idx} className="flex items-center justify-between p-4 border border-border   bg-card hover:border-primary/30 transition-colors group">
                                             <div className="flex flex-col">
-                                                <code className={`  text-sm  ${invite.status === 'used' ? 'text-text-tertiary line-through' : 'text-white'}`}>
+                                                <code className={`  text-sm  ${invite.status === 'used' ? 'text-muted-foreground line-through' : 'text-white'}`}>
                                                     {invite.code}
                                                 </code>
-                                                <span className=" text-2xs text-text-tertiary mt-1">Generated: {invite.generatedAt}</span>
+                                                <span className=" text-2xs text-muted-foreground mt-1">Generated: {invite.generatedAt}</span>
                                             </div>
                                             {invite.status === 'active' ? (
-                                                <button className="text-xs bg-brand-900/20 text-brand-400 hover:bg-brand-500 hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
+                                                <button className="text-xs bg-brand-900/20 text-primary hover:bg-primary hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
                                                     <ClipboardCopy className="h-3 w-3" /> Copy
                                                 </button>
                                             ) : (
@@ -92,11 +92,11 @@ const ReferralDashboard = () => {
                         <div className="bg-gradient-to-br from-dark-900 to-dark-800 border border-border rounded-xl p-6">
                             <div className="mb-6">
                                 <h3 className="font-bold text-white mb-1">Squad Kickback Simulator</h3>
-                                <p className="text-sm text-text-muted">Projected passive income based on squad volume.</p>
+                                <p className="text-sm text-muted-foreground">Projected passive income based on squad volume.</p>
                             </div>
 
                             <div className="mb-8">
-                                <div className="flex justify-between text-xs text-text-secondary mb-2  ">
+                                <div className="flex justify-between text-xs text-foreground mb-2  ">
                                     <span>Squad Volume</span>
                                     <span>${(simulatorVol / 1000000).toFixed(0)}M / month</span>
                                 </div>
@@ -116,12 +116,12 @@ const ReferralDashboard = () => {
                                     const monthlyFees = simulatorVol * protocolFee; // Total fees generated
                                     const kickback = monthlyFees * (tier.kickback / 100);
                                     return (
-                                        <div key={tier.name} className={`p-4   border ${tier.name === 'SQUAD II' ? 'bg-brand-900/10 border-border-500/50' : 'bg-primary/40 border-border opacity-50'}`}>
+                                        <div key={tier.name} className={`p-4   border ${tier.name === 'SQUAD II' ? 'bg-brand-900/10 border-primary/50' : 'bg-primary/40 border-border opacity-50'}`}>
                                             <div className={`text-xs font-bold mb-2 ${tier.color}`}>{tier.name}</div>
                                             <div className="text-xl font-bold text-white  ">
                                                 ${kickback.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                                             </div>
-                                            <div className=" text-2xs text-text-muted mt-1">
+                                            <div className=" text-2xs text-muted-foreground mt-1">
                                                 / month
                                             </div>
                                         </div>
@@ -133,25 +133,25 @@ const ReferralDashboard = () => {
 
                     {/* Right Col: Tiers */}
                     <div className="space-y-6">
-                        <div className="bg-bg-primary border border-border rounded-xl p-6">
+                        <div className="bg-card border border-border rounded-xl p-6">
                             <h3 className="font-bold text-white mb-6">Clearance Levels</h3>
                             <div className="space-y-6 relative">
                                 <div className="absolute left-3.5 top-2 bottom-2 w-0.5 bg-gray-800" />
 
                                 {REFERRAL_TIERS.map((tier, idx) => (
                                     <div key={idx} className="relative flex gap-4 group">
-                                        <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center bg-bg-primary z-10 ${tier.name === 'SQUAD II' ? 'border-brand-500 text-brand-500' :
-                                            tier.name === 'SQUAD III' ? 'border-gray-700 text-gray-700' : 'border-border text-text-muted'
+                                        <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center bg-card z-10 ${tier.name === 'SQUAD II' ? 'border-primary text-primary' :
+                                            tier.name === 'SQUAD III' ? 'border-gray-700 text-gray-700' : 'border-border text-muted-foreground'
                                             }`}>
                                             <span className="text-xs font-bold">{idx + 1}</span>
                                         </div>
                                         <div>
                                             <h4 className={`font-bold text-sm ${tier.color}`}>{tier.name}</h4>
                                             <div className="text-white   text-sm mt-1">{tier.kickback}% Kickback</div>
-                                            <div className="text-xs text-text-muted mt-1 mb-2">Req: {tier.minVol} Vol</div>
+                                            <div className="text-xs text-muted-foreground mt-1 mb-2">Req: {tier.minVol} Vol</div>
                                             <div className="flex flex-wrap gap-1">
                                                 {tier.perks.map(perk => (
-                                                    <span key={perk} className=" text-2xs bg-input px-2 py-0.5 rounded-xl text-text-secondary">
+                                                    <span key={perk} className=" text-2xs bg-input px-2 py-0.5 rounded-xl text-foreground">
                                                         {perk}
                                                     </span>
                                                 ))}

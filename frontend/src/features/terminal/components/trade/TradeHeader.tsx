@@ -199,10 +199,10 @@ const TradeHeader = ({
             />
 
             {/* --- Info Header --- */}
-            <div className="w-full bg-bg-primary border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
+            <div className="w-full bg-card border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
 
                 {/* --- 1. Navigation Section (Left) --- */}
-                <div className="flex items-center h-full border-r border-border group/ticker hover:bg-bg-hover transition-colors">
+                <div className="flex items-center h-full border-r border-border group/ticker hover:bg-accent transition-colors">
 
                     {/* Ticker Selector */}
                     <div className="relative flex items-center h-full">
@@ -220,12 +220,12 @@ const TradeHeader = ({
                             />
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-2">
-                                    <span className="text-xl font-bold text-text-primary tracking-tight group-hover/ticker:text-brand-400 transition-colors">
+                                    <span className="text-xl font-bold text-foreground tracking-tight group-hover/ticker:text-primary transition-colors">
                                         {activeTicker.pair.replace('-PERP', '')}
                                     </span>
-                                    <ChevronDown className={`w-3 h-3 text-text-muted transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
+                                    <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
                                 </div>
-                                <span className="text-2xs text-text-muted font-medium text-left">Perpetuals</span>
+                                <span className="text-2xs text-muted-foreground font-medium text-left">Perpetuals</span>
                             </div>
                         </button>
 
@@ -266,19 +266,19 @@ const TradeHeader = ({
 
                         {/* 1. Oracle Price */}
                         <div className="flex flex-col gap-0.5 min-w-[80px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Oracle Price</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">Oracle Price</span>
                             <div className="flex items-center gap-1">
                                 {isLoading ? (
                                     <div className="skeleton h-4 w-16" />
                                 ) : (
-                                    <span className="text-[13px] font-medium text-text-tertiary tabular-nums">{displayOracle}</span>
+                                    <span className="text-[13px] font-medium text-muted-foreground tabular-nums">{displayOracle}</span>
                                 )}
                             </div>
                         </div>
 
                         {/* 2. 24h Change */}
                         <div className="flex flex-col gap-0.5 min-w-[70px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Change</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">24h Change</span>
                             {isLoading ? (
                                 <div className="skeleton h-4 w-14" />
                             ) : (
@@ -290,11 +290,11 @@ const TradeHeader = ({
 
                         {/* 3. 24h Volume */}
                         <div className="flex flex-col gap-0.5 min-w-[70px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">24h Volume</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">24h Volume</span>
                             {isLoading ? (
                                 <div className="skeleton h-4 w-16" />
                             ) : (
-                                <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                                <span className="text-[13px] font-medium text-muted-foreground tabular-nums">
                                     ${displayVol}
                                 </span>
                             )}
@@ -302,11 +302,11 @@ const TradeHeader = ({
 
                         {/* 4. Open Interest */}
                         <div className="flex flex-col gap-0.5 min-w-[80px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Open Interest</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">Open Interest</span>
                             {isLoading ? (
                                 <div className="skeleton h-4 w-14" />
                             ) : (
-                                <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                                <span className="text-[13px] font-medium text-muted-foreground tabular-nums">
                                     ${displayOI}
                                 </span>
                             )}
@@ -314,7 +314,7 @@ const TradeHeader = ({
 
                         {/* 5. Funding Rate */}
                         <div className="flex flex-col gap-0.5 min-w-[70px] group/funding relative">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Funding Rate</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">Funding Rate</span>
                             {isLoading ? (
                                 <div className="skeleton h-4 w-14" />
                             ) : (
@@ -323,8 +323,8 @@ const TradeHeader = ({
                                 </span>
                             )}
                             {/* Tooltip */}
-                            <div className="absolute bottom-full left-0 mb-2 px-2 py-1 bg-bg-dropdown border border-border rounded-md shadow-lg opacity-0 group-hover/funding:opacity-100 transition-opacity pointer-events-none z-50 whitespace-nowrap">
-                                <span className="text-2xs text-text-secondary">Annualized: </span>
+                            <div className="absolute bottom-full left-0 mb-2 px-2 py-1 bg-popover border border-border rounded-md shadow-lg opacity-0 group-hover/funding:opacity-100 transition-opacity pointer-events-none z-50 whitespace-nowrap">
+                                <span className="text-2xs text-foreground">Annualized: </span>
                                 <span className="text-2xs text-accent-yellow font-medium tabular-nums">
                                     {marketStats?.fundingRate
                                         ? (parseFloat(marketStats.fundingRate) * 100 * 24 * 365).toFixed(2) + '%'
@@ -336,18 +336,18 @@ const TradeHeader = ({
 
                         {/* 6. Next Funding (with live countdown) */}
                         <div className="flex flex-col gap-0.5 min-w-[70px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Next Funding</span>
-                            <span className="text-[13px] font-medium text-text-tertiary tabular-nums">
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">Next Funding</span>
+                            <span className="text-[13px] font-medium text-muted-foreground tabular-nums">
                                 {fundingCountdown}
                             </span>
                         </div>
 
                         {/* 7. Live Stream Status */}
                         <div className="flex items-center gap-2 min-w-[90px]">
-                            <span className="text-2xs font-medium text-text-muted whitespace-nowrap">Stream</span>
+                            <span className="text-2xs font-medium text-muted-foreground whitespace-nowrap">Stream</span>
                             <span className="flex items-center gap-2">
                                 <span className={streamConnected ? 'live-dot' : 'h-2 w-2 rounded-full bg-border'} />
-                                <span className={`text-2xs font-semibold ${streamConnected ? 'text-long' : 'text-text-muted'}`}>
+                                <span className={`text-2xs font-semibold ${streamConnected ? 'text-long' : 'text-muted-foreground'}`}>
                                     {streamConnected ? 'Live' : 'Offline'}
                                 </span>
                             </span>

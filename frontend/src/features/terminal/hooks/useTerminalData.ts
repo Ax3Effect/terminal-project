@@ -33,7 +33,7 @@ const normalizeExchangeAccounts = (items: unknown): ExchangeAccount[] => {
       rPnl: toNumber(record.rPnl ?? record.r_pnl),
       pointsLabel: String(record.pointsLabel ?? record.points_label ?? ""),
       pointsValue: String(record.pointsValue ?? record.points_value ?? "0"),
-      color: (record.color as string | undefined) ?? "text-text-muted",
+      color: (record.color as string | undefined) ?? "text-muted-foreground",
       balance: String(record.balance ?? "$0.00"),
       apiKey: (record.apiKey as string | null | undefined) ?? (record.api_key as string | null | undefined),
       bias: (record.bias as ExchangeAccount["bias"]) ?? undefined,

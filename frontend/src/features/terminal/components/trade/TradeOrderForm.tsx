@@ -134,7 +134,7 @@ const TradeOrderForm = ({
 
     if (!activeTicker || !activeExchange) {
         return (
-            <div className="h-full w-full flex items-center justify-center text-2xs text-text-muted bg-bg-primary border border-border rounded-xl">
+            <div className="h-full w-full flex items-center justify-center text-2xs text-muted-foreground bg-card border border-border rounded-xl">
                 Market data unavailable.
             </div>
         );
@@ -429,14 +429,14 @@ const TradeOrderForm = ({
                         min={0}
                         step={1}
                         className="w-full"
-                        rangeClassName={isOverBalance ? 'bg-short/70' : 'bg-brand-500/50'}
-                        thumbClassName={isOverBalance ? 'bg-short' : 'bg-brand-500'}
+                        rangeClassName={isOverBalance ? 'bg-short/70' : 'bg-primary/50'}
+                        thumbClassName={isOverBalance ? 'bg-short' : 'bg-primary'}
                     />
 
                     {/* Ticks */}
                     <div className="absolute w-full h-1.5 flex justify-between px-0.5 pointer-events-none">
                         {ticks.map(tick => (
-                            <div key={tick} className={`w-[2px] h-full ${sliderVal >= tick ? 'bg-brand-500' : 'bg-black/50'}`} />
+                            <div key={tick} className={`w-[2px] h-full ${sliderVal >= tick ? 'bg-primary' : 'bg-black/50'}`} />
                         ))}
                     </div>
                 </div>
@@ -452,7 +452,7 @@ const TradeOrderForm = ({
                                 }}
                                 variant="ghost"
                                 size="sm"
-                                className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
+                                className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
                             >
                             {tick}%
                         </Button>
@@ -469,7 +469,7 @@ const TradeOrderForm = ({
 
     return (
         <>
-            <div className="h-full bg-bg-primary border border-none rounded-xl flex flex-col overflow-hidden">
+            <div className="h-full bg-card border border-none rounded-xl flex flex-col overflow-hidden">
                 {/* SCROLLABLE CONTENT */}
                 <div className="flex-1 overflow-auto p-3">
                     <div className="flex flex-col gap-3">
@@ -491,12 +491,12 @@ const TradeOrderForm = ({
                         </div>
                         {/* 1. Order Type Selector (Top) */}
                         <Tabs value={orderType} onValueChange={value => setOrderType(value)}>
-                            <TabsList className="flex w-full bg-bg-primary border border-border rounded-xl p-1">
+                            <TabsList className="flex w-full bg-card border border-border rounded-xl p-1">
                                 {['LIMIT', 'MARKET', 'PRO'].map(type => (
                                     <TabsTrigger
                                         key={type}
                                         value={type}
-                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-secondary data-[state=active]:text-brand-400 text-text-muted hover:text-text-secondary"
+                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-secondary data-[state=active]:text-primary text-muted-foreground hover:text-foreground"
                                     >
                                         {type}
                                     </TabsTrigger>
@@ -504,14 +504,14 @@ const TradeOrderForm = ({
                             </TabsList>
                         </Tabs>
                         {/* 3. Available Balance */}
-                        <div className="flex justify-between items-center  text-2xs text-text-secondary px-1">
+                        <div className="flex justify-between items-center  text-2xs text-foreground px-1">
                             <div className="flex items-center gap-1">
                                 <span>Available</span>
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <span className="inline-flex items-center">
-                                                <Info className="w-2.5 h-2.5 text-text-tertiary" />
+                                                <Info className="w-2.5 h-2.5 text-muted-foreground" />
                                             </span>
                                         </TooltipTrigger>
                                         <TooltipContent side="top" className="text-2xs">
@@ -528,13 +528,13 @@ const TradeOrderForm = ({
                             {/* Price Input */}
                             {orderType !== 'MARKET' && (
                                 <div className="space-y-1">
-                                    <div className="flex justify-between text-2xs text-text-muted px-1">
+                                    <div className="flex justify-between text-2xs text-muted-foreground px-1">
                                         <span>Price</span>
                                         <Button
                                             type="button"
                                             variant="link"
                                             size="sm"
-                                            className="h-auto px-0 text-2xs font-medium text-text-muted hover:text-brand-400"
+                                            className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
                                             onClick={handleSetLastPrice}
                                         >
                                             Last
@@ -545,24 +545,24 @@ const TradeOrderForm = ({
                                             type="text"
                                             value={price}
                                             onChange={e => handlePriceChange(e.target.value)}
-                                            className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-border-500 transition-colors"
+                                            className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                             placeholder="0.00"
                                         />
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">USD</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-muted-foreground font-bold">USD</span>
                                     </div>
                                 </div>
                             )}
 
                             {/* Amount Input */}
                             <div className="space-y-1">
-                                <div className="flex justify-between  text-2xs text-text-muted px-1">
+                                <div className="flex justify-between  text-2xs text-muted-foreground px-1">
                                     <span>Amount</span>
                                     <div className="flex gap-2">
                                         <Button
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-brand-400 font-bold' : 'text-text-muted hover:text-white'}`}
+                                            className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
                                             onClick={() => setAmountMode('ASSET')}
                                         >
                                             {asset}
@@ -571,7 +571,7 @@ const TradeOrderForm = ({
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-brand-400 font-bold' : 'text-text-muted hover:text-white'}`}
+                                            className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
                                             onClick={() => setAmountMode('USD')}
                                         >
                                             USD
@@ -583,10 +583,10 @@ const TradeOrderForm = ({
                                         type="text"
                                         value={amount}
                                         onChange={e => handleAmountChange(e.target.value)}
-                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-border-500 transition-colors"
+                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                         placeholder="0.00"
                                     />
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-text-tertiary font-bold">
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-muted-foreground font-bold">
                                         {amountMode === 'USD' ? 'USD' : asset}
                                     </span>
                                 </div>
@@ -603,26 +603,26 @@ const TradeOrderForm = ({
                                     <Checkbox
                                         checked={reduceOnly}
                                         onCheckedChange={checked => setReduceOnly(Boolean(checked))}
-                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                     />
-                                    <span className="text-2xs text-text-secondary group-hover:text-gray-300">Reduce Only</span>
+                                    <span className="text-2xs text-foreground group-hover:text-gray-300">Reduce Only</span>
                                 </label>
                                 <label className="flex items-center gap-2 cursor-pointer group select-none relative">
                                     <Checkbox
                                         checked={postOnly}
                                         onCheckedChange={checked => setPostOnly(Boolean(checked))}
-                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                     />
-                                    <span className="text-2xs text-text-secondary group-hover:text-gray-300">Post Only</span>
+                                    <span className="text-2xs text-foreground group-hover:text-gray-300">Post Only</span>
                                 </label>
                             </div>
                             <label className="flex items-center gap-2 cursor-pointer group select-none relative">
                                 <Checkbox
                                     checked={tpSl}
                                     onCheckedChange={checked => setTpSl(Boolean(checked))}
-                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-brand-500 data-[state=checked]:border-brand-500 text-black"
+                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                 />
-                                <span className="text-2xs text-text-secondary group-hover:text-gray-300">TP/SL</span>
+                                <span className="text-2xs text-foreground group-hover:text-gray-300">TP/SL</span>
                             </label>
                         </div>
 
@@ -636,7 +636,7 @@ const TradeOrderForm = ({
                                             type="text"
                                             value={tpPrice}
                                             onChange={e => setTpPrice(e.target.value)}
-                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-long placeholder:text-text-tertiary"
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-long placeholder:text-muted-foreground"
                                             placeholder="Price"
                                         />
                                     </div>
@@ -648,7 +648,7 @@ const TradeOrderForm = ({
                                             type="text"
                                             value={slPrice}
                                             onChange={e => setSlPrice(e.target.value)}
-                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-short placeholder:text-text-tertiary"
+                                            className="w-full border border-input rounded-xl px-2 py-1.5 text-right text-xs text-white focus-visible:ring-0 focus-visible:border-short placeholder:text-muted-foreground"
                                             placeholder="Price"
                                         />
                                     </div>
@@ -681,21 +681,21 @@ const TradeOrderForm = ({
                         {/* Summary Stats */}
                         <div className={`bg-secondary rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
                             <div className="flex justify-between text-2xs">
-                                <span className="text-text-muted">Order Value</span>
+                                <span className="text-muted-foreground">Order Value</span>
                                 <span className="text-white font-bold">${orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                             </div>
                             <div className="flex justify-between text-2xs">
-                                <span className="text-text-muted">Margin Required</span>
+                                <span className="text-muted-foreground">Margin Required</span>
                                 <span className={`font-bold ${isOverBalance ? 'text-short' : 'text-white'}`}>
                                     ${marginRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
                             </div>
                             <div className="flex justify-between text-2xs">
-                                <span className="text-text-muted">Est. Fees (0.05%)</span>
-                                <span className="text-text-secondary font-medium">${estFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span className="text-muted-foreground">Est. Fees (0.05%)</span>
+                                <span className="text-foreground font-medium">${estFees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                             </div>
                             <div className="flex justify-between text-2xs">
-                                <span className="text-text-muted">Available After</span>
+                                <span className="text-muted-foreground">Available After</span>
                                 <span className={`font-bold ${availableAfter < 0 ? 'text-short' : 'text-white'}`}>
                                     ${availableAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
@@ -704,7 +704,7 @@ const TradeOrderForm = ({
                             {/* Liquidation Price */}
                             {orderValue > 0 && (
                                 <div className="flex justify-between text-2xs pt-2 border-t border-border mt-2">
-                                    <span className="text-text-muted">Est. Liq Price</span>
+                                    <span className="text-muted-foreground">Est. Liq Price</span>
                                     <div className="flex gap-3">
                                         <span className="text-long font-medium" title="Long position">
                                             L: ${liqPriceLong.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -738,15 +738,15 @@ const TradeOrderForm = ({
                 </div>
             </div>
             <Dialog open={isLeverageModalOpen} onOpenChange={setIsLeverageModalOpen}>
-                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-2xl">
+                <DialogContent className="max-w-sm bg-card border border-border rounded-2xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">Adjust Leverage</DialogTitle>
                     </DialogHeader>
                     <div className="flex flex-col gap-6">
                         {/* Current Value Display */}
                         <div className="flex items-center justify-between">
-                            <span className="text-text-muted text-sm">Current Leverage</span>
-                            <span className="text-3xl font-bold text-brand-400">{leverage}x</span>
+                            <span className="text-muted-foreground text-sm">Current Leverage</span>
+                            <span className="text-3xl font-bold text-primary">{leverage}x</span>
                         </div>
 
                         {/* Slider */}
@@ -758,7 +758,7 @@ const TradeOrderForm = ({
                             onValueChange={(value) => setLeverage(value[0] ?? leverage)}
                             className="w-full"
                             rangeClassName="bg-gradient-to-r from-brand-500 to-brand-400"
-                            thumbClassName="bg-white border-2 border-brand-500"
+                            thumbClassName="bg-white border-2 border-primary"
                         />
 
                         {/* Presets */}
@@ -768,8 +768,8 @@ const TradeOrderForm = ({
                                     key={val}
                                     onClick={() => setLeverage(val)}
                                     className={`h-7 rounded-xl text-xs font-bold transition-all ${leverage === val
-                                        ? 'bg-brand-500 text-black shadow-lg shadow-brand-500/20'
-                                        : 'bg-secondary text-text-muted hover:bg-bg-hover hover:text-white'
+                                        ? 'bg-primary text-black shadow-lg shadow-brand-500/20'
+                                        : 'bg-secondary text-muted-foreground hover:bg-accent hover:text-white'
                                         }`}
                                 >
                                     {val}x
@@ -778,11 +778,11 @@ const TradeOrderForm = ({
                         </div>
 
                         {/* Info */}
-                        <div className="bg-brand-500/10 border border-brand-500/20 rounded-xl p-3 flex items-start gap-3">
-                            <Info className="w-4 h-4 text-brand-400 shrink-0 mt-0.5" />
+                        <div className="bg-primary/10 border border-primary/20 rounded-xl p-3 flex items-start gap-3">
+                            <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                             <div className="space-y-1">
                                 <p className="text-xs text-brand-300 font-bold">Max Leverage: 125x</p>
-                                <p className="text-[10px] text-brand-400/80 leading-relaxed">
+                                <p className="text-[10px] text-primary/80 leading-relaxed">
                                     High leverage increases liquidation risk. Always manage your risk exposure carefully.
                                 </p>
                             </div>
@@ -791,7 +791,7 @@ const TradeOrderForm = ({
                         {/* Confirm Button */}
                         <Button
                             onClick={() => setIsLeverageModalOpen(false)}
-                            className="w-full h-11 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
+                            className="w-full h-11 bg-primary hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
                         >
                             Confirm
                         </Button>

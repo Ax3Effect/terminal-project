@@ -819,9 +819,9 @@ const TradeBottomPanel = ({
     }, [activeExchange.id, activeExchange.name, currentData.positions]); // re-sub if exchange changes
 
     // Helper to render dual-row cells (Value + SubValue)
-    const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-text-muted") => (
+    const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-muted-foreground") => (
         <div className="flex flex-col">
-            <span className="text-text-primary font-medium">{top}</span>
+            <span className="text-foreground font-medium">{top}</span>
             <span className={`text-2xs ${bottomClass}`}>{bottom}</span>
         </div>
     );
@@ -831,7 +831,7 @@ const TradeBottomPanel = ({
         const isLong = type.toLowerCase().includes('long') || direction.toLowerCase().includes('buy');
         const isShort = type.toLowerCase().includes('short') || direction.toLowerCase().includes('sell');
 
-        let colorClass = "text-text-muted bg-bg-primary";
+        let colorClass = "text-muted-foreground bg-card";
         if (isLong) colorClass = "text-long bg-long/20";
         if (isShort) colorClass = "text-short bg-short/20";
 
@@ -845,7 +845,7 @@ const TradeBottomPanel = ({
     // Columns Configuration
     const columns = {
         strategies: [
-            { header: 'Strategy Name', accessor: 'name', className: 'text-text-primary font-medium' },
+            { header: 'Strategy Name', accessor: 'name', className: 'text-foreground font-medium' },
             {
                 header: 'Status',
                 accessor: 'status',
@@ -863,13 +863,13 @@ const TradeBottomPanel = ({
                     </div>
                 )
             },
-            { header: 'Market', accessor: 'market', className: 'text-text-secondary' },
+            { header: 'Market', accessor: 'market', className: 'text-foreground' },
             {
                 header: 'Inventory (OI)',
                 accessor: 'inventory',
                 render: (row: Strategy) => renderDualRow(`${row.inventory.token} ${row.inventory.symbol}`, `$${row.inventory.usd}`)
             },
-            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-text-primary font-medium' },
+            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-foreground font-medium' },
             {
                 header: 'Current Deviation',
                 accessor: 'currentDeviation',
@@ -879,13 +879,13 @@ const TradeBottomPanel = ({
                     const isDanger = deviation >= tolerance;
                     return (
                         <div className="flex items-center gap-2 font-medium">
-                            <div className="w-16 h-1.5 bg-bg-primary rounded-full overflow-hidden">
+                            <div className="w-16 h-1.5 bg-card rounded-full overflow-hidden">
                                 <div
-                                    className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-brand-500'}`}
+                                    className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-primary'}`}
                                     style={{ width: `${(deviation / tolerance) * 100}%` }}
                                 ></div>
                             </div>
-                            <span className={`${isDanger ? 'text-short' : 'text-text-secondary'}`}>{row.currentDeviation}</span>
+                            <span className={`${isDanger ? 'text-short' : 'text-foreground'}`}>{row.currentDeviation}</span>
                         </div>
                     );
                 }
@@ -904,7 +904,7 @@ const TradeBottomPanel = ({
                     </div>
                 )
             },
-            { header: 'Uptime', accessor: 'uptime', className: 'text-text-muted ' },
+            { header: 'Uptime', accessor: 'uptime', className: 'text-muted-foreground ' },
             {
                 header: 'Actions',
                 accessor: 'actions',
@@ -932,14 +932,14 @@ const TradeBottomPanel = ({
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="text-text-muted hover:text-text-primary hover:bg-bg-hover"
+                                    className="text-muted-foreground hover:text-foreground hover:bg-accent"
                                     aria-label="Strategy actions"
                                 >
                                     <MoreHorizontal className="w-4 h-4" />
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="bg-bg-primary border-border">
-                                <DropdownMenuItem className="text-xs text-text-secondary">
+                            <DropdownMenuContent align="end" className="bg-card border-border">
+                                <DropdownMenuItem className="text-xs text-foreground">
                                     Config
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
@@ -960,7 +960,7 @@ const TradeBottomPanel = ({
             {
                 header: 'Market',
                 accessor: 'market',
-                className: 'text-text-primary font-medium',
+                className: 'text-foreground font-medium',
                 render: (row: Position) => {
                     // Strip exchange prefix like "Variational:" or "Extended:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
@@ -969,7 +969,7 @@ const TradeBottomPanel = ({
                             onClick={() => onSelectMarket(market)}
                             variant="link"
                             size="sm"
-                            className="h-auto px-0 text-text-primary hover:text-brand-400 underline-offset-4 hover:underline"
+                            className="h-auto px-0 text-foreground hover:text-primary underline-offset-4 hover:underline"
                         >
                             {market}
                         </Button>
@@ -983,11 +983,11 @@ const TradeBottomPanel = ({
                 accessor: 'size',
                 render: (row: Position) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
-            { header: 'Entry Price', accessor: 'entryPrice', className: 'text-text-secondary ' },
+            { header: 'Entry Price', accessor: 'entryPrice', className: 'text-foreground ' },
             {
                 header: 'Mid Price',
                 accessor: 'midPrice',
-                className: 'text-text-primary font-medium',
+                className: 'text-foreground font-medium',
                 render: (row: Position) => {
                     const price = prices[row.market];
                     return price ? price.toFixed(2) : <span className="animate-pulse">Loading...</span>;
@@ -1003,7 +1003,7 @@ const TradeBottomPanel = ({
                     const size = parseFloat(row.size.token.replace(/,/g, ''));
 
                     if (!currentPrice || isNaN(entryPrice) || isNaN(size)) {
-                        return <span className="text-text-muted text-xs">...</span>;
+                        return <span className="text-muted-foreground text-xs">...</span>;
                     }
 
                     // Simple Long Logic for now (assuming all are longs for demo or check side)
@@ -1029,8 +1029,8 @@ const TradeBottomPanel = ({
                 }
             },
             { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow ' },
-            { header: 'Funding', accessor: 'funding', className: 'text-text-muted ' },
-            { header: 'MM', accessor: 'mm', className: 'text-text-muted ' },
+            { header: 'Funding', accessor: 'funding', className: 'text-muted-foreground ' },
+            { header: 'MM', accessor: 'mm', className: 'text-muted-foreground ' },
             {
                 header: 'TP/SL',
                 accessor: 'tpSl',
@@ -1047,7 +1047,7 @@ const TradeBottomPanel = ({
                 ) : (
                     <Button
                         onClick={() => openTpSlModal(row)}
-                        className="h-7 px-2 py-1 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 hover:text-brand-300 rounded-lg text-2xs font-medium transition-colors"
+                        className="h-7 px-2 py-1 bg-primary/10 hover:bg-primary/20 text-primary hover:text-brand-300 rounded-lg text-2xs font-medium transition-colors"
                     >
                         Add+
                     </Button>
@@ -1061,21 +1061,21 @@ const TradeBottomPanel = ({
                         <Button
                             onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Limit
                         </Button>
                         <Button
                             onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Market
                         </Button>
                         <Button
                             onClick={() => setReverseConfirm({ open: true, row })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-bg-hover hover:bg-bg-hover-alt rounded-lg text-2xs text-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Reverse
                         </Button>
@@ -1084,8 +1084,8 @@ const TradeBottomPanel = ({
             }
         ],
         'open-orders': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
-            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
                 accessor: 'direction',
@@ -1101,9 +1101,9 @@ const TradeBottomPanel = ({
                 accessor: 'total',
                 render: (row: OpenOrder) => renderDualRow(`${row.total.token} ${row.total.symbol}`, `$${row.total.usd}`)
             },
-            { header: 'Order Price', accessor: 'price', className: 'text-text-primary font-medium' },
-            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
-            { header: 'Trigger Condition', accessor: 'trigger', className: 'text-text-muted text-center' },
+            { header: 'Order Price', accessor: 'price', className: 'text-foreground font-medium' },
+            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-muted-foreground text-center' },
+            { header: 'Trigger Condition', accessor: 'trigger', className: 'text-muted-foreground text-center' },
             {
                 header: 'Time',
                 accessor: 'time',
@@ -1126,8 +1126,8 @@ const TradeBottomPanel = ({
             }
         ],
         'order-history': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
-            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
                 accessor: 'direction',
@@ -1143,13 +1143,13 @@ const TradeBottomPanel = ({
                 accessor: 'total',
                 render: (row: OrderHistory) => renderDualRow(`${row.total.token} ${row.total.symbol}`, row.total.usd ? `$${row.total.usd}` : '')
             },
-            { header: 'Order Price', accessor: 'price', className: 'text-text-primary font-medium' },
-            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-text-muted text-center' },
+            { header: 'Order Price', accessor: 'price', className: 'text-foreground font-medium' },
+            { header: 'Reduce Only', accessor: 'reduceOnly', className: 'text-muted-foreground text-center' },
             {
                 header: 'Status',
                 accessor: 'status',
                 render: (row: OrderHistory) => {
-                    let color = "text-text-muted";
+                    let color = "text-muted-foreground";
                     if (row.status === 'Filled') color = "text-long";
                     if (row.status === 'Cancelled') color = "text-short";
                     return <span className={color}>{row.status}</span>;
@@ -1162,8 +1162,8 @@ const TradeBottomPanel = ({
             },
         ],
         'trade-history': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
-            { header: 'Type', accessor: 'type', className: 'text-text-muted' },
+            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
                 accessor: 'direction',
@@ -1174,7 +1174,7 @@ const TradeBottomPanel = ({
                 accessor: 'filledSize',
                 render: (row: TradeHistory) => renderDualRow(`${row.filledSize.token} ${row.filledSize.symbol}`, `$${row.filledSize.usd}`)
             },
-            { header: 'Filled Price', accessor: 'filledPrice', className: 'text-text-primary font-medium' },
+            { header: 'Filled Price', accessor: 'filledPrice', className: 'text-foreground font-medium' },
             { header: 'Fees', accessor: 'fees', className: 'text-short ' },
             {
                 header: 'Time',
@@ -1183,7 +1183,7 @@ const TradeBottomPanel = ({
             },
         ],
         'pnl': [
-            { header: 'Market', accessor: 'market', className: 'text-text-primary font-medium' },
+            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
             {
                 header: 'Direction',
                 accessor: 'direction',
@@ -1194,8 +1194,8 @@ const TradeBottomPanel = ({
                 accessor: 'size',
                 render: (row: PnL) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
-            { header: 'Avg. Entry', accessor: 'avgEntry', className: 'text-text-secondary ' },
-            { header: 'Avg. Exit', accessor: 'avgExit', className: 'text-text-secondary ' },
+            { header: 'Avg. Entry', accessor: 'avgEntry', className: 'text-foreground ' },
+            { header: 'Avg. Exit', accessor: 'avgExit', className: 'text-foreground ' },
             {
                 header: 'Closed P&L',
                 accessor: 'closedPnl',
@@ -1212,7 +1212,7 @@ const TradeBottomPanel = ({
             },
             { header: 'Fees', accessor: 'fees', className: 'text-short ' },
             { header: 'Funding', accessor: 'funding', className: 'text-accent-yellow ' },
-            { header: 'Duration', accessor: 'duration', className: 'text-text-muted ' },
+            { header: 'Duration', accessor: 'duration', className: 'text-muted-foreground ' },
             {
                 header: 'Open Time',
                 accessor: 'openTime',
@@ -1230,7 +1230,7 @@ const TradeBottomPanel = ({
                     <Button
                         variant="link"
                         size="sm"
-                        className="h-auto px-0 text-brand-400 hover:text-brand-300 text-2xs underline"
+                        className="h-auto px-0 text-primary hover:text-brand-300 text-2xs underline"
                     >
                         Details
                     </Button>
@@ -1274,8 +1274,8 @@ const TradeBottomPanel = ({
         return (
             <>
                 {activePanel === 'open-orders' && (
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                        <span className="text-xs text-text-muted">
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
+                        <span className="text-xs text-muted-foreground">
                             {marketParam ? `Cancel all for ${marketParam}` : 'Cancel all open orders'}
                         </span>
                         <Button
@@ -1301,18 +1301,18 @@ const TradeBottomPanel = ({
                     </div>
                 )}
                 {activePanel === 'strategies' && (
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg-primary">
-                        <span className="text-xs text-text-muted">Manage your strategies or create a new one.</span>
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
+                        <span className="text-xs text-muted-foreground">Manage your strategies or create a new one.</span>
                         <Button
                             asChild
-                            className="h-8 px-3 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                            className="h-8 px-3 text-xs bg-primary text-black hover:bg-brand-400"
                         >
                             <Link to="/execution">Create a strategy</Link>
                         </Button>
                     </div>
                 )}
                 <div
-                    className="grid border-b border-border bg-bg-primary text-2xs text-text-muted"
+                    className="grid border-b border-border bg-card text-2xs text-muted-foreground"
                     style={{ gridTemplateColumns: gridTemplate }}
                 >
                     {activeColumns.map((col: any, index: number) => (
@@ -1350,7 +1350,7 @@ const TradeBottomPanel = ({
                         {activeData.map((row: any) => (
                             <div
                                 key={row.id}
-                                className="grid border-b border-border/50 hover:bg-bg-hover/50 transition-colors"
+                                className="grid border-b border-border/50 hover:bg-accent/50 transition-colors"
                                 style={{ gridTemplateColumns: gridTemplate }}
                             >
                                 {activeColumns.map((col: any, index: number) => (
@@ -1365,21 +1365,21 @@ const TradeBottomPanel = ({
                         ))}
                     </div>
                 ) : (
-                    <div className="flex flex-col items-center justify-center flex-1 h-full text-text-muted pt-15">
+                    <div className="flex flex-col items-center justify-center flex-1 h-full text-muted-foreground pt-15">
                         <Inbox className="w-10 h-10 mb-2 opacity-30" />
-                        <span className="text-xs text-text-muted/70">No data available</span>
-                        <span className="text-xs text-text-muted/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
+                        <span className="text-xs text-muted-foreground/70">No data available</span>
+                        <span className="text-xs text-muted-foreground/70 mt-0.5">Your {activePanel.replace('-', ' ')} will appear here</span>
                     </div>
                 )}
             </TablePanel>
 
             {/* TP/SL Modal */}
             <Dialog open={tpSlModal.isOpen} onOpenChange={(open) => !open && closeTpSlModal()}>
-                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">Set TP/SL</DialogTitle>
                         {tpSlModal.position && (
-                            <DialogDescription className="text-text-muted text-xs">
+                            <DialogDescription className="text-muted-foreground text-xs">
                                 {tpSlModal.position.market} • {tpSlModal.position.size.token} {tpSlModal.position.size.symbol}
                             </DialogDescription>
                         )}
@@ -1387,9 +1387,9 @@ const TradeBottomPanel = ({
                     <div className="flex flex-col gap-4">
                         {/* Current Price Reference */}
                         {tpSlModal.position && (
-                            <div className="flex justify-between items-center text-2xs bg-bg-hover rounded-lg px-3 py-2">
-                                <span className="text-text-muted">Entry Price</span>
-                                <span className="text-text-primary font-medium">{tpSlModal.position.entryPrice}</span>
+                            <div className="flex justify-between items-center text-2xs bg-accent rounded-lg px-3 py-2">
+                                <span className="text-muted-foreground">Entry Price</span>
+                                <span className="text-foreground font-medium">{tpSlModal.position.entryPrice}</span>
                             </div>
                         )}
 
@@ -1418,7 +1418,7 @@ const TradeBottomPanel = ({
                         {/* Quick Percentage Buttons */}
                         <div className="grid grid-cols-2 gap-3">
                             <div className="flex flex-col gap-1.5">
-                                <span className="text-3xs text-text-muted">TP %</span>
+                                <span className="text-3xs text-muted-foreground">TP %</span>
                                 <div className="flex gap-1">
                                     {[1, 2, 5, 10].map((pct) => (
                                         <Button
@@ -1435,7 +1435,7 @@ const TradeBottomPanel = ({
                                 </div>
                             </div>
                             <div className="flex flex-col gap-1.5">
-                                <span className="text-3xs text-text-muted">SL %</span>
+                                <span className="text-3xs text-muted-foreground">SL %</span>
                                 <div className="flex gap-1">
                                     {[1, 2, 5, 10].map((pct) => (
                                         <Button
@@ -1462,13 +1462,13 @@ const TradeBottomPanel = ({
                         <div className="flex justify-end gap-2 pt-2">
                             <Button
                                 variant="secondary"
-                                className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                                className="h-8 text-xs bg-input text-muted-foreground hover:text-white hover:bg-accent"
                                 onClick={closeTpSlModal}
                             >
                                 Cancel
                             </Button>
                             <Button
-                                className="h-8 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                                className="h-8 text-xs bg-primary text-black hover:bg-brand-400"
                                 onClick={handleTpSlSave}
                             >
                                 Save
@@ -1483,24 +1483,24 @@ const TradeBottomPanel = ({
                 open={closeConfirm.open}
                 onOpenChange={(open) => !open && setCloseConfirm({ open: false, row: null, mode: 'market' })}
             >
-                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Close position ({closeConfirm.mode === 'market' ? 'Market' : 'Limit'})
                         </DialogTitle>
                         {closeConfirm.row && (
-                            <DialogDescription className="text-text-muted text-xs">
+                            <DialogDescription className="text-muted-foreground text-xs">
                                 {closeConfirm.row.market}
                             </DialogDescription>
                         )}
                     </DialogHeader>
-                    <div className="text-2xs text-text-muted">
+                    <div className="text-2xs text-muted-foreground">
                         This will submit a reduce-only {closeConfirm.mode} close for the full position size.
                     </div>
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
-                            className="h-8 text-xs bg-bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            className="h-8 text-xs bg-input text-muted-foreground hover:text-white hover:bg-accent"
                             onClick={() => setCloseConfirm({ open: false, row: null, mode: 'market' })}
                         >
                             Cancel
@@ -1526,20 +1526,20 @@ const TradeBottomPanel = ({
 
             {/* Cancel All Confirmation */}
             <Dialog open={cancelAllConfirmOpen} onOpenChange={(open) => !open && setCancelAllConfirmOpen(false)}>
-                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">Cancel all open orders</DialogTitle>
-                        <DialogDescription className="text-text-muted text-xs">
+                        <DialogDescription className="text-muted-foreground text-xs">
                             {marketParam ? `Market: ${marketParam}` : 'All markets'}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="text-2xs text-text-muted">
+                    <div className="text-2xs text-muted-foreground">
                         This will cancel all open orders{marketParam ? ` for ${marketParam}` : ''}.
                     </div>
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
-                            className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            className="h-8 text-xs bg-input text-muted-foreground hover:text-white hover:bg-accent"
                             onClick={() => setCancelAllConfirmOpen(false)}
                         >
                             Keep Orders
@@ -1557,22 +1557,22 @@ const TradeBottomPanel = ({
 
             {/* Reverse Confirmation */}
             <Dialog open={reverseConfirm.open} onOpenChange={(open) => !open && setReverseConfirm({ open: false, row: null })}>
-                <DialogContent className="max-w-sm bg-bg-primary border border-border rounded-xl">
+                <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">Reverse position</DialogTitle>
                         {reverseConfirm.row && (
-                            <DialogDescription className="text-text-muted text-xs">
+                            <DialogDescription className="text-muted-foreground text-xs">
                                 {reverseConfirm.row.market}
                             </DialogDescription>
                         )}
                     </DialogHeader>
-                    <div className="text-2xs text-text-muted">
+                    <div className="text-2xs text-muted-foreground">
                         This will close and reverse the position at market (2x size).
                     </div>
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
-                            className="h-8 text-xs bg-input text-text-muted hover:text-white hover:bg-bg-hover"
+                            className="h-8 text-xs bg-input text-muted-foreground hover:text-white hover:bg-accent"
                             onClick={() => setReverseConfirm({ open: false, row: null })}
                         >
                             Cancel

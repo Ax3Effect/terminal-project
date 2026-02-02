@@ -54,7 +54,7 @@ const TablePanel = ({
         }
     };
     return (
-        <div className={`bg-bg-primary border border-none rounded-xl flex flex-col min-h-0 ${className}`}>
+        <div className={`bg-card border border-none rounded-xl flex flex-col min-h-0 ${className}`}>
             <Tabs value={activeTab} onValueChange={onTabChange} className="flex-1 flex flex-col min-h-0">
                 {/* Tabs & Controls */}
                 {/* Контейнер с border-b, табы занимают полную высоту и используют ::after для подчёркивания */}
@@ -72,7 +72,7 @@ const TablePanel = ({
                                         key={tab.id}
                                         value={tab.id}
                                         onClick={handleTabClick}
-                                        className={`relative h-full -mb-px text-xs bg-transparent transition-colors whitespace-nowrap text-text-muted hover:text-text-secondary ${
+                                        className={`relative h-full -mb-px text-xs bg-transparent transition-colors whitespace-nowrap text-muted-foreground hover:text-foreground ${
                                             isActive
                                                 ? 'text-white font-medium after:content-[""] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-px after:bg-white'
                                                 : 'font-normal'
@@ -95,7 +95,7 @@ const TablePanel = ({
                                             className={`relative h-full -mb-px text-xs transition-colors ${
                                                 activeConfigurator === btn.id
                                                     ? 'text-white font-medium after:content-[""] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-px after:bg-white'
-                                                    : 'text-text-muted hover:text-text-secondary font-normal'
+                                                    : 'text-muted-foreground hover:text-foreground font-normal'
                                             }`}
                                         >
                                             {btn.label}
@@ -112,15 +112,15 @@ const TablePanel = ({
                             <LayoutGrid
                                 onClick={() => onViewChange('grid')}
                                 className={`w-4 h-4 cursor-pointer transition-colors ${activeView === 'grid'
-                                    ? 'text-text-primary'
-                                    : 'text-text-muted hover:text-text-secondary'
+                                    ? 'text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             />
                             <List
                                 onClick={() => onViewChange('list')}
                                 className={`w-4 h-4 cursor-pointer transition-colors ${activeView === 'list'
-                                    ? 'text-text-primary'
-                                    : 'text-text-muted hover:text-text-secondary'
+                                    ? 'text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             />
                         </div>

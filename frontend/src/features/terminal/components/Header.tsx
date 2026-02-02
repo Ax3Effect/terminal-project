@@ -45,7 +45,7 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
     const isExecutionActive = activeTab === 'factory' || EXECUTION_SUBMENU.some(item => item.id === activeTab);
 
     return (
-        <header className="w-full h-12 min-h-12 flex items-center justify-between px-4 bg-bg-secondary sticky top-0 z-50">
+        <header className="w-full h-12 min-h-12 flex items-center justify-between px-4 bg-background sticky top-0 z-50">
             {/* Left: Brand */}
             <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold tracking-wide text-foreground">
@@ -63,8 +63,8 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
                                 <button
                                     onClick={() => setShowExecutionDropdown(!showExecutionDropdown)}
                                     className={`px-4 h-full flex items-center gap-1 text-xs font-medium tracking-wide transition-colors border-b-2 ${isExecutionActive
-                                        ? 'text-text-primary border-text-muted'
-                                        : 'text-text-muted border-transparent hover:text-text-secondary'
+                                        ? 'text-foreground border-text-muted'
+                                        : 'text-muted-foreground border-transparent hover:text-foreground'
                                         }`}
                                 >
                                     {item.label}
@@ -73,15 +73,15 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
 
                                 {/* Dropdown Menu */}
                                 {showExecutionDropdown && (
-                                    <div className="absolute top-full left-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl overflow-hidden min-w-[200px] z-[100]">
+                                    <div className="absolute top-full left-0 mt-1 bg-popover border border-border rounded-lg shadow-xl overflow-hidden min-w-[200px] z-[100]">
                                         {EXECUTION_SUBMENU.map((subItem) => (
                                             <Link
                                                 key={subItem.id}
                                                 to={TAB_PATHS[subItem.id] ?? '/execution'}
                                                 onClick={() => setShowExecutionDropdown(false)}
-                                                className={`block w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-bg-hover transition-colors ${activeTab === subItem.id
-                                                    ? 'text-brand-400 bg-bg-hover'
-                                                    : 'text-text-secondary'
+                                                className={`block w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-accent transition-colors ${activeTab === subItem.id
+                                                    ? 'text-primary bg-accent'
+                                                    : 'text-foreground'
                                                     }`}
                                             >
                                                 {subItem.label}
@@ -99,8 +99,8 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
                             key={item.id}
                             to={TAB_PATHS[item.id] ?? '/trade'}
                             className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === item.id
-                                ? 'text-text-primary border-text-muted'
-                                : 'text-text-muted border-transparent hover:text-text-secondary'
+                                ? 'text-foreground border-text-muted'
+                                : 'text-muted-foreground border-transparent hover:text-foreground'
                                 }`}
                         >
                             {item.label}
@@ -112,8 +112,8 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
                 <Link
                     to={TAB_PATHS.keys}
                     className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === 'keys'
-                        ? 'text-text-primary border-text-muted'
-                        : 'text-text-muted border-transparent hover:text-text-secondary'
+                        ? 'text-foreground border-text-muted'
+                        : 'text-muted-foreground border-transparent hover:text-foreground'
                         }`}
                 >
                     Keys
@@ -126,7 +126,7 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
 
                 <button
                     onClick={onLogout}
-                    className="group flex items-center gap-2 rounded-xl text-2xs text-text-muted hover:text-white transition-colors px-3 py-1.5 bg-input hover:bg-white/10"
+                    className="group flex items-center gap-2 rounded-xl text-2xs text-muted-foreground hover:text-white transition-colors px-3 py-1.5 bg-input hover:bg-white/10"
                 >
                     <span>DISCONNECT</span>
                 </button>

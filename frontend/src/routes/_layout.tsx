@@ -15,7 +15,7 @@ export const Route = createFileRoute("/_layout")({
 
 function Layout() {
   return (
-    <main className="min-h-screen bg-bg-primary">
+    <main className="min-h-screen bg-card">
       <Outlet />
     </main>
   )

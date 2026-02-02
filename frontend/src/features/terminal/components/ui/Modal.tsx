@@ -48,7 +48,7 @@ const Modal = ({
             <div
                 className={`
                     relative z-[101] w-full ${width} 
-                    bg-bg-dropdown border border-border rounded-xl shadow-2xl 
+                    bg-popover border border-border rounded-xl shadow-2xl 
                     flex flex-col max-h-[90vh] overflow-hidden
                     animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200
                     ${className}
@@ -57,14 +57,14 @@ const Modal = ({
                 aria-modal="true"
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-dropdown shrink-0">
-                    <div className="text-lg font-bold text-text-primary tracking-wide">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-popover shrink-0">
+                    <div className="text-lg font-bold text-foreground tracking-wide">
                         {title}
                     </div>
 
                     <button
                         onClick={onClose}
-                        className="p-1.5 rounded-md text-text-muted hover:text-white hover:bg-bg-hover transition-colors group"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-white hover:bg-accent transition-colors group"
                         aria-label="Close modal"
                     >
                         <X className="w-5 h-5 transition-transform group-hover:rotate-90 group-active:scale-95" />

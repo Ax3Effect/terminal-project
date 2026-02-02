@@ -59,11 +59,11 @@ const getLifecycleBadge = (status?: string) => {
         case 'paused':
             return { label: 'Paused', className: 'bg-accent-yellow/10 text-accent-yellow' };
         case 'archived':
-            return { label: 'Archived', className: 'bg-bg-input text-text-muted' };
+            return { label: 'Archived', className: 'bg-input text-muted-foreground' };
         case 'error':
             return { label: 'Error', className: 'bg-red-900/30 text-red-400' };
         default:
-            return { label: 'Draft', className: 'bg-bg-input text-text-secondary' };
+            return { label: 'Draft', className: 'bg-input text-foreground' };
     }
 };
 
@@ -131,19 +131,19 @@ const StrategyList = () => {
     };
 
     return (
-        <div className="bg-bg-primary border border-border rounded-xl overflow-hidden">
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
                 <div>
                     <h3 className="text-sm font-bold text-white">Strategy List</h3>
-                    <p className="text-2xs text-text-muted">Monitor and control running strategies.</p>
+                    <p className="text-2xs text-muted-foreground">Monitor and control running strategies.</p>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-text-muted">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span>{strategies.length} total</span>
                     <Button
                         variant="ghost"
                         size="icon-sm"
                         onClick={loadStrategies}
-                        className="p-1.5 text-text-muted hover:text-brand-400"
+                        className="p-1.5 text-muted-foreground hover:text-primary"
                         disabled={refreshing}
                         title="Refresh"
                     >
@@ -162,18 +162,18 @@ const StrategyList = () => {
             {isLoading ? (
                 <div className="p-6 space-y-3">
                     {[1, 2, 3].map((idx) => (
-                        <div key={idx} className="h-10 bg-bg-input rounded-lg animate-pulse" />
+                        <div key={idx} className="h-10 bg-input rounded-lg animate-pulse" />
                     ))}
                 </div>
             ) : strategies.length === 0 ? (
-                <div className="p-8 text-center text-text-muted text-sm">
+                <div className="p-8 text-center text-muted-foreground text-sm">
                     No strategies deployed yet.
                 </div>
             ) : (
                 <div className="overflow-x-auto">
                     <table className="w-full table-fixed">
                         <thead>
-                            <tr className="text-xs text-text-muted uppercase tracking-wide border-b border-border">
+                            <tr className="text-xs text-muted-foreground uppercase tracking-wide border-b border-border">
                                 <th className="text-left px-5 py-2 w-[24%]">Strategy</th>
                                 <th className="text-left px-4 py-2 w-[16%]">Exchange</th>
                                 <th className="text-left px-4 py-2 w-[16%]">Market</th>
@@ -192,7 +192,7 @@ const StrategyList = () => {
                                 const pnlPercent = strategy.pnl?.percent ?? '';
                                 const pnlPositive = strategy.pnl?.isPositive ?? false;
                                 return (
-                                    <tr key={strategy.id} className="hover:bg-bg-hover/30 transition-colors">
+                                    <tr key={strategy.id} className="hover:bg-accent/30 transition-colors">
                                         <td className="px-5 py-3">
                                             <div className="text-sm font-semibold text-white">{strategy.name}</div>
                                             {strategy.errorMessage && (
@@ -201,10 +201,10 @@ const StrategyList = () => {
                                                 </div>
                                             )}
                                         </td>
-                                        <td className="px-4 py-3 text-sm text-text-secondary">
+                                        <td className="px-4 py-3 text-sm text-foreground">
                                             {strategy.exchangeName ?? strategy.exchangeSlug ?? '—'}
                                         </td>
-                                        <td className="px-4 py-3 text-sm text-text-secondary">{strategy.market}</td>
+                                        <td className="px-4 py-3 text-sm text-foreground">{strategy.market}</td>
                                         <td className="px-4 py-3">
                                             <div className="flex items-center gap-2">
                                                 <span className={`w-2 h-2 rounded-full ${heartbeatTone}`} />
@@ -217,9 +217,9 @@ const StrategyList = () => {
                                             <div className={`text-sm font-semibold ${pnlPositive ? 'text-long' : 'text-short'}`}>
                                                 {pnl}
                                             </div>
-                                            <div className="text-2xs text-text-muted">{pnlPercent}</div>
+                                            <div className="text-2xs text-muted-foreground">{pnlPercent}</div>
                                         </td>
-                                        <td className="px-4 py-3 text-right text-sm text-text-secondary">
+                                        <td className="px-4 py-3 text-right text-sm text-foreground">
                                             {strategy.uptime || '—'}
                                         </td>
                                         <td className="px-4 py-3 text-right">
@@ -227,7 +227,7 @@ const StrategyList = () => {
                                                 <Button
                                                     onClick={() => handleStop(strategy.id)}
                                                     disabled={actionId === strategy.id}
-                                                    className="px-3 py-1.5 text-xs bg-bg-input hover:bg-bg-hover text-text-secondary"
+                                                    className="px-3 py-1.5 text-xs bg-input hover:bg-accent text-foreground"
                                                 >
                                                     <Pause className="w-3.5 h-3.5 mr-1" />
                                                     Stop
@@ -236,7 +236,7 @@ const StrategyList = () => {
                                                 <Button
                                                     onClick={() => handleStart(strategy.id)}
                                                     disabled={actionId === strategy.id || strategy.lifecycleStatus === 'archived'}
-                                                    className="px-3 py-1.5 text-xs bg-brand-500 text-black hover:bg-brand-400"
+                                                    className="px-3 py-1.5 text-xs bg-primary text-black hover:bg-brand-400"
                                                 >
                                                     <Play className="w-3.5 h-3.5 mr-1" />
                                                     Start

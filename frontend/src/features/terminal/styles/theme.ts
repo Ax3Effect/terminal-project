@@ -1,29 +1,24 @@
 export const colors = {
   brand: {
-    50: "#f0fdf4",
-    100: "#dcfce7",
-    400: "#4ade80",
-    500: "#22c55e",
-    600: "#16a34a",
-    900: "#14532d",
-    950: "#2cd071ff",
-  },
-  dark: {
-    900: "#d20d0dff",
-    800: "#17201bff",
-    700: "#0b0c10ff",
-    950: "#181010ff",
+    50: "oklch(0.98 0.02 132)",
+    100: "oklch(0.95 0.04 132)",
+    400: "oklch(0.77 0.20 131)",
+    500: "oklch(0.65 0.18 132)",
+    600: "oklch(0.60 0.16 132)",
+    900: "oklch(0.30 0.10 132)",
+    950: "oklch(0.20 0.08 132)",
   },
   bg: {
-    primary: "rgba(16,16,16,1)",
-    secondary: "rgba(12, 12, 12, 1)",
-    tertiary: "#2a2a2a",
-    dropdown: "#252525ff",
-    input: "#181818",
-    hover: "#1a1a1a",
-    hoverAlt: "#1e1e1e",
-    border: "#2525256d",
-    dark: "#0e0e0e",
+    primary: "#101010",     // original black for TradingView
+    secondary: "#0c0c0c",
+    dropdown: "#252525",
+  },
+  text: {
+    primary: "#f5f5f5",     // oklch(0.985 0 0) ≈ foreground
+    muted: "#a3a3a3",       // oklch(0.708 0 0) ≈ muted-foreground
+  },
+  border: {
+    DEFAULT: "rgba(255,255,255,0.1)", // oklch(1 0 0 / 10%) ≈ border
   },
   long: {
     DEFAULT: "#2EBD85",
@@ -31,17 +26,6 @@ export const colors = {
   },
   short: {
     DEFAULT: "#F6465D",
-  },
-  text: {
-    primary: "#ffffff",
-    secondary: "#e5e5e5",
-    tertiary: "#f0f0f0",
-    muted: "#6b7280",
-  },
-  border: {
-    DEFAULT: "#1b1b1bff",
-    subtle: "#222222",
-    dark: "#1a1a1a",
   },
   accent: {
     yellow: "#eab308",

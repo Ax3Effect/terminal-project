@@ -195,15 +195,15 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Header row */}
         <div className="flex items-center gap-1 px-3 pt-2 pb-1 shrink-0">
-          <span className="text-2xs font-semibold text-text-muted mr-2">FUNDING RATE</span>
+          <span className="text-2xs font-semibold text-muted-foreground mr-2">FUNDING RATE</span>
           {rangeButtons.map((btn) => (
             <button
               key={btn.value}
               onClick={() => setRangeDays(btn.value)}
               className={`px-2 py-0.5 rounded text-2xs font-semibold transition-colors ${
                 rangeDays === btn.value
-                  ? 'bg-brand-500/15 text-brand-400'
-                  : 'text-text-muted hover:text-text-secondary'
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {btn.label}
@@ -214,11 +214,11 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
         {/* Chart */}
         <div className="flex-1 min-h-0">
           {loading ? (
-            <div className="h-full flex items-center justify-center text-text-muted text-xs">
+            <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
               Loading funding data...
             </div>
           ) : !merged.length ? (
-            <div className="h-full flex items-center justify-center text-text-muted text-xs">
+            <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
               No funding data available
             </div>
           ) : (
@@ -287,12 +287,12 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
           { name: exchangeB.name, color: colors.accent.yellow, stats: statsB },
         ].map((ex) => (
           <div key={ex.name}>
-            <div className="text-3xs font-semibold text-text-muted mb-0.5 flex items-center gap-1">
+            <div className="text-3xs font-semibold text-muted-foreground mb-0.5 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: ex.color }} />
               {ex.name}
             </div>
             <div className="flex justify-between text-3xs leading-tight">
-              <span className="text-text-muted">Avg APR</span>
+              <span className="text-muted-foreground">Avg APR</span>
               <span className={`font-semibold tabular-nums ${ex.stats.apr >= 0 ? 'text-long' : 'text-short'}`}>{fmtApr(ex.stats.apr)}</span>
             </div>
           </div>
@@ -301,16 +301,16 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
         <div className="h-px bg-border" />
 
         <div>
-          <div className="text-3xs font-bold text-text-muted mb-0.5">BACKTEST ${backtest.notional}</div>
+          <div className="text-3xs font-bold text-muted-foreground mb-0.5">BACKTEST ${backtest.notional}</div>
           <div className="flex justify-between text-3xs leading-tight">
-            <span className="text-text-muted">Net PnL</span>
+            <span className="text-muted-foreground">Net PnL</span>
             <span className={`font-semibold tabular-nums ${backtest.netPnl >= 0 ? 'text-long' : 'text-short'}`}>{fmtUsd(backtest.netPnl)}</span>
           </div>
           <div className="flex justify-between text-3xs leading-tight">
-            <span className="text-text-muted">Net APR</span>
+            <span className="text-muted-foreground">Net APR</span>
             <span className={`font-semibold tabular-nums ${backtest.netApr >= 0 ? 'text-long' : 'text-short'}`}>{fmtApr(backtest.netApr)}</span>
           </div>
-          <div className="text-3xs text-text-muted mt-0.5 leading-tight">Short high, long low</div>
+          <div className="text-3xs text-muted-foreground mt-0.5 leading-tight">Short high, long low</div>
         </div>
       </div>
     </div>

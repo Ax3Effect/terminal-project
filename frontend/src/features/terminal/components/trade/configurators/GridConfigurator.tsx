@@ -343,7 +343,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                 <button
                     key={p}
                     onClick={() => (side === 'low' ? setPctLow(p) : setPctHigh(p))}
-                    className="text-2xs text-text-muted hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-hover transition-colors"
+                    className="text-2xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-accent transition-colors"
                 >
                     {p}%
                 </button>
@@ -357,7 +357,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                 <button
                     key={p}
                     onClick={() => setPctTp(p, dir)}
-                    className="text-2xs text-text-muted hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-hover transition-colors"
+                    className="text-2xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-accent transition-colors"
                 >
                     {p}%
                 </button>
@@ -383,10 +383,10 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
     const renderTotalAmountCol = () => (
         <div>
             <div className={cellLabel}>
-                <label className="text-2xs text-text-muted uppercase flex items-center gap-1">
+                <label className="text-2xs text-muted-foreground uppercase flex items-center gap-1">
                     Margin
                     {availableBalance != null && (
-                        <span className="text-text-muted font-normal normal-case">
+                        <span className="text-muted-foreground font-normal normal-case">
                             · Max: ${fmt(availableBalance)}
                         </span>
                     )}
@@ -394,7 +394,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
             </div>
             <div className={cellInput}>
                 <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                     <Input
                         type="number"
                         value={totalAmount}
@@ -405,7 +405,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {availableBalance != null && (
                         <button
                             onClick={() => setTotalAmount(String(availableBalance))}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs font-medium text-brand-500 hover:text-brand-400 transition-colors"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs font-medium text-primary hover:text-primary transition-colors"
                         >
                             MAX
                         </button>
@@ -413,7 +413,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                 </div>
             </div>
             <div className={cellPct}>
-                <span className="text-2xs text-text-muted">
+                <span className="text-2xs text-muted-foreground">
                     {lev}x · Notional: ${fmt(notional)}
                 </span>
             </div>
@@ -438,8 +438,8 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
             <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-3">
                     <div>
-                        <h3 className="text-sm font-medium text-text-primary">Grid Strategy</h3>
-                        <p className="text-2xs text-text-muted">Automated grid of limit orders</p>
+                        <h3 className="text-sm font-medium text-foreground">Grid Strategy</h3>
+                        <p className="text-2xs text-muted-foreground">Automated grid of limit orders</p>
                     </div>
                     {/* Mode toggle */}
                     <div className="flex items-center bg-input rounded-lg p-0.5 ml-2">
@@ -448,8 +448,8 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                                 key={m}
                                 onClick={() => setMode(m)}
                                 className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${mode === m
-                                    ? 'bg-bg-hover text-text-primary'
-                                    : 'text-text-muted hover:text-text-secondary'
+                                    ? 'bg-accent text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {m === 'bps' ? 'BPS' : 'Range'}
@@ -463,8 +463,8 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                                 key={d}
                                 onClick={() => setGridDirection(d)}
                                 className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${gridDirection === d
-                                    ? 'bg-bg-hover text-text-primary'
-                                    : 'text-text-muted hover:text-text-secondary'
+                                    ? 'bg-accent text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {d === 'long' ? 'Long' : d === 'short' ? 'Short' : 'Chop'}
@@ -473,7 +473,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     </div>
                     {/* Leverage */}
                     <div className="flex items-center gap-1.5 ml-1">
-                        <span className="text-2xs text-text-muted">Lev</span>
+                        <span className="text-2xs text-muted-foreground">Lev</span>
                         <Input
                             type="number"
                             value={leverage}
@@ -482,12 +482,12 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             max={100}
                             className="h-7 w-14 text-xs text-center bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
-                        <span className="text-2xs text-text-muted">x</span>
+                        <span className="text-2xs text-muted-foreground">x</span>
                     </div>
                 </div>
                 <button
                     onClick={onClose}
-                    className="p-1.5 hover:bg-bg-hover rounded-lg transition-colors text-text-muted hover:text-text-primary"
+                    className="p-1.5 hover:bg-accent rounded-lg transition-colors text-muted-foreground hover:text-foreground"
                 >
                     <X className="w-4 h-4" />
                 </button>
@@ -499,7 +499,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Asset */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Asset</label>
                         </div>
                         <div className={cellInput}>
                             <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
@@ -516,11 +516,11 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* BPS Step */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">BPS Step</label>
+                            <label className="text-2xs text-muted-foreground uppercase">BPS Step</label>
                         </div>
                         <div className={cellInput}>
                             <div className="relative">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">bps</span>
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">bps</span>
                                 <Input
                                     type="number"
                                     value={bpsStep}
@@ -550,14 +550,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* SL Long */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         SL Long{' '}
                                         <span className="text-short">{fmtPct(pctFromPrice(slLong))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={slLong} onChange={(e) => setSlLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -572,14 +572,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* SL Short */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         SL Short{' '}
                                         <span className="text-short">{fmtPct(pctFromPrice(slShort))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={slShort} onChange={(e) => setSlShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -596,14 +596,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* SL Long */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         SL Long{' '}
                                         <span className="text-short">{fmtPct(pctFromPrice(slLong))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={slLong} onChange={(e) => setSlLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -618,14 +618,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* TP Long */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         TP Long{' '}
                                         <span className="text-long">{fmtPct(pctFromPrice(tpLong))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={tpLong} onChange={(e) => setTpLong(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -642,14 +642,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* SL Short */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         SL Short{' '}
                                         <span className="text-short">{fmtPct(pctFromPrice(slShort))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={slShort} onChange={(e) => setSlShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -664,14 +664,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             {/* TP Short */}
                             <div>
                                 <div className={cellLabel}>
-                                    <label className="text-2xs text-text-muted uppercase">
+                                    <label className="text-2xs text-muted-foreground uppercase">
                                         TP Short{' '}
                                         <span className="text-long">{fmtPct(pctFromPrice(tpShort))}</span>
                                     </label>
                                 </div>
                                 <div className={cellInput}>
                                     <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                         <Input type="number" value={tpShort} onChange={(e) => setTpShort(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                                     </div>
                                 </div>
@@ -691,13 +691,13 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Deploy */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                            <label className="text-2xs text-muted-foreground uppercase invisible">Action</label>
                         </div>
                         <div className={cellInput}>
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
+                                className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>
@@ -711,7 +711,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Asset */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Asset</label>
                         </div>
                         <div className={cellInput}>
                             <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
@@ -728,14 +728,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Price Low */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">
+                            <label className="text-2xs text-muted-foreground uppercase">
                                 Price Low{' '}
                                 <span className="text-short">{fmtPct(pctFromPrice(priceLow))}</span>
                             </label>
                         </div>
                         <div className={cellInput}>
                             <div className="relative">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                 <Input type="number" value={priceLow} onChange={(e) => setPriceLow(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                             </div>
                         </div>
@@ -750,14 +750,14 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Price High */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">
+                            <label className="text-2xs text-muted-foreground uppercase">
                                 Price High{' '}
                                 <span className="text-long">{fmtPct(pctFromPrice(priceHigh))}</span>
                             </label>
                         </div>
                         <div className={cellInput}>
                             <div className="relative">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                 <Input type="number" value={priceHigh} onChange={(e) => setPriceHigh(e.target.value)} placeholder="0.00" className={`${inputClass} pl-6`} />
                             </div>
                         </div>
@@ -772,7 +772,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Grid Count */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase">Grid Count</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Grid Count</label>
                         </div>
                         <div className={cellInput}>
                             <Input type="number" value={gridCount} onChange={(e) => setGridCount(e.target.value)} min={2} max={100} className={inputClass} />
@@ -789,13 +789,13 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                     {/* Deploy */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                            <label className="text-2xs text-muted-foreground uppercase invisible">Action</label>
                         </div>
                         <div className={cellInput}>
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
+                                className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>
@@ -807,7 +807,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
             )}
 
             {/* Info row */}
-            <div className="mt-2 px-1 text-2xs text-text-muted">
+            <div className="mt-2 px-1 text-2xs text-muted-foreground">
                 {mode === 'bps' && currentPrice > 0 && (
                     <span>
                         Mid: ${fmt(currentPrice)}

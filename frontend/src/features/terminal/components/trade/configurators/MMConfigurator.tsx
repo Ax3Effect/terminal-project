@@ -34,12 +34,12 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
         <div className="p-4">
             <div className="flex items-center justify-between mb-4">
                 <div>
-                    <h3 className="text-sm font-medium text-text-primary">Market Making</h3>
-                    <p className="text-2xs text-text-muted">Provide liquidity with bid/ask spread</p>
+                    <h3 className="text-sm font-medium text-foreground">Market Making</h3>
+                    <p className="text-2xs text-muted-foreground">Provide liquidity with bid/ask spread</p>
                 </div>
                 <button
                     onClick={onClose}
-                    className="p-1.5 hover:bg-bg-hover rounded-lg transition-colors text-text-muted hover:text-text-primary"
+                    className="p-1.5 hover:bg-accent rounded-lg transition-colors text-muted-foreground hover:text-foreground"
                 >
                     <X className="w-4 h-4" />
                 </button>
@@ -48,7 +48,7 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
             <div className="grid grid-cols-5 gap-3">
                 {/* Asset */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Asset</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Asset</label>
                     <div className="flex items-center gap-2 px-3 h-9 bg-input border border-border rounded-lg">
                         {activeExchange?.logoFile && (
                             <img src={activeExchange.logoFile} alt="" className="w-4 h-4 rounded-full" />
@@ -59,7 +59,7 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
 
                 {/* Spread % */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Spread %</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Spread %</label>
                     <div className="relative">
                         <Input
                             type="number"
@@ -70,15 +70,15 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
                             placeholder="0.1"
                             className="h-9 text-sm text-right pr-6 bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">%</span>
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">%</span>
                     </div>
                 </div>
 
                 {/* Order Size */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Order Size</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Order Size</label>
                     <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                         <Input
                             type="number"
                             value={orderSize}
@@ -91,7 +91,7 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
 
                 {/* Levels */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase">Levels</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Levels</label>
                     <Input
                         type="number"
                         value={levels}
@@ -104,11 +104,11 @@ const MMConfigurator = ({ activeTicker, activeExchange, onClose }: MMConfigurato
 
                 {/* Deploy */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-text-muted uppercase invisible">Action</label>
+                    <label className="text-2xs text-muted-foreground uppercase invisible">Action</label>
                     <Button
                         onClick={handleDeploy}
                         disabled={!isValid || isDeploying}
-                        className="w-full h-9 bg-brand-500 hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-text-muted"
+                        className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                     >
                         {isDeploying ? 'Deploying...' : 'Deploy'}
                     </Button>

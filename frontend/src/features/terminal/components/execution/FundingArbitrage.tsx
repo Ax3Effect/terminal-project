@@ -134,12 +134,12 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
     const isValid = config.longExchange !== config.shortExchange && calculations.effectiveLeverage <= 10;
 
     return (
-        <div className="bg-bg-primary rounded-xl p-5">
+        <div className="bg-card rounded-xl p-5">
             {/* Header */}
             <div className="flex items-center justify-between mb-5">
                 <div>
-                    <h2 className="text-sm font-medium text-text-primary">Funding Arbitrage</h2>
-                    <p className="text-2xs text-text-muted mt-0.5">Auto-enter at optimal spread • Delta neutral funding capture</p>
+                    <h2 className="text-sm font-medium text-foreground">Funding Arbitrage</h2>
+                    <p className="text-2xs text-muted-foreground mt-0.5">Auto-enter at optimal spread • Delta neutral funding capture</p>
                 </div>
                 <div className="flex items-center gap-2">
                     <span className="text-2xs text-long bg-long/10 px-2 py-1 rounded-md flex items-center gap-1.5">
@@ -156,28 +156,28 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <div className="grid grid-cols-3 gap-3">
                         {/* Asset */}
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Asset</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Asset</label>
                             <div className="relative">
                                 <button
                                     onClick={() => setAssetDropdownOpen(!assetDropdownOpen)}
                                     className="w-full flex items-center justify-between px-3 py-2 bg-secondary border border-border rounded-lg text-sm font-medium"
                                 >
                                     <span>{config.asset}</span>
-                                    <ChevronDown className={`w-3.5 h-3.5 text-text-muted transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
+                                    <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${assetDropdownOpen ? 'rotate-180' : ''}`} />
                                 </button>
                                 {assetDropdownOpen && (
-                                    <div className="absolute top-full left-0 right-0 mt-1 bg-bg-dropdown border border-border rounded-lg shadow-xl z-30 max-h-64 overflow-y-auto">
-                                        <div className="sticky top-0 bg-bg-dropdown border-b border-border p-2">
+                                    <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-xl z-30 max-h-64 overflow-y-auto">
+                                        <div className="sticky top-0 bg-popover border-b border-border p-2">
                                             <input
                                                 value={assetSearch}
                                                 onChange={(event) => setAssetSearch(event.target.value)}
                                                 placeholder="Search markets"
-                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-text-primary placeholder:text-text-muted"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-foreground placeholder:text-muted-foreground"
                                             />
                                         </div>
                                         <div className="py-1">
                                             {!assetSearchValue && topAssets.length > 0 && (
-                                                <div className="px-3 py-1 text-2xs uppercase text-text-muted">Top Markets</div>
+                                                <div className="px-3 py-1 text-2xs uppercase text-muted-foreground">Top Markets</div>
                                             )}
                                             {!assetSearchValue && topAssets.map(asset => (
                                                 <button
@@ -187,17 +187,17 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                         setAssetDropdownOpen(false);
                                                         setAssetSearch('');
                                                     }}
-                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
+                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-accent transition-colors ${config.asset === asset ? 'text-primary bg-accent' : 'text-foreground'
                                                         }`}
                                                 >
                                                     {asset}/USD
                                                 </button>
                                             ))}
                                             {!assetSearchValue && (
-                                                <div className="px-3 py-1 text-2xs uppercase text-text-muted">All Markets</div>
+                                                <div className="px-3 py-1 text-2xs uppercase text-muted-foreground">All Markets</div>
                                             )}
                                             {filteredAssets.length === 0 && (
-                                                <div className="px-3 py-2 text-xs text-text-muted">No matches</div>
+                                                <div className="px-3 py-2 text-xs text-muted-foreground">No matches</div>
                                             )}
                                             {filteredAssets.map(asset => (
                                                 <button
@@ -207,7 +207,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                         setAssetDropdownOpen(false);
                                                         setAssetSearch('');
                                                     }}
-                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-bg-hover transition-colors ${config.asset === asset ? 'text-brand-400 bg-bg-hover' : 'text-text-secondary'
+                                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-accent transition-colors ${config.asset === asset ? 'text-primary bg-accent' : 'text-foreground'
                                                         }`}
                                                 >
                                                     {asset}/USD
@@ -221,7 +221,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
 
                         {/* Long Exchange */}
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Long Exchange</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Long Exchange</label>
                             <select
                                 value={config.longExchange}
                                 onChange={(e) => setConfig({ ...config, longExchange: e.target.value })}
@@ -235,7 +235,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
 
                         {/* Short Exchange */}
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Short Exchange</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Short Exchange</label>
                             <select
                                 value={config.shortExchange}
                                 onChange={(e) => setConfig({ ...config, shortExchange: e.target.value })}
@@ -258,22 +258,22 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                         return (
                             <div className="p-3 bg-secondary rounded-lg">
                                 <div className="flex items-center justify-between mb-2">
-                                    <span className="text-2xs text-text-muted uppercase">Backtest </span>
-                                    <span className="text-2xs text-text-muted">from ${config.positionSize.toLocaleString()}</span>
+                                    <span className="text-2xs text-muted-foreground uppercase">Backtest </span>
+                                    <span className="text-2xs text-muted-foreground">from ${config.positionSize.toLocaleString()}</span>
                                 </div>
                                 <div className="flex items-baseline gap-4">
                                     <div>
-                                        <span className="text-2xs text-text-muted mr-1">1D</span>
+                                        <span className="text-2xs text-muted-foreground mr-1">1D</span>
                                         <span className="text-sm font-semibold text-long tabular-nums">+${r1dUsd.toFixed(0)}</span>
-                                        <span className="text-2xs text-text-muted ml-1">({backtest.r1d}%)</span>
+                                        <span className="text-2xs text-muted-foreground ml-1">({backtest.r1d}%)</span>
                                     </div>
                                     <div>
-                                        <span className="text-2xs text-text-muted mr-1">7D</span>
+                                        <span className="text-2xs text-muted-foreground mr-1">7D</span>
                                         <span className="text-sm font-semibold text-long tabular-nums">+${r7dUsd.toFixed(0)}</span>
-                                        <span className="text-2xs text-text-muted ml-1">({backtest.r7d}%)</span>
+                                        <span className="text-2xs text-muted-foreground ml-1">({backtest.r7d}%)</span>
                                     </div>
                                     <div>
-                                        <span className="text-2xs text-text-muted mr-1">30D</span>
+                                        <span className="text-2xs text-muted-foreground mr-1">30D</span>
                                         <span className="text-base font-bold text-long tabular-nums">+${r30dUsd.toFixed(0)}</span>
                                         <span className="text-2xs text-long ml-1">({backtest.r30d}%)</span>
                                     </div>
@@ -285,9 +285,9 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     {/* Position Size & Parameters */}
                     <div className="grid grid-cols-3 gap-3">
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Position Size</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Position Size</label>
                             <div className="relative">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">$</span>
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
                                 <input
                                     type="number"
                                     value={config.positionSize}
@@ -297,14 +297,14 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     step={1000}
                                 />
                             </div>
-                            <p className="text-2xs text-text-muted flex items-center gap-1">
+                            <p className="text-2xs text-muted-foreground flex items-center gap-1">
                                 <Info className="w-3 h-3" />
-                                Cross-Lev: <span className={calculations.effectiveLeverage > 5 ? 'text-accent-yellow' : 'text-brand-400'}>{calculations.effectiveLeverage.toFixed(2)}x</span>
+                                Cross-Lev: <span className={calculations.effectiveLeverage > 5 ? 'text-accent-yellow' : 'text-primary'}>{calculations.effectiveLeverage.toFixed(2)}x</span>
                             </p>
                         </div>
 
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Target Leverage</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Target Leverage</label>
                             <div className="relative">
                                 <input
                                     type="number"
@@ -315,12 +315,12 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     max={10}
                                     step={0.5}
                                 />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">x</span>
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">x</span>
                             </div>
                         </div>
 
                         <div className="space-y-1.5">
-                            <label className="text-2xs text-text-muted uppercase">Stop Loss</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Stop Loss</label>
                             <div className="relative">
                                 <input
                                     type="number"
@@ -331,9 +331,9 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                     max={50}
                                     step={0.5}
                                 />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-text-muted">%</span>
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">%</span>
                             </div>
-                            <p className="text-2xs text-text-muted flex items-center gap-1">
+                            <p className="text-2xs text-muted-foreground flex items-center gap-1">
                                 <ShieldAlert className="w-3 h-3" />
                                 Max loss: <span className="text-short">-${calculations.stopLossValue.toLocaleString()}</span>
                             </p>
@@ -353,7 +353,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 <div className="col-span-3 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
 
-                        <span className="text-2xs text-text-muted uppercase">Account Balances</span>
+                        <span className="text-2xs text-muted-foreground uppercase">Account Balances</span>
                     </div>
 
                     {/* Long Account */}
@@ -365,11 +365,11 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
-                                <p className="text-text-muted">Equity</p>
+                                <p className="text-muted-foreground">Equity</p>
                                 <p className="font-medium tabular-nums">${(longEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
-                                <p className="text-text-muted">Funding</p>
+                                <p className="text-muted-foreground">Funding</p>
                                 <p className="tabular-nums">{longRates.fundingInterval} @ {longRates.avgRate}%</p>
                             </div>
                         </div>
@@ -384,20 +384,20 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-2xs">
                             <div>
-                                <p className="text-text-muted">Equity</p>
+                                <p className="text-muted-foreground">Equity</p>
                                 <p className="font-medium tabular-nums">${(shortEx?.equity ?? 0).toLocaleString()}</p>
                             </div>
                             <div>
-                                <p className="text-text-muted">Funding</p>
+                                <p className="text-muted-foreground">Funding</p>
                                 <p className="tabular-nums">{shortRates.fundingInterval} @ {shortRates.avgRate}%</p>
                             </div>
                         </div>
                     </div>
 
                     {/* Combined */}
-                    <div className="p-3 bg-brand-500/10 rounded-lg border border-brand-500/20">
-                        <p className="text-2xs text-text-muted mb-1">Combined Equity</p>
-                        <p className="text-lg font-semibold text-brand-400">${calculations.totalEquity.toLocaleString()}</p>
+                    <div className="p-3 bg-primary/10 rounded-lg border border-primary/20">
+                        <p className="text-2xs text-muted-foreground mb-1">Combined Equity</p>
+                        <p className="text-lg font-semibold text-primary">${calculations.totalEquity.toLocaleString()}</p>
                     </div>
                 </div>
 
@@ -405,32 +405,32 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                 <div className="col-span-4 space-y-3">
                     <div className="flex items-center gap-2 mb-2">
 
-                        <span className="text-2xs text-text-muted uppercase">Funding Projections</span>
+                        <span className="text-2xs text-muted-foreground uppercase">Funding Projections</span>
                     </div>
 
                     {/* Spread Analysis */}
                     <div className="p-3 bg-secondary rounded-lg">
-                        <p className="text-2xs text-text-muted mb-2">Spread Analysis</p>
+                        <p className="text-2xs text-muted-foreground mb-2">Spread Analysis</p>
                         <div className="space-y-2 text-2xs">
                             <div className="flex justify-between">
-                                <span className="text-text-muted">Current Spread:</span>
+                                <span className="text-muted-foreground">Current Spread:</span>
                                 <span className={`font-medium ${calculations.currentSpread < 0.15 ? 'text-long' : 'text-accent-yellow'}`}>
                                     {calculations.currentSpread.toFixed(2)}%
                                 </span>
                             </div>
                             <div className="flex justify-between">
-                                <span className="text-text-muted">Optimal Entry:</span>
+                                <span className="text-muted-foreground">Optimal Entry:</span>
                                 <span className="text-long font-medium">&lt; {calculations.optimalEntry.toFixed(2)}%</span>
                             </div>
                             <div className="flex justify-between">
-                                <span className="text-text-muted">Entry Range:</span>
-                                <span className="text-text-secondary">0.10% - 0.30%</span>
+                                <span className="text-muted-foreground">Entry Range:</span>
+                                <span className="text-foreground">0.10% - 0.30%</span>
                             </div>
                         </div>
                         <div className="mt-2 pt-2 border-t border-border">
                             <div className="flex items-center gap-2">
-                                <Clock className="w-3 h-3 text-text-muted" />
-                                <span className="text-2xs text-text-muted">Strategy waits for &lt;0.12% spread</span>
+                                <Clock className="w-3 h-3 text-muted-foreground" />
+                                <span className="text-2xs text-muted-foreground">Strategy waits for &lt;0.12% spread</span>
                             </div>
                         </div>
                     </div>
@@ -439,19 +439,19 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <div className="grid grid-cols-2 gap-3">
                         <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
-                                <Zap className="w-3.5 h-3.5 text-brand-500" />
-                                <p className="text-2xs text-text-muted">Daily Funding</p>
+                                <Zap className="w-3.5 h-3.5 text-primary" />
+                                <p className="text-2xs text-muted-foreground">Daily Funding</p>
                             </div>
                             <p className="text-sm font-semibold text-long tabular-nums">+${calculations.dailyFundingIncome.toFixed(2)}</p>
-                            <p className="text-2xs text-text-muted tabular-nums">~${(calculations.monthlyFundingIncome).toFixed(0)}/mo</p>
+                            <p className="text-2xs text-muted-foreground tabular-nums">~${(calculations.monthlyFundingIncome).toFixed(0)}/mo</p>
                         </div>
                         <div className="p-3 bg-secondary rounded-lg">
                             <div className="flex items-center gap-1.5 mb-2">
                                 <TrendingUp className="w-3.5 h-3.5 text-long" />
-                                <p className="text-2xs text-text-muted">Est. APR</p>
+                                <p className="text-2xs text-muted-foreground">Est. APR</p>
                             </div>
-                            <p className="text-sm font-semibold text-brand-400 tabular-nums">{calculations.annualizedAPR.toFixed(1)}%</p>
-                            <p className="text-2xs text-text-muted">annualized</p>
+                            <p className="text-sm font-semibold text-primary tabular-nums">{calculations.annualizedAPR.toFixed(1)}%</p>
+                            <p className="text-2xs text-muted-foreground">annualized</p>
                         </div>
                     </div>
 
@@ -459,7 +459,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-brand-500 hover:bg-brand-600 disabled:bg-secondary disabled:text-text-muted text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-primary hover:bg-brand-600 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
                         <Play className="w-4 h-4" />
                         Deploy Strategy
@@ -484,7 +484,7 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
     if (exchangeAccounts.length === 0) {
         return (
             <div className="page-container">
-                <div className="bg-bg-primary border border-border rounded-xl p-6 text-center text-sm text-text-muted">
+                <div className="bg-card border border-border rounded-xl p-6 text-center text-sm text-muted-foreground">
                     Connect an exchange to configure this strategy.
                 </div>
             </div>
@@ -550,7 +550,7 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                         <div className="overflow-auto flex-1">
                             <table className="w-full text-left">
                                 <thead className="sticky top-0 z-10">
-                                    <tr className="bg-secondary text-2xs uppercase text-text-muted font-medium">
+                                    <tr className="bg-secondary text-2xs uppercase text-muted-foreground font-medium">
                                         <th className="px-6 py-3">Asset</th>
                                         <th className="px-6 py-3">Exchanges</th>
                                         <th className="px-6 py-3 text-right">Position</th>
@@ -569,23 +569,23 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                                         const shortEx = exchangeAccounts.find(e => e.id === strategy.config.shortExchange);
 
                                         return (
-                                            <tr key={strategy.id} className="hover:bg-bg-hover/50 transition-colors">
+                                            <tr key={strategy.id} className="hover:bg-accent/50 transition-colors">
                                                 <td className="px-6 py-4">
                                                     <div className="flex items-center gap-2">
                                                         <div className={`w-2 h-2 rounded-full ${strategy.status === 'running' ? 'bg-long' :
-                                                            strategy.status === 'waiting' ? 'bg-brand-500 animate-pulse' :
+                                                            strategy.status === 'waiting' ? 'bg-primary animate-pulse' :
                                                                 strategy.status === 'paused' ? 'bg-accent-yellow' : 'bg-short'
                                                             }`} />
                                                         <span className="font-semibold text-sm">{strategy.config.asset}/USD</span>
                                                         {strategy.status === 'waiting' && (
-                                                            <span className="text-2xs text-brand-400 bg-brand-500/10 px-1.5 py-0.5 rounded">Waiting</span>
+                                                            <span className="text-2xs text-primary bg-primary/10 px-1.5 py-0.5 rounded">Waiting</span>
                                                         )}
                                                     </div>
                                                 </td>
                                                 <td className="px-6 py-4">
                                                     <div className="flex items-center gap-1.5">
                                                         <img src={longEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
-                                                        <span className="text-2xs text-text-muted">⇄</span>
+                                                        <span className="text-2xs text-muted-foreground">⇄</span>
                                                         <img src={shortEx?.logoFile} alt="" className="w-4 h-4 rounded-full" />
                                                     </div>
                                                 </td>
@@ -616,18 +616,18 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                                                     </span>
                                                 </td>
                                                 <td className="px-6 py-4 text-right">
-                                                    <span className="text-xs text-brand-400 tabular-nums">{strategy.nextFunding}</span>
+                                                    <span className="text-xs text-primary tabular-nums">{strategy.nextFunding}</span>
                                                 </td>
                                                 <td className="px-6 py-4 text-right">
-                                                    <span className="text-xs text-text-muted tabular-nums">{strategy.uptime}</span>
+                                                    <span className="text-xs text-muted-foreground tabular-nums">{strategy.uptime}</span>
                                                 </td>
                                                 <td className="px-6 py-4">
                                                     <div className="flex items-center justify-center gap-1">
                                                         <button
                                                             onClick={() => handleToggle(strategy.id)}
                                                             className={`p-1.5 rounded-lg transition-colors ${strategy.status === 'running'
-                                                                ? 'hover:bg-accent-yellow/10 text-text-muted hover:text-accent-yellow'
-                                                                : 'hover:bg-long/10 text-text-muted hover:text-long'
+                                                                ? 'hover:bg-accent-yellow/10 text-muted-foreground hover:text-accent-yellow'
+                                                                : 'hover:bg-long/10 text-muted-foreground hover:text-long'
                                                                 }`}
                                                             disabled={strategy.status === 'waiting'}
                                                         >
@@ -635,7 +635,7 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                                                         </button>
                                                         <button
                                                             onClick={() => handleRemove(strategy.id)}
-                                                            className="p-1.5 hover:bg-short/10 rounded-lg transition-colors text-text-muted hover:text-short"
+                                                            className="p-1.5 hover:bg-short/10 rounded-lg transition-colors text-muted-foreground hover:text-short"
                                                         >
                                                             <X className="w-4 h-4" />
                                                         </button>
@@ -650,9 +650,9 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                             {strategies.length === 0 && (
                                 <div className="flex items-center justify-center py-16">
                                     <div className="text-center">
-                                        <Shield className="w-12 h-12 text-text-muted mx-auto mb-3" />
-                                        <p className="text-sm text-text-secondary">No active strategies</p>
-                                        <p className="text-2xs text-text-muted">Deploy a strategy to start funding arbitrage</p>
+                                        <Shield className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                                        <p className="text-sm text-foreground">No active strategies</p>
+                                        <p className="text-2xs text-muted-foreground">Deploy a strategy to start funding arbitrage</p>
                                     </div>
                                 </div>
                             )}
@@ -660,11 +660,11 @@ const FundingArbitrage = ({ exchangeAccounts }: FundingArbitrageProps) => {
                     )}
 
                     {activeTab === 'history' && (
-                        <div className="p-6 text-center text-text-muted text-sm">No historical data available.</div>
+                        <div className="p-6 text-center text-muted-foreground text-sm">No historical data available.</div>
                     )}
 
                     {activeTab === 'logs' && (
-                        <div className="p-6 text-center text-text-muted text-sm">Funding events will appear here.</div>
+                        <div className="p-6 text-center text-muted-foreground text-sm">Funding events will appear here.</div>
                     )}
                 </TablePanel>
             </div>

@@ -345,12 +345,12 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                 </div>
 
                 {strategies.length === 0 ? (
-                    <div className="bg-bg-primary border border-border rounded-xl p-12 text-center">
+                    <div className="bg-card border border-border rounded-xl p-12 text-center">
                         <div className="w-20 h-20 mx-auto mb-6 rounded-xl bg-input flex items-center justify-center border border-border">
-                            <Cpu className="w-10 h-10 text-text-muted" />
+                            <Cpu className="w-10 h-10 text-muted-foreground" />
                         </div>
                         <h3 className="text-xl font-bold text-white mb-2">No Strategy Templates</h3>
-                        <p className="text-text-muted text-sm mb-8 max-w-md mx-auto">
+                        <p className="text-muted-foreground text-sm mb-8 max-w-md mx-auto">
                             Strategy templates will appear here when available. Check back later.
                         </p>
                     </div>
@@ -360,20 +360,20 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                             {strategies.map((strat) => (
                                 <div
                                     key={strat.id}
-                                    className="bg-bg-primary border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group flex flex-col"
+                                    className="bg-card border border-border rounded-xl overflow-hidden hover:border-border-subtle transition-colors group flex flex-col"
                                 >
                                     <div className="p-6 flex flex-col flex-1">
                                         {/* Title & Subtitle */}
                                         <h3 className="text-lg font-bold text-white mb-1">{strat.title}</h3>
-                                        <div className="text-xs text-brand-400 mb-4">{strat.subtitle}</div>
+                                        <div className="text-xs text-primary mb-4">{strat.subtitle}</div>
 
                                         {/* Description */}
-                                        <p className="text-sm text-text-muted mb-6 flex-1">{strat.description}</p>
+                                        <p className="text-sm text-muted-foreground mb-6 flex-1">{strat.description}</p>
 
                                         {/* CTA Button */}
                                         <button
                                             onClick={() => setShowWizard(strat)}
-                                            className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
+                                            className="w-full py-3 bg-primary hover:bg-brand-400 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
                                         >
                                             Configure <ChevronRight className="w-4 h-4" />
                                         </button>
@@ -409,7 +409,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
     };
 
     return (
-        <div className="h-screen bg-bg-primary text-white   flex flex-col overflow-hidden">
+        <div className="h-screen bg-card text-white   flex flex-col overflow-hidden">
             {/* Header with Nav and Logo */}
             <Header
                 activeTab={activeTab}
@@ -418,7 +418,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
             />
 
             {/* Main Content Area */}
-            <main className="flex-1 bg-bg-primary relative overflow-hidden flex flex-col">
+            <main className="flex-1 bg-card relative overflow-hidden flex flex-col">
                 <div className={getContainerClasses()}>
                     {renderContent()}
                 </div>
@@ -426,12 +426,12 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
 
             {/* Strategy Wizard Modal */}
             {showWizard && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-primary/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-                    <div className="bg-bg-primary border border-border rounded-xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-card/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
+                    <div className="bg-card border border-border rounded-xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
                         <div className="p-6 border-b border-border flex justify-between items-center">
                             <div>
                                 <h3 className="text-xl font-bold text-white">{showWizard.title}</h3>
-                                <p className="text-xs text-text-muted">{showWizard.subtitle}</p>
+                                <p className="text-xs text-muted-foreground">{showWizard.subtitle}</p>
                             </div>
 
                         </div>
@@ -441,7 +441,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Exchange</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">Exchange</label>
                                     <Select
                                         value={wizardExchange}
                                         onValueChange={(value) => {
@@ -463,7 +463,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                     </Select>
                                 </div>
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">API Credential</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">API Credential</label>
                                     <Select
                                         value={wizardCredentialId || undefined}
                                         onValueChange={(value) => setWizardCredentialId(value)}
@@ -483,7 +483,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                     </Select>
                                 </div>
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Market</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">Market</label>
                                     <Popover open={wizardMarketOpen} onOpenChange={setWizardMarketOpen}>
                                         <PopoverTrigger asChild>
                                             <Button
@@ -493,13 +493,13 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                                 aria-expanded={wizardMarketOpen}
                                                 className="w-full h-10 justify-between bg-input border-border text-white rounded-xl px-3 text-sm font-normal hover:bg-input hover:text-white"
                                             >
-                                                <span className={`truncate ${wizardMarket ? 'text-white' : 'text-text-muted'}`}>
+                                                <span className={`truncate ${wizardMarket ? 'text-white' : 'text-muted-foreground'}`}>
                                                     {wizardMarket || (wizardLoading ? 'Loading markets...' : 'Select market')}
                                                 </span>
-                                                <ChevronsUpDown className="h-4 w-4 shrink-0 text-text-muted opacity-100" />
+                                                <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground opacity-100" />
                                             </Button>
                                         </PopoverTrigger>
-                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0 bg-bg-dropdown border-border">
+                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0 bg-popover border-border">
                                             <Command className="bg-transparent text-white">
                                                 <CommandInput placeholder="Search markets" />
                                                 <CommandList>
@@ -516,7 +516,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                                                         setWizardMarket(value);
                                                                         setWizardMarketOpen(false);
                                                                     }}
-                                                                    className="text-text-secondary data-[selected=true]:bg-bg-hover data-[selected=true]:text-brand-400"
+                                                                    className="text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-primary"
                                                                 >
                                                                     <Check
                                                                         className={`h-4 w-4 ${wizardMarket === market.symbol ? 'opacity-100' : 'opacity-0'
@@ -537,7 +537,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                                                         setWizardMarket(value);
                                                                         setWizardMarketOpen(false);
                                                                     }}
-                                                                    className="text-text-secondary data-[selected=true]:bg-bg-hover data-[selected=true]:text-brand-400"
+                                                                    className="text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-primary"
                                                                 >
                                                                     <Check
                                                                         className={`h-4 w-4 ${wizardMarket === market.symbol ? 'opacity-100' : 'opacity-0'
@@ -557,49 +557,49 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Budget (USDC)</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">Budget (USDC)</label>
                                     <Input
                                         type="number"
                                         min="0"
                                         step="any"
                                         value={wizardBudget}
                                         onChange={(event) => setWizardBudget(event.target.value)}
-                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500 placeholder:text-text-muted"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-primary placeholder:text-muted-foreground"
                                         placeholder={showWizard.minCapital.toString()}
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Grid Levels</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">Grid Levels</label>
                                     <Input
                                         type="number"
                                         min="2"
                                         max="12"
                                         value={wizardLevels}
                                         onChange={(event) => setWizardLevels(event.target.value)}
-                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-primary"
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs text-text-muted uppercase mb-2 block">Spacing (bps)</label>
+                                    <label className="text-xs text-muted-foreground uppercase mb-2 block">Spacing (bps)</label>
                                     <Input
                                         type="number"
                                         min="1"
                                         step="1"
                                         value={wizardSpacing}
                                         onChange={(event) => setWizardSpacing(event.target.value)}
-                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-brand-500"
+                                        className="h-10 bg-input border-border text-white rounded-xl focus:border-primary"
                                     />
                                 </div>
                             </div>
 
-                            <div className="flex justify-between text-xs text-text-muted mb-6">
+                            <div className="flex justify-between text-xs text-muted-foreground mb-6">
                                 <span>Available: ${totalEquity.toLocaleString()}</span>
                                 <span>Min Req: ${showWizard.minCapital}</span>
                             </div>
 
                             <div className="p-4 bg-input rounded-xl">
-                                <p className="text-2xs text-text-muted uppercase mb-2">Strategy Logic</p>
-                                <p className="text-sm text-text-secondary leading-relaxed">{showWizard.description}</p>
+                                <p className="text-2xs text-muted-foreground uppercase mb-2">Strategy Logic</p>
+                                <p className="text-sm text-foreground leading-relaxed">{showWizard.description}</p>
                             </div>
                             {wizardError && (
                                 <Alert variant="destructive" className="mt-4 border-red-500/30 bg-red-500/10 text-red-200">
@@ -618,7 +618,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 type="button"
                                 onClick={() => setShowWizard(null)}
                                 variant="outline"
-                                className="px-6 border-border text-text-secondary hover:text-white"
+                                className="px-6 border-border text-foreground hover:text-white"
                             >
                                 Cancel
                             </Button>
@@ -626,7 +626,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 type="button"
                                 onClick={handleWizardDeploy}
                                 disabled={wizardSubmitting}
-                                className="flex-1 bg-brand-500 text-black font-medium hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 bg-primary text-black font-medium hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {wizardSubmitting ? 'Deploying...' : 'Deploy Strategy'}
                             </Button>
@@ -637,15 +637,15 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
 
             {/* Connect API Modal */}
             {connectModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-primary/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-                    <div className="bg-bg-primary border border-border rounded-xl w-full max-w-md overflow-hidden shadow-2xl relative">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-card/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
+                    <div className="bg-card border border-border rounded-xl w-full max-w-md overflow-hidden shadow-2xl relative">
                         <div className="p-6 border-b border-border bg-dark-800 flex justify-between items-center">
                             <div>
                                 <h3 className="text-lg font-bold text-white">Connect {connectModal.name}</h3>
-                                <p className="text-xs text-text-muted  ">Secure API Handshake</p>
+                                <p className="text-xs text-muted-foreground  ">Secure API Handshake</p>
                             </div>
                             <div className="h-8 w-8 rounded-full bg-input flex items-center justify-center">
-                                <Plug className="w-4 h-4 text-brand-500" />
+                                <Plug className="w-4 h-4 text-primary" />
                             </div>
                         </div>
 
@@ -656,18 +656,18 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                             </div>
 
                             <div>
-                                <label className="text-xs text-text-muted uppercase mb-2 block">API Key</label>
+                                <label className="text-xs text-muted-foreground uppercase mb-2 block">API Key</label>
                                 <input
                                     type="text"
-                                    className="w-full bg-bg-primary border border-border   px-4 py-2 text-white   text-sm focus:border-border-500 focus:outline-none"
+                                    className="w-full bg-card border border-border   px-4 py-2 text-white   text-sm focus:border-primary focus:outline-none"
                                     placeholder="Enter public key"
                                 />
                             </div>
                             <div>
-                                <label className="text-xs text-text-muted uppercase mb-2 block">API Secret</label>
+                                <label className="text-xs text-muted-foreground uppercase mb-2 block">API Secret</label>
                                 <input
                                     type="password"
-                                    className="w-full bg-bg-primary border border-border   px-4 py-2 text-white   text-sm focus:border-border-500 focus:outline-none"
+                                    className="w-full bg-card border border-border   px-4 py-2 text-white   text-sm focus:border-primary focus:outline-none"
                                     placeholder="Enter private secret"
                                 />
                             </div>
@@ -676,13 +676,13 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                         <div className="p-6 border-t border-border bg-dark-800 flex gap-3">
                             <button
                                 onClick={() => setConnectModal(null)}
-                                className="flex-1 py-2 bg-transparent border border-border   text-text-secondary hover:text-white transition-colors text-sm font-bold"
+                                className="flex-1 py-2 bg-transparent border border-border   text-foreground hover:text-white transition-colors text-sm font-bold"
                             >
                                 Cancel
                             </button>
                             <button
                                 onClick={() => setConnectModal(null)}
-                                className="flex-1 py-2 bg-brand-500 text-black text-sm font-bold hover:bg-brand-400 transition-colors"
+                                className="flex-1 py-2 bg-primary text-black text-sm font-bold hover:bg-brand-400 transition-colors"
                             >
                                 Establish Link
                             </button>

@@ -98,8 +98,8 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
 ];
 
 export const REFERRAL_TIERS: Tier[] = [
-  { name: 'SQUAD I', minVol: '$0', kickback: 10, perks: ['Basic Routing'], color: 'text-text-secondary' },
-  { name: 'SQUAD II', minVol: '$100k', kickback: 20, perks: ['Priority Execution', 'Zero Fees'], color: 'text-brand-400' },
+  { name: 'SQUAD I', minVol: '$0', kickback: 10, perks: ['Basic Routing'], color: 'text-foreground' },
+  { name: 'SQUAD II', minVol: '$100k', kickback: 20, perks: ['Priority Execution', 'Zero Fees'], color: 'text-primary' },
   { name: 'SQUAD III', minVol: '$1M', kickback: 30, perks: ['Custom RPC', 'API Access'], color: 'text-yellow-400' }
 ];
 

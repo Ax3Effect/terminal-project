@@ -124,7 +124,7 @@ const ExchangeSelector = ({
                     onClick={() => setSettingsOpen(false)}
                 />
             )}
-            <div className="w-full bg-bg-primary border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
+            <div className="w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
                 {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
                 <div className="flex items-center h-full overflow-x-auto no-scrollbar">
                     {/* Keyboard Shortcut Prefix - simple title tooltip */}
@@ -149,8 +149,8 @@ const ExchangeSelector = ({
                             key={ex.id}
                             onClick={() => handleExchangeClick(ex)}
                             className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn  ${active
-                                ? 'bg-secondary text-text-primary'
-                                : 'bg-transparent hover:bg-bg-hover text-text-muted hover:text-text-secondary'
+                                ? 'bg-secondary text-foreground'
+                                : 'bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground'
                                 }`}
                         >
                             {/* Arbitrage A/B badge */}
@@ -170,7 +170,7 @@ const ExchangeSelector = ({
                             {index < 9 && (
                                 <kbd
                                     className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${active
-                                        ? 'bg-bg-tertiary border-border-subtle'
+                                        ? 'bg-accent border-border-subtle'
                                         : 'border-transparent group-hover/btn:border-border-subtle'
                                         }`}
                                     style={active
@@ -192,7 +192,7 @@ const ExchangeSelector = ({
                     <div className="flex items-center h-full border-l border-border px-3 gap-2">
                         <button
                             onClick={() => setArbitrageMode(!arbitrageMode)}
-                            className={`flex items-center gap-2 px-2 py-1 rounded-md transition-colors ${arbitrageMode ? 'bg-accent-yellow/10 text-accent-yellow' : 'text-text-muted hover:text-text-secondary'}`}
+                            className={`flex items-center gap-2 px-2 py-1 rounded-md transition-colors ${arbitrageMode ? 'bg-accent-yellow/10 text-accent-yellow' : 'text-muted-foreground hover:text-foreground'}`}
                         >
                             <div className={`w-3.5 h-3.5 border rounded-sm flex items-center justify-center transition-colors ${arbitrageMode ? 'bg-accent-yellow border-accent-yellow' : 'border-text-muted'}`}>
                                 {arbitrageMode && <Check className="w-2.5 h-2.5 text-black" />}
@@ -204,9 +204,9 @@ const ExchangeSelector = ({
                         {arbitrageMode && (
                             <button
                                 onClick={() => onFundingModeChange?.(!fundingModeProp)}
-                                className={`flex items-center gap-2 px-2 py-1 rounded-md transition-colors ${fundingModeProp ? 'bg-brand-500/10 text-brand-400' : 'text-text-muted hover:text-text-secondary'}`}
+                                className={`flex items-center gap-2 px-2 py-1 rounded-md transition-colors ${fundingModeProp ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`}
                             >
-                                <div className={`w-3.5 h-3.5 border rounded-sm flex items-center justify-center transition-colors ${fundingModeProp ? 'bg-brand-500 border-brand-500' : 'border-text-muted'}`}>
+                                <div className={`w-3.5 h-3.5 border rounded-sm flex items-center justify-center transition-colors ${fundingModeProp ? 'bg-primary border-primary' : 'border-text-muted'}`}>
                                     {fundingModeProp && <Check className="w-2.5 h-2.5 text-black" />}
                                 </div>
                                 <span className="text-2xs font-semibold whitespace-nowrap">FUNDING</span>
@@ -218,16 +218,16 @@ const ExchangeSelector = ({
                     <div className="flex items-center h-full border-l border-border px-2">
                         <button
                             onClick={() => setSettingsOpen(!settingsOpen)}
-                            className={`p-1.5 rounded-lg hover:bg-bg-hover transition-colors ${settingsOpen ? 'text-text-primary' : 'text-text-muted'}`}
+                            className={`p-1.5 rounded-lg hover:bg-accent transition-colors ${settingsOpen ? 'text-foreground' : 'text-muted-foreground'}`}
                         >
                             <Settings className="w-4 h-4" />
                         </button>
 
                         {/* Settings Dropdown */}
                         {settingsOpen && (
-                            <div className="absolute top-[44px] right-0 w-[240px] bg-bg-dropdown border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                            <div className="absolute top-[44px] right-0 w-[240px] bg-popover border border-border shadow-2xl z-[70] rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                                 <div className="px-3 py-2 border-b border-border flex justify-between items-center">
-                                    <span className=" text-2xs font-bold text-text-muted uppercase ">Quick Access</span>
+                                    <span className=" text-2xs font-bold text-muted-foreground uppercase ">Quick Access</span>
                                 </div>
                                 <div className="py-1 max-h-[300px] overflow-y-auto">
                                     {exchangeAccounts.map((ex) => (
@@ -237,13 +237,13 @@ const ExchangeSelector = ({
                                                 e.stopPropagation();
                                                 toggleExchangeVisibility(ex.id);
                                             }}
-                                            className="w-full px-4 py-2 flex items-center justify-between hover:bg-bg-hoverAlt transition-colors group"
+                                            className="w-full px-4 py-2 flex items-center justify-between hover:bg-accentAlt transition-colors group"
                                         >
                                             <div className="flex items-center gap-3">
-                                                <div className={`w-4 h-4 flex items-center justify-center border rounded border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-brand-500 border-border-500' : 'group-hover:border-text-secondary'}`}>
+                                                <div className={`w-4 h-4 flex items-center justify-center border rounded border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-primary border-primary' : 'group-hover:border-text-secondary'}`}>
                                                     {visibleExchangeIds.includes(ex.id) && <Check className="w-3 h-3 text-black" />}
                                                 </div>
-                                                <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-text-primary' : 'text-text-muted'}`}>
+                                                <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-foreground' : 'text-muted-foreground'}`}>
                                                     {ex.name}
                                                 </span>
                                             </div>

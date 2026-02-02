@@ -52,19 +52,19 @@ export const ModalInput = ({
     error
 }: ModalInputProps) => (
     <div className="flex flex-col gap-1.5">
-        <label className="text-2xs text-text-muted font-medium">{label}</label>
+        <label className="text-2xs text-muted-foreground font-medium">{label}</label>
         <div className={`flex items-center bg-input border rounded-lg px-3 py-2 transition-colors
-            ${error ? 'border-short' : 'border-border hover:border-border-subtle focus-within:border-brand-500'}`}>
-            {prefix && <span className="text-text-muted text-2xs mr-2">{prefix}</span>}
+            ${error ? 'border-short' : 'border-border hover:border-border-subtle focus-within:border-primary'}`}>
+            {prefix && <span className="text-muted-foreground text-2xs mr-2">{prefix}</span>}
             <input
                 type={type}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
                 disabled={disabled}
-                className="flex-1 bg-transparent text-text-primary text-xs outline-none placeholder:text-text-muted/50"
+                className="flex-1 bg-transparent text-foreground text-xs outline-none placeholder:text-muted-foreground/50"
             />
-            {suffix && <span className="text-text-muted text-2xs ml-2">{suffix}</span>}
+            {suffix && <span className="text-muted-foreground text-2xs ml-2">{suffix}</span>}
         </div>
         {error && <span className="text-short text-3xs">{error}</span>}
     </div>
@@ -102,7 +102,7 @@ export const ModalSlider = ({
     const percentage = ((value - min) / (max - min)) * 100;
 
     const colorClasses = {
-        brand: 'bg-brand-500',
+        brand: 'bg-primary',
         long: 'bg-long',
         short: 'bg-short'
     };
@@ -110,9 +110,9 @@ export const ModalSlider = ({
     return (
         <div className="flex flex-col gap-2">
             <div className="flex justify-between items-center">
-                <label className="text-2xs text-text-muted font-medium">{label}</label>
+                <label className="text-2xs text-muted-foreground font-medium">{label}</label>
                 {showValue && (
-                    <span className="text-xs text-text-primary font-medium">
+                    <span className="text-xs text-foreground font-medium">
                         {value}{suffix}
                     </span>
                 )}
@@ -125,7 +125,7 @@ export const ModalSlider = ({
                     step={step}
                     value={value}
                     onChange={(e) => onChange(Number(e.target.value))}
-                    className="w-full h-1.5 bg-bg-tertiary rounded-full appearance-none cursor-pointer
+                    className="w-full h-1.5 bg-accent rounded-full appearance-none cursor-pointer
                         [&::-webkit-slider-thumb]:appearance-none
                         [&::-webkit-slider-thumb]:w-3.5
                         [&::-webkit-slider-thumb]:h-3.5
@@ -149,7 +149,7 @@ export const ModalSlider = ({
                             className={`text-3xs px-1.5 py-0.5 rounded transition-colors
                                 ${value === mark
                                     ? `${colorClasses[colorVariant]} text-black font-medium`
-                                    : 'text-text-muted hover:text-text-secondary bg-bg-hover hover:bg-bg-hover-alt'
+                                    : 'text-muted-foreground hover:text-foreground bg-accent hover:bg-accent'
                                 }`}
                         >
                             {mark}{suffix}
@@ -193,13 +193,13 @@ export const ModalDualInput = ({
     const borderColors = {
         long: 'focus-within:border-long',
         short: 'focus-within:border-short',
-        default: 'focus-within:border-brand-500'
+        default: 'focus-within:border-primary'
     };
 
     return (
         <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-                <label className={`text-2xs font-medium ${color1 === 'long' ? 'text-long' : color1 === 'short' ? 'text-short' : 'text-text-muted'}`}>
+                <label className={`text-2xs font-medium ${color1 === 'long' ? 'text-long' : color1 === 'short' ? 'text-short' : 'text-muted-foreground'}`}>
                     {label1}
                 </label>
                 <div className={`flex items-center bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color1]}`}>
@@ -208,12 +208,12 @@ export const ModalDualInput = ({
                         value={value1}
                         onChange={(e) => onChange1(e.target.value)}
                         placeholder={placeholder1}
-                        className="flex-1 bg-transparent text-text-primary text-xs outline-none placeholder:text-text-muted/50"
+                        className="flex-1 bg-transparent text-foreground text-xs outline-none placeholder:text-muted-foreground/50"
                     />
                 </div>
             </div>
             <div className="flex flex-col gap-1.5">
-                <label className={`text-2xs font-medium ${color2 === 'long' ? 'text-long' : color2 === 'short' ? 'text-short' : 'text-text-muted'}`}>
+                <label className={`text-2xs font-medium ${color2 === 'long' ? 'text-long' : color2 === 'short' ? 'text-short' : 'text-muted-foreground'}`}>
                     {label2}
                 </label>
                 <div className={`flex items-center bg-input border border-border rounded-lg px-3 py-2 transition-colors hover:border-border-subtle ${borderColors[color2]}`}>
@@ -222,7 +222,7 @@ export const ModalDualInput = ({
                         value={value2}
                         onChange={(e) => onChange2(e.target.value)}
                         placeholder={placeholder2}
-                        className="flex-1 bg-transparent text-text-primary text-xs outline-none placeholder:text-text-muted/50"
+                        className="flex-1 bg-transparent text-foreground text-xs outline-none placeholder:text-muted-foreground/50"
                     />
                 </div>
             </div>
@@ -289,19 +289,19 @@ const Modal = ({
             {/* Modal */}
             <div
                 ref={modalRef}
-                className={`relative ${sizeClasses[size]} w-full mx-4 bg-bg-primary border border-border rounded-xl shadow-2xl animate-scale-in`}
+                className={`relative ${sizeClasses[size]} w-full mx-4 bg-card border border-border rounded-xl shadow-2xl animate-scale-in`}
             >
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 py-3 border-b border-border">
                     <div>
-                        <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+                        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
                         {subtitle && (
-                            <p className="text-2xs text-text-muted mt-0.5">{subtitle}</p>
+                            <p className="text-2xs text-muted-foreground mt-0.5">{subtitle}</p>
                         )}
                     </div>
                     <button
                         onClick={onClose}
-                        className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     >
                         <X className="w-4 h-4" />
                     </button>
@@ -339,8 +339,8 @@ export const ModalButton = ({
     disabled?: boolean;
 }) => {
     const variantClasses = {
-        primary: 'bg-brand-500 hover:bg-brand-400 text-black',
-        secondary: 'bg-bg-hover hover:bg-bg-hover-alt text-text-secondary',
+        primary: 'bg-primary hover:bg-brand-400 text-black',
+        secondary: 'bg-accent hover:bg-accent text-foreground',
         long: 'bg-long hover:bg-long-light text-black',
         short: 'bg-short hover:bg-short-light text-black'
     };

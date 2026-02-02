@@ -136,11 +136,11 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
     }, [sortBy, sortDir, searchQuery, tickers, activeCategory]);
 
     return (
-        <div className="absolute top-[64px] left-0 w-[800px] bg-bg-dark border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute top-[64px] left-0 w-[800px] bg-background border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
             {/* Search Bar */}
             <div className="p-3 border-b border-border">
                 <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                         autoFocus
                         type="text"
@@ -160,8 +160,8 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                         onClick={() => setActiveCategory(cat.key)}
                         className={`px-3 py-1 rounded-xl text-2xs font-medium transition-colors ${
                             activeCategory === cat.key
-                                ? 'bg-input text-text-primary'
-                                : 'text-text-muted hover:text-text-primary'
+                                ? 'bg-input text-foreground'
+                                : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                         {cat.label}
@@ -170,16 +170,16 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
             </div>
 
             {/* Header */}
-            <div className="grid grid-cols-7 px-4 py-2 bg-bg-dropdown border-b border-border text-2xs text-text-muted uppercase">
-                <div className="col-span-2 cursor-pointer hover:text-text-primary" onClick={() => handleSort('pair')}>Market</div>
-                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('price')}>Price</div>
-                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('change')}>24h %</div>
-                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('volume')}>Vol</div>
+            <div className="grid grid-cols-7 px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase">
+                <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('price')}>Price</div>
+                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('change')}>24h %</div>
+                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('volume')}>Vol</div>
                 <div className="text-right flex items-center justify-end gap-1">
-                    <span className="cursor-pointer hover:text-text-primary" onClick={cycleFundingPeriod}>{fundingPeriod}</span>
-                    <span className="cursor-pointer hover:text-text-primary" onClick={() => handleSort('funding')}>Funding</span>
+                    <span className="cursor-pointer hover:text-foreground" onClick={cycleFundingPeriod}>{fundingPeriod}</span>
+                    <span className="cursor-pointer hover:text-foreground" onClick={() => handleSort('funding')}>Funding</span>
                 </div>
-                <div className="text-right cursor-pointer hover:text-text-primary" onClick={() => handleSort('oi')}>OI</div>
+                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('oi')}>OI</div>
             </div>
 
             {/* List */}
@@ -192,27 +192,27 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                         <div
                             key={t.pair}
                             onClick={() => onSelect(t)}
-                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-bg-hover cursor-pointer border-bg-hover transition-colors items-center group"
+                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group"
                         >
                             <div className="col-span-2 flex items-center gap-2">
-                                <span className={`text-2xs font-medium ${t.pair === activeTicker.pair ? 'text-brand-400' : 'text-text-secondary group-hover:text-text-primary'}`}>
+                                <span className={`text-2xs font-medium ${t.pair === activeTicker.pair ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
                                     {t.pair.replace('-PERP', '')}
                                 </span>
                                 {t.leverage && (
-                                    <span className="text-3xs font-medium text-text-muted bg-input rounded px-1 py-0.5">
+                                    <span className="text-3xs font-medium text-muted-foreground bg-input rounded px-1 py-0.5">
                                         {t.leverage}x
                                     </span>
                                 )}
                             </div>
-                            <div className="text-right text-2xs text-text-primary">{t.price}</div>
+                            <div className="text-right text-2xs text-foreground">{t.price}</div>
                             <div className={`text-right text-2xs ${t.change >= 0 ? 'text-long' : 'text-short'}`}>
                                 {t.change > 0 ? '+' : ''}{t.change}%
                             </div>
-                            <div className="text-right text-2xs text-text-muted">{t.volume}</div>
-                            <div className="text-right text-2xs text-text-muted">
+                            <div className="text-right text-2xs text-muted-foreground">{t.volume}</div>
+                            <div className="text-right text-2xs text-muted-foreground">
                                 {displayFundingVal.toFixed(4)}%
                             </div>
-                            <div className="text-right text-2xs text-text-muted">{t.oi || '-'}</div>
+                            <div className="text-right text-2xs text-muted-foreground">{t.oi || '-'}</div>
                         </div>
                     );
                 })}
