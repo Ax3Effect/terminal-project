@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
 import { useExtendedTickers } from '../hooks/useExtendedTickers';
@@ -51,6 +51,15 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const [fundingMode, setFundingMode] = useState(false);
     const handleGridLineMove = useCallback((id: string, price: number) => {
         gridLineMoveRef.current?.(id, price);
+    }, []);
+
+    // Resize hint tooltip
+    const [showResizeHint, setShowResizeHint] = useState(() => {
+        return !localStorage.getItem('cent_resize_hint_dismissed');
+    });
+    const handleResizeHintDismiss = useCallback(() => {
+        setShowResizeHint(false);
+        localStorage.setItem('cent_resize_hint_dismissed', 'true');
     }, []);
 
     // Persist Active Exchange
@@ -177,7 +186,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     <Panel id="chart-panel" defaultSize="70%" minSize="25%" maxSize="85%">
                         <div className="h-full flex gap-1">
                             {/* Chart with Header */}
-                            <div className="flex-1 min-w-0 h-full flex flex-col">
+                            <div className="flex-1 min-w-0 h-full flex flex-col gap-1">
                                 {/* Header - matches chart width */}
                                 <TradeHeader
                                     activeExchange={safeExchange}
@@ -227,8 +236,24 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     </Panel>
 
                     {/* Resize Handle */}
-                    <Separator className="group h-1 flex items-center justify-center cursor-row-resize">
-                        <div className="w-16 h-0.5 rounded-full bg-card group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
+                    <Separator
+                        className="group h-1 flex items-center justify-center cursor-row-resize relative"
+                        onDrag={showResizeHint ? handleResizeHintDismiss : undefined}
+                        onMouseDown={showResizeHint ? handleResizeHintDismiss : undefined}
+                    >
+                        {showResizeHint && (
+                            <div className="absolute left-1/2 -translate-x-1/2 -top-8 z-40 pointer-events-none animate-in fade-in duration-300">
+                                <div className="bg-popover border border-border rounded-lg px-3 py-1.5 shadow-lg flex items-center gap-2 whitespace-nowrap pointer-events-auto">
+                                    <span className="text-xs text-foreground">Drag to resize chart</span>
+                                    <button
+                                        onClick={handleResizeHintDismiss}
+                                        className="text-2xs text-muted-foreground hover:text-foreground"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </Separator>
 
                     {/* Bottom: Positions Table */}

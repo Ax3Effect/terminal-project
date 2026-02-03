@@ -9,7 +9,7 @@ export const colors = {
     950: "oklch(0.20 0.08 132)",
   },
   bg: {
-    primary: "#101010",     // original black for TradingView
+    primary: "#171717",     // original black for TradingView
     secondary: "#0c0c0c",
     dropdown: "#252525",
   },

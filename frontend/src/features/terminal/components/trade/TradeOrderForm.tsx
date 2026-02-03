@@ -8,7 +8,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 
@@ -490,19 +489,17 @@ const TradeOrderForm = ({
                             </Button>
                         </div>
                         {/* 1. Order Type Selector (Top) */}
-                        <Tabs value={orderType} onValueChange={value => setOrderType(value)}>
-                            <TabsList className="flex w-full bg-card border border-border rounded-xl p-1">
-                                {['LIMIT', 'MARKET', 'PRO'].map(type => (
-                                    <TabsTrigger
-                                        key={type}
-                                        value={type}
-                                        className="flex-1 py-1.5 text-2xs font-bold rounded-xl data-[state=active]:bg-secondary data-[state=active]:text-primary text-muted-foreground hover:text-foreground"
-                                    >
-                                        {type}
-                                    </TabsTrigger>
-                                ))}
-                            </TabsList>
-                        </Tabs>
+                        <div className="flex bg-card border border-border rounded-xl p-1">
+                            {['LIMIT', 'MARKET', 'PRO'].map(type => (
+                                <button
+                                    key={type}
+                                    onClick={() => setOrderType(type)}
+                                    className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                >
+                                    {type}
+                                </button>
+                            ))}
+                        </div>
                         {/* 3. Available Balance */}
                         <div className="flex justify-between items-center  text-2xs text-foreground px-1">
                             <div className="flex items-center gap-1">
