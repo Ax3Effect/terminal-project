@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useTransition, useRef } from 'react';
+import { useState, useEffect, useCallback, useTransition, useRef, useMemo } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
@@ -11,6 +11,15 @@ import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 
+interface ScaledPreviewLine {
+    id: string;
+    price: number;
+    label: string;
+    color: 'long' | 'short' | 'sl' | 'tp';
+    size?: string;
+    opacity?: number;
+}
+
 interface TradeOrderFormProps {
     activeTicker?: TickerRow;
     activeExchange?: ExchangeAccount;
@@ -18,6 +27,8 @@ interface TradeOrderFormProps {
     orderbookPrice?: { price: number; ts: number } | null;
     bestBid?: number | null;
     bestAsk?: number | null;
+    onScaledPreviewLines?: (lines: ScaledPreviewLine[]) => void;
+    scaledLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
 }
 
 interface SnapshotBalance {
@@ -94,6 +105,8 @@ const TradeOrderForm = ({
     orderbookPrice,
     bestBid,
     bestAsk,
+    onScaledPreviewLines,
+    scaledLineMoveRef,
 }: TradeOrderFormProps) => {
     const queryClient = useQueryClient();
     // State
@@ -119,7 +132,7 @@ const TradeOrderForm = ({
     const [slPrice, setSlPrice] = useState('');
 
     // PRO order settings
-    const [proMode, setProMode] = useState<'SPLIT' | 'CHASE'>('SPLIT');
+    const [proMode, setProMode] = useState<'SPLIT' | 'CHASE' | 'SCALED'>('SPLIT');
     // Split settings (TWAP/VWAP)
     const [splitDuration, setSplitDuration] = useState<'5m' | '15m' | '30m' | '1h' | '4h' | 'custom'>('30m');
     const [splitCustomDuration, setSplitCustomDuration] = useState('');
@@ -130,6 +143,12 @@ const TradeOrderForm = ({
     const [chaseDistance, setChaseDistance] = useState('0.01'); // % from best price
     const [chaseMax, setChaseMax] = useState('0.5'); // max % deviation from start
     const [chaseRetry, setChaseRetry] = useState('100'); // retry interval ms
+    // Scaled order settings
+    const [scaledPriceFrom, setScaledPriceFrom] = useState('');
+    const [scaledPriceTo, setScaledPriceTo] = useState('');
+    const [scaledOrderCount, setScaledOrderCount] = useState('5');
+    const [scaledDistribution, setScaledDistribution] = useState<'linear' | 'ascending' | 'descending'>('linear');
+    const [scaledSkew, setScaledSkew] = useState(50); // 0 = mild, 100 = extreme
 
     // Auto-fill price from best bid/ask/mid
     const [autoBid, setAutoBid] = useState(false);
@@ -540,6 +559,150 @@ const TradeOrderForm = ({
         setAutoAsk(false);
     }, []);
 
+    // Handle scaled line drag from chart
+    const handleScaledLineMove = useCallback((id: string, newPrice: number) => {
+        const formatted = formatInput(newPrice.toFixed(2));
+        if (id === 'scaled-from') {
+            setScaledPriceFrom(formatted);
+        } else if (id === 'scaled-to') {
+            setScaledPriceTo(formatted);
+        }
+    }, []);
+
+    // Register scaled line move handler
+    useEffect(() => {
+        if (scaledLineMoveRef) {
+            scaledLineMoveRef.current = handleScaledLineMove;
+        }
+        return () => {
+            if (scaledLineMoveRef) {
+                scaledLineMoveRef.current = null;
+            }
+        };
+    }, [scaledLineMoveRef, handleScaledLineMove]);
+
+    // Calculate size weight for scaled orders using geometric progression
+    // slider (0-100) maps to skew factor: ascending uses >1, descending uses <1
+    const calculateSizeWeight = useCallback((index: number, total: number, distribution: string, slider: number) => {
+        if (distribution === 'linear' || total <= 1) return 1;
+
+        // Map slider (0-100) to skew factor
+        // At slider=0: skewFactor=1.0 (equal), at slider=100: skewFactor approaches extreme
+        const intensity = slider / 100; // 0 to 1
+
+        let skewFactor: number;
+        if (distribution === 'ascending') {
+            // Larger orders at end (higher indices): skewFactor > 1
+            skewFactor = 1 + intensity * 1.5; // 1.0 to 2.5
+        } else {
+            // Larger orders at start (lower indices): skewFactor < 1
+            skewFactor = 1 / (1 + intensity * 1.5); // 1.0 to 0.4
+        }
+
+        // Geometric progression: r^index
+        return Math.pow(skewFactor, index);
+    }, []);
+
+    // Determine scaled order side based on price range vs current price
+    const scaledSide = useMemo(() => {
+        const priceFrom = parseFloat(scaledPriceFrom.replace(/,/g, '')) || 0;
+        const priceTo = parseFloat(scaledPriceTo.replace(/,/g, '')) || 0;
+        if (!priceFrom || !priceTo) return 'buy'; // default
+        const avgScaledPrice = (priceFrom + priceTo) / 2;
+        // If avg scaled price is below current price → buying dips → BUY
+        // If avg scaled price is above current price → selling rallies → SELL
+        return avgScaledPrice < currentPrice ? 'buy' : 'sell';
+    }, [scaledPriceFrom, scaledPriceTo, currentPrice]);
+
+    // Emit scaled order preview lines to chart
+    useEffect(() => {
+        if (!onScaledPreviewLines) return;
+
+        // Only show lines when in PRO mode with SCALED selected
+        if (orderType !== 'PRO' || proMode !== 'SCALED') {
+            onScaledPreviewLines([]);
+            return;
+        }
+
+        const priceFrom = parseFloat(scaledPriceFrom.replace(/,/g, ''));
+        const priceTo = parseFloat(scaledPriceTo.replace(/,/g, ''));
+        const orderCount = parseInt(scaledOrderCount, 10);
+        const totalAmount = parseFloat(amount.replace(/,/g, '')) || 0;
+
+        // Determine color based on side
+        const lineColor: 'long' | 'short' = scaledSide === 'buy' ? 'long' : 'short';
+
+        // Need valid price range
+        if (!priceFrom || !priceTo || priceFrom <= 0 || priceTo <= 0 || orderCount < 2) {
+            // Still show boundary lines even without full range
+            const lines: ScaledPreviewLine[] = [];
+            if (priceFrom > 0) {
+                lines.push({ id: 'scaled-from', price: priceFrom, label: 'FROM', color: lineColor });
+            }
+            if (priceTo > 0) {
+                lines.push({ id: 'scaled-to', price: priceTo, label: 'TO', color: lineColor });
+            }
+            onScaledPreviewLines(lines);
+            return;
+        }
+
+        const lines: ScaledPreviewLine[] = [];
+
+        // Calculate all weights for size distribution
+        const weights: number[] = [];
+        for (let i = 0; i < orderCount; i++) {
+            weights.push(calculateSizeWeight(i, orderCount, scaledDistribution, scaledSkew));
+        }
+        const totalWeight = weights.reduce((a, b) => a + b, 0);
+        const maxWeight = Math.max(...weights);
+        const minWeight = Math.min(...weights);
+
+        // Helper to create line data
+        const createLine = (i: number): ScaledPreviewLine => {
+            const ratio = i / (orderCount - 1);
+            const price = priceFrom + (priceTo - priceFrom) * ratio;
+
+            let label: string;
+            if (i === 0) {
+                label = 'FROM';
+            } else if (i === orderCount - 1) {
+                label = 'LAST';
+            } else {
+                label = `${i + 1}`;
+            }
+
+            const orderSize = totalAmount > 0 ? (totalAmount * weights[i]) / totalWeight : 0;
+            const sizeStr = orderSize > 0 ? orderSize.toFixed(4) : '';
+
+            const normalizedWeight = maxWeight === minWeight ? 1 : (weights[i] - minWeight) / (maxWeight - minWeight);
+            const opacity = 0.3 + normalizedWeight * 0.7;
+
+            let lineId: string;
+            if (i === 0) {
+                lineId = 'scaled-from';
+            } else if (i === orderCount - 1) {
+                lineId = 'scaled-to';
+            } else {
+                lineId = `scaled-order-${i}`;
+            }
+
+            return { id: lineId, price, label, color: lineColor, size: sizeStr, opacity };
+        };
+
+        // Add FROM and LAST first
+        lines.push(createLine(0));                    // FROM
+        if (orderCount > 1) {
+            lines.push(createLine(orderCount - 1));   // LAST
+        }
+
+        // Add intermediate lines after (they will be processed later, rendered below)
+        for (let i = 1; i < orderCount - 1; i++) {
+            lines.push(createLine(i));
+        }
+
+        onScaledPreviewLines(lines);
+    }, [orderType, proMode, scaledPriceFrom, scaledPriceTo, scaledOrderCount, scaledDistribution, scaledSkew, scaledSide, amount, onScaledPreviewLines, calculateSizeWeight]);
+
     return (
         <>
             <div className="h-full bg-card border border-none rounded-xl flex flex-col overflow-hidden">
@@ -598,9 +761,9 @@ const TradeOrderForm = ({
                         {orderType === 'PRO' ? (
                             /* PRO Mode UI */
                             <div className="space-y-3">
-                                {/* SPLIT / CHASE Toggle */}
+                                {/* SPLIT / CHASE / SCALED Toggle */}
                                 <div className="flex bg-secondary border border-border rounded-xl p-1">
-                                    {(['SPLIT', 'CHASE'] as const).map(mode => (
+                                    {(['SPLIT', 'CHASE', 'SCALED'] as const).map(mode => (
                                         <button
                                             key={mode}
                                             onClick={() => setProMode(mode)}
@@ -888,6 +1051,231 @@ const TradeOrderForm = ({
                                         </div>
                                     </div>
                                 )}
+
+                                {proMode === 'SCALED' && (
+                                    /* Scaled Order Settings */
+                                    <div className="space-y-3">
+                                        {/* Price Range */}
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between px-1">
+                                                <span className="text-2xs text-muted-foreground">Price Range</span>
+                                                <div className="flex gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const from = currentPrice * 0.99;
+                                                            const to = currentPrice * 0.95;
+                                                            setScaledPriceFrom(formatInput(from.toFixed(2)));
+                                                            setScaledPriceTo(formatInput(to.toFixed(2)));
+                                                        }}
+                                                        className="px-1.5 py-0.5 rounded text-3xs font-bold bg-long/20 hover:bg-long/30 text-long transition-colors"
+                                                    >
+                                                        LONG
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const from = currentPrice * 1.01;
+                                                            const to = currentPrice * 1.05;
+                                                            setScaledPriceFrom(formatInput(from.toFixed(2)));
+                                                            setScaledPriceTo(formatInput(to.toFixed(2)));
+                                                        }}
+                                                        className="px-1.5 py-0.5 rounded text-3xs font-bold bg-short/20 hover:bg-short/30 text-short transition-colors"
+                                                    >
+                                                        SHORT
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="relative group">
+                                                    <Input
+                                                        type="text"
+                                                        value={scaledPriceFrom}
+                                                        onChange={e => setScaledPriceFrom(formatInput(e.target.value))}
+                                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                        placeholder="0.00"
+                                                    />
+                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">From</span>
+                                                </div>
+                                                <div className="relative group">
+                                                    <Input
+                                                        type="text"
+                                                        value={scaledPriceTo}
+                                                        onChange={e => setScaledPriceTo(formatInput(e.target.value))}
+                                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                        placeholder="0.00"
+                                                    />
+                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">To</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Order Count */}
+                                        <div className="space-y-1.5">
+                                            <span className="text-2xs text-muted-foreground px-1">Number of Orders</span>
+                                            <div className="flex gap-1">
+                                                {(['3', '5', '10', '15', '20'] as const).map(count => (
+                                                    <button
+                                                        key={count}
+                                                        onClick={() => setScaledOrderCount(count)}
+                                                        className={`flex-1 py-1.5 text-2xs font-bold rounded-lg border transition-colors ${scaledOrderCount === count
+                                                            ? 'bg-primary/10 border-primary text-primary'
+                                                            : 'bg-secondary border-border text-muted-foreground hover:text-foreground hover:border-border-subtle'
+                                                        }`}
+                                                    >
+                                                        {count}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {/* Distribution Type */}
+                                        <div className="space-y-1.5">
+                                            <span className="text-2xs text-muted-foreground px-1">Distribution</span>
+                                            <div className="flex gap-2 px-1">
+                                                <label className="flex items-center gap-2 cursor-pointer group">
+                                                    <button
+                                                        onClick={() => setScaledDistribution('linear')}
+                                                        className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-colors ${scaledDistribution === 'linear' ? 'border-primary' : 'border-muted-foreground/50'}`}
+                                                    >
+                                                        {scaledDistribution === 'linear' && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                                    </button>
+                                                    <span className={`text-2xs ${scaledDistribution === 'linear' ? 'text-foreground' : 'text-muted-foreground'}`}>Linear</span>
+                                                </label>
+                                                <label className="flex items-center gap-2 cursor-pointer group">
+                                                    <button
+                                                        onClick={() => setScaledDistribution('ascending')}
+                                                        className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-colors ${scaledDistribution === 'ascending' ? 'border-primary' : 'border-muted-foreground/50'}`}
+                                                    >
+                                                        {scaledDistribution === 'ascending' && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                                    </button>
+                                                    <span className={`text-2xs ${scaledDistribution === 'ascending' ? 'text-foreground' : 'text-muted-foreground'}`}>Ascending</span>
+                                                </label>
+                                                <label className="flex items-center gap-2 cursor-pointer group">
+                                                    <button
+                                                        onClick={() => setScaledDistribution('descending')}
+                                                        className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-colors ${scaledDistribution === 'descending' ? 'border-primary' : 'border-muted-foreground/50'}`}
+                                                    >
+                                                        {scaledDistribution === 'descending' && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                                    </button>
+                                                    <span className={`text-2xs ${scaledDistribution === 'descending' ? 'text-foreground' : 'text-muted-foreground'}`}>Descending</span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        {/* Size Skew Slider - only show when not linear */}
+                                        {scaledDistribution !== 'linear' && (
+                                            <div className="space-y-1.5">
+                                                <div className="flex justify-between text-2xs px-1">
+                                                    <span className="text-muted-foreground">Size Skew</span>
+                                                    <span className="text-foreground font-medium">
+                                                        {scaledSkew < 33 ? 'Mild' : scaledSkew > 66 ? 'Extreme' : 'Moderate'}
+                                                        {' '}
+                                                        <span className="text-muted-foreground">
+                                                            ({(1 + (scaledSkew / 100) * 1.5).toFixed(2)}×)
+                                                        </span>
+                                                    </span>
+                                                </div>
+                                                <Slider
+                                                    value={[scaledSkew]}
+                                                    onValueChange={(v) => setScaledSkew(v[0] ?? 50)}
+                                                    min={0}
+                                                    max={100}
+                                                    step={1}
+                                                    className="w-full"
+                                                />
+                                            </div>
+                                        )}
+
+                                        {/* Amount */}
+                                        <div className="space-y-1">
+                                            <div className="flex justify-between text-2xs text-muted-foreground px-1">
+                                                <span>Total Amount</span>
+                                                <div className="flex gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('ASSET')}
+                                                    >
+                                                        {asset}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('USD')}
+                                                    >
+                                                        USD
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                            <div className="relative group">
+                                                <Input
+                                                    type="text"
+                                                    value={amount}
+                                                    onChange={e => handleAmountChange(e.target.value)}
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    placeholder="0.00"
+                                                />
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                    {amountMode === 'USD' ? 'USD' : asset}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {/* Info */}
+                                        {(() => {
+                                            const orderCount = parseInt(scaledOrderCount, 10) || 1;
+                                            const totalAmount = parseFloat(amount.replace(/,/g, '')) || 0;
+
+                                            // Calculate skew factor from slider
+                                            const intensity = scaledSkew / 100;
+                                            let skewFactor = 1;
+                                            if (scaledDistribution === 'ascending') {
+                                                skewFactor = 1 + intensity * 1.5;
+                                            } else if (scaledDistribution === 'descending') {
+                                                skewFactor = 1 / (1 + intensity * 1.5);
+                                            }
+
+                                            // Calculate all weights using geometric progression
+                                            const weights: number[] = [];
+                                            for (let i = 0; i < orderCount; i++) {
+                                                if (scaledDistribution === 'linear') {
+                                                    weights.push(1);
+                                                } else {
+                                                    weights.push(Math.pow(skewFactor, i));
+                                                }
+                                            }
+                                            const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+                                            // Calculate per-order sizes
+                                            const orderSizes = weights.map(w => (totalAmount * w) / totalWeight);
+                                            const minSize = Math.min(...orderSizes);
+                                            const maxSize = Math.max(...orderSizes);
+
+                                            const getDistributionLabel = () => {
+                                                if (scaledDistribution === 'linear') return 'Equal size';
+                                                if (scaledDistribution === 'ascending') return 'Larger at higher prices';
+                                                return 'Larger at lower prices';
+                                            };
+
+                                            return (
+                                                <div className="bg-secondary/50 rounded-xl p-2.5 text-2xs text-muted-foreground space-y-0.5">
+                                                    <div>{scaledOrderCount} orders from {scaledPriceFrom || '–'} to {scaledPriceTo || '–'}</div>
+                                                    <div>{getDistributionLabel()}</div>
+                                                    {scaledDistribution === 'linear' ? (
+                                                        <div>Per order: ~{totalAmount ? (totalAmount / orderCount).toFixed(4) : '0'} {amountMode === 'USD' ? 'USD' : asset}</div>
+                                                    ) : (
+                                                        <div>Size range: {minSize.toFixed(4)} – {maxSize.toFixed(4)} {amountMode === 'USD' ? 'USD' : asset}</div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+                                )}
                             </div>
                         ) : (
                         <div className="space-y-3">
@@ -1128,22 +1516,37 @@ const TradeOrderForm = ({
                         </div>
 
                         {/* Buy / Sell Buttons */}
-                        <div className="grid grid-cols-2 gap-2">
+                        {orderType === 'PRO' && proMode === 'SCALED' ? (
+                            /* Single button for SCALED mode based on price range position */
                             <Button
                                 disabled={orderValue === 0 || isOverBalance || isSubmitting}
-                                onClick={() => handleSubmitOrder('buy')}
-                                className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
+                                onClick={() => handleSubmitOrder(scaledSide)}
+                                className={`w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg ${
+                                    scaledSide === 'buy'
+                                        ? 'bg-long hover:bg-long-light disabled:bg-long/50'
+                                        : 'bg-short hover:bg-red-400 disabled:bg-short/50'
+                                } disabled:cursor-not-allowed disabled:shadow-none`}
                             >
-                                {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
+                                {isSubmitting ? 'Submitting...' : scaledSide === 'buy' ? 'BUY / LONG' : 'SELL / SHORT'}
                             </Button>
-                            <Button
-                                disabled={orderValue === 0 || isOverBalance || isSubmitting}
-                                onClick={() => handleSubmitOrder('sell')}
-                                className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
-                            >
-                                {isSubmitting ? 'Submitting...' : 'SELL / SHORT'}
-                            </Button>
-                        </div>
+                        ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                    onClick={() => handleSubmitOrder('buy')}
+                                    className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
+                                >
+                                    {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
+                                </Button>
+                                <Button
+                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                    onClick={() => handleSubmitOrder('sell')}
+                                    className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
+                                >
+                                    {isSubmitting ? 'Submitting...' : 'SELL / SHORT'}
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

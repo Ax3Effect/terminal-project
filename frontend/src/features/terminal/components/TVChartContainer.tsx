@@ -34,6 +34,8 @@ export interface GridPreviewLine {
   price: number;
   label: string;
   color: 'long' | 'short' | 'sl' | 'tp';
+  size?: string;
+  opacity?: number; // 0.3 to 1.0 for brightness based on size weight
 }
 
 interface TVChartContainerProps {
@@ -493,32 +495,63 @@ export const TVChartContainer = ({
       }
     });
 
-    // Draggable line IDs (SL, TP, range bounds, mid)
+    // Draggable line IDs (SL, TP, range bounds, mid, scaled bounds)
     const draggableIds = new Set([
       'sl-long', 'sl-short', 'tp-long', 'tp-short',
       'range-low', 'range-high', 'range-mid',
+      'scaled-from', 'scaled-to',
     ]);
+
+    // Helper to apply opacity to hex color
+    const applyOpacity = (hexColor: string, opacity: number) => {
+      // Convert hex to rgb then to rgba
+      const hex = hexColor.replace('#', '');
+      const r = parseInt(hex.substring(0, 2), 16);
+      const g = parseInt(hex.substring(2, 4), 16);
+      const b = parseInt(hex.substring(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+    };
 
     // Add / update
     for (const preview of gridPreviewLines) {
-      const lineColor = gridColorMap[preview.color] || colors.text.muted;
+      const baseColor = gridColorMap[preview.color] || colors.text.muted;
+      const opacity = preview.opacity ?? 1;
+      const lineColor = opacity < 1 ? applyOpacity(baseColor, opacity) : baseColor;
       const isSlTp = preview.color === 'sl' || preview.color === 'tp';
       const isDraggable = draggableIds.has(preview.id);
+      const isScaledOrder = preview.id.startsWith('scaled-order-');
+      const isScaledBoundary = preview.id === 'scaled-from' || preview.id === 'scaled-to';
 
       const existing = gridPreviewLinesRef.current.get(preview.id);
       const isNew = !existing;
       const line = existing ?? chart.createOrderLine({ disableUndo: true });
 
+      // Determine line style: all scaled lines are solid, boundaries are thicker
+      const lineWidth = isSlTp ? 2 : isScaledBoundary ? 2 : 1;
+      const lineStyle = isSlTp || isScaledBoundary || isScaledOrder ? LineStyle.Solid : LineStyle.Dotted;
+
+      // For scaled orders: FROM/LAST labels on left (text), intermediate labels on right (quantity)
+      // This prevents label overlap
+      let textLabel = preview.label;
+      let quantityLabel = preview.size || '';
+      if (isScaledOrder) {
+        // Intermediate lines: put label+size on right, nothing on left
+        textLabel = '';
+        quantityLabel = preview.size ? `${preview.label} · ${preview.size}` : preview.label;
+      }
+
       line
         .setPrice(preview.price)
-        .setText(preview.label)
-        .setQuantity('')
+        .setText(textLabel)
+        .setQuantity(quantityLabel)
         .setLineColor(lineColor)
-        .setLineStyle(isSlTp ? LineStyle.Solid : LineStyle.Dotted)
-        .setLineWidth(isSlTp ? 2 : 1)
-        .setBodyTextColor(lineColor)
-        .setQuantityTextColor(lineColor)
+        .setLineStyle(lineStyle)
+        .setLineWidth(lineWidth)
+        .setBodyTextColor('#ffffff')
+        .setBodyBackgroundColor(lineColor)
         .setBodyBorderColor(lineColor)
+        .setQuantityTextColor('#ffffff')
+        .setQuantityBackgroundColor(lineColor)
         .setQuantityBorderColor(lineColor)
         .setExtendLeft(true)
         .setEditable(isDraggable)

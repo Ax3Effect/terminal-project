@@ -43,7 +43,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const [isInitialized, setIsInitialized] = useState(false);
     const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
     const [gridPreviewLines, setGridPreviewLines] = useState<{ id: string; price: number; label: string; color: 'long' | 'short' | 'sl' | 'tp' }[]>([]);
+    const [scaledPreviewLines, setScaledPreviewLines] = useState<{ id: string; price: number; label: string; color: 'long' | 'short' | 'sl' | 'tp' }[]>([]);
     const handleGridPreviewLines = useCallback((lines: typeof gridPreviewLines) => setGridPreviewLines(lines), []);
+    const handleScaledPreviewLines = useCallback((lines: typeof scaledPreviewLines) => setScaledPreviewLines(lines), []);
+    const scaledLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
     const gridLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
     const [arbitrageMode, setArbitrageMode] = useState(false);
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
@@ -54,7 +57,12 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     }, []);
     const [fundingMode, setFundingMode] = useState(false);
     const handleGridLineMove = useCallback((id: string, price: number) => {
-        gridLineMoveRef.current?.(id, price);
+        // Route to appropriate handler based on line id prefix
+        if (id.startsWith('scaled-')) {
+            scaledLineMoveRef.current?.(id, price);
+        } else {
+            gridLineMoveRef.current?.(id, price);
+        }
     }, []);
 
     // Resize hint tooltip
@@ -209,7 +217,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     activeExchange={safeExchange}
                                     activeTicker={safeTicker}
                                     credentialId={selectedCredentialId}
-                                    gridPreviewLines={gridPreviewLines}
+                                    gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
                                     onGridLineMove={handleGridLineMove}
                                     arbitrageMode={arbitrageMode}
                                     arbitrageExchanges={arbitrageExchanges}
@@ -292,6 +300,8 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                         orderbookPrice={orderbookPrice}
                         bestBid={bestPrices.bid}
                         bestAsk={bestPrices.ask}
+                        onScaledPreviewLines={handleScaledPreviewLines}
+                        scaledLineMoveRef={scaledLineMoveRef}
                     />
                 </div>
 
