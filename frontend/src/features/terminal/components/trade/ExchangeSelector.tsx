@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Check, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import type { ExchangeAccount } from '../../types/types';
 import {
     DropdownMenu,
@@ -23,6 +24,8 @@ interface ExchangeSelectorProps {
     onFundingModeChange?: (enabled: boolean) => void;
 }
 
+const STORAGE_KEY = 'terminal:visibleExchangeIds';
+
 const ExchangeSelector = ({
     activeExchange,
     setActiveExchange,
@@ -32,9 +35,16 @@ const ExchangeSelector = ({
     fundingMode: fundingModeProp,
     onFundingModeChange,
 }: ExchangeSelectorProps) => {
-    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(
-        exchangeAccounts.filter(e => e.status === 'connected').map(e => e.id)
-    );
+    const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(() => {
+        try {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                if (Array.isArray(parsed)) return parsed;
+            }
+        } catch {}
+        return exchangeAccounts.filter(e => e.status === 'connected').map(e => e.id);
+    });
     const [arbitrageMode, setArbitrageMode] = useState(arbitrageModeProp ?? false);
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
 
@@ -80,6 +90,13 @@ const ExchangeSelector = ({
             onArbitrageModeChange?.(false, []);
         }
     }, [arbitrageMode]);
+
+    // Save to localStorage when visibleExchangeIds changes
+    useEffect(() => {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleExchangeIds));
+        } catch {}
+    }, [visibleExchangeIds]);
 
     const toggleExchangeVisibility = (id: string) => {
         if (visibleExchangeIds.includes(id)) {
@@ -180,7 +197,7 @@ const ExchangeSelector = ({
                                 <button
                                     key={ex.id}
                                     onClick={() => handleExchangeClick(ex)}
-                                    className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn  ${active
+                                    className={`flex items-center gap-2.5 px-4 h-full transition-all duration-200 group/btn focus:ring-0 focus:outline-none focus-visible:ring-0 ${active
                                         ? 'bg-secondary text-foreground'
                                         : 'bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground'
                                         }`}
@@ -220,41 +237,41 @@ const ExchangeSelector = ({
 
                 {/* Right side: Arbitrage toggle + Settings Gear */}
                 <div className="flex items-center h-full">
-                    {/* Arbitrage Mode Toggle */}
-                    <div className="flex items-center h-full border-l border-border px-3 gap-2">
-                        <button
-                            onClick={() => setArbitrageMode(!arbitrageMode)}
-                            className={`flex items-center gap-2 px-2 py-1 rounded-xl transition-colors ${arbitrageMode ? 'bg-accent-yellow/10 text-accent-yellow' : 'text-muted-foreground hover:text-foreground'}`}
-                        >
-                            <div className={`w-3.5 h-3.5 border rounded-sm flex items-center justify-center transition-colors ${arbitrageMode ? 'bg-accent-yellow border-accent-yellow' : 'border-text-muted'}`}>
-                                {arbitrageMode && <Check className="w-2.5 h-2.5 text-black" />}
-                            </div>
-                            <span className="text-2xs font-semibold whitespace-nowrap">ARBITRAGE</span>
-                        </button>
+                    {/* Funding toggle - only when arbitrage is on */}
+                    {arbitrageMode && (
+                        <div className="flex items-center h-full border-l border-border px-3">
+                            <label className="flex items-center gap-2 cursor-pointer group select-none">
+                                <Checkbox
+                                    checked={fundingModeProp}
+                                    onCheckedChange={checked => onFundingModeChange?.(Boolean(checked))}
+                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                                />
+                                <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">FUNDING</span>
+                            </label>
+                        </div>
+                    )}
 
-                        {/* Funding toggle - only when arbitrage is on */}
-                        {arbitrageMode && (
-                            <button
-                                onClick={() => onFundingModeChange?.(!fundingModeProp)}
-                                className={`flex items-center gap-2 px-2 py-1 rounded-xl transition-colors ${fundingModeProp ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-                            >
-                                <div className={`w-3.5 h-3.5 border rounded-sm flex items-center justify-center transition-colors ${fundingModeProp ? 'bg-primary border-primary' : 'border-text-muted'}`}>
-                                    {fundingModeProp && <Check className="w-2.5 h-2.5 text-black" />}
-                                </div>
-                                <span className="text-2xs font-semibold whitespace-nowrap">FUNDING</span>
-                            </button>
-                        )}
+                    {/* Arbitrage Mode Toggle */}
+                    <div className="flex items-center h-full border-l border-border px-3">
+                        <label className="flex items-center gap-2 cursor-pointer group select-none">
+                            <Checkbox
+                                checked={arbitrageMode}
+                                onCheckedChange={checked => setArbitrageMode(Boolean(checked))}
+                                className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-accent-yellow data-[state=checked]:border-transparent text-black"
+                            />
+                            <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">ARBITRAGE</span>
+                        </label>
                     </div>
 
                     {/* Settings Gear */}
                     <div className="flex items-center h-full border-l border-border px-2">
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <button className="p-1.5 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground data-[state=open]:text-foreground">
+                                <button className="p-1.5 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground data-[state=open]:text-foreground focus:ring-0 focus:outline-none focus-visible:ring-0">
                                     <Settings className="w-4 h-4" />
                                 </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-[220px]">
+                            <DropdownMenuContent align="end" className="w-[220px] border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0">
                                 {/* Active */}
                                 {activeExchanges.length > 0 && (
                                     <DropdownMenuGroup>
@@ -265,7 +282,7 @@ const ExchangeSelector = ({
                                                 checked={true}
                                                 onCheckedChange={() => toggleExchangeVisibility(ex.id)}
                                                 onSelect={(e) => e.preventDefault()}
-                                                className="text-xs"
+                                                className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                             >
                                                 <div className="flex items-center gap-2 flex-1">
                                                     <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain" />
@@ -291,7 +308,7 @@ const ExchangeSelector = ({
                                                     checked={false}
                                                     onCheckedChange={() => toggleExchangeVisibility(ex.id)}
                                                     onSelect={(e) => e.preventDefault()}
-                                                    className="text-xs text-muted-foreground"
+                                                    className="text-xs text-muted-foreground hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                                 >
                                                     <div className="flex items-center gap-2 flex-1">
                                                         <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-50" />
@@ -316,7 +333,7 @@ const ExchangeSelector = ({
                                                     checked={visibleExchangeIds.includes(ex.id)}
                                                     onCheckedChange={() => toggleExchangeVisibility(ex.id)}
                                                     onSelect={(e) => e.preventDefault()}
-                                                    className="text-xs text-muted-foreground/60"
+                                                    className="text-xs text-muted-foreground/60 hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                                 >
                                                     <div className="flex items-center gap-2 flex-1">
                                                         <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-30" />

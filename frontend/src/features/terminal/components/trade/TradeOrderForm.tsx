@@ -901,13 +901,13 @@ const TradeOrderForm = ({
                                                 <button
                                                     type="button"
                                                     onClick={toggleAutoBid}
-                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-long border-long' : 'border-long/50 hover:border-long'}`}
+                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
                                                 />
                                                 <Button
                                                     type="button"
                                                     variant="link"
                                                     size="sm"
-                                                    className="h-auto px-0 text-2xs font-medium text-long hover:text-long/80"
+                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
                                                     onClick={handleSetBidPrice}
                                                 >
                                                     Bid
@@ -917,13 +917,13 @@ const TradeOrderForm = ({
                                                 <button
                                                     type="button"
                                                     onClick={toggleAutoAsk}
-                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-short border-short' : 'border-short/50 hover:border-short'}`}
+                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
                                                 />
                                                 <Button
                                                     type="button"
                                                     variant="link"
                                                     size="sm"
-                                                    className="h-auto px-0 text-2xs font-medium text-short hover:text-short/80"
+                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
                                                     onClick={handleSetAskPrice}
                                                 >
                                                     Ask
