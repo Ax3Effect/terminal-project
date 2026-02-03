@@ -530,14 +530,13 @@ export const TVChartContainer = ({
       const lineWidth = isSlTp ? 2 : isScaledBoundary ? 2 : 1;
       const lineStyle = isSlTp || isScaledBoundary || isScaledOrder ? LineStyle.Solid : LineStyle.Dotted;
 
-      // For scaled orders: FROM/LAST labels on left (text), intermediate labels on right (quantity)
-      // This prevents label overlap
+      // For scaled orders: FROM/LAST labels on left (text), intermediate - only size on right
       let textLabel = preview.label;
       let quantityLabel = preview.size || '';
       if (isScaledOrder) {
-        // Intermediate lines: put label+size on right, nothing on left
+        // Intermediate lines: only size on right, no label
         textLabel = '';
-        quantityLabel = preview.size ? `${preview.label} · ${preview.size}` : preview.label;
+        quantityLabel = preview.size || '';
       }
 
       line
