@@ -190,7 +190,7 @@ export const TVChartContainer = ({
         "paneProperties.backgroundType": "solid",
         "paneProperties.vertGridProperties.color": "rgba(255, 255, 255, 0.05)",
         "paneProperties.horzGridProperties.color": "rgba(255, 255, 255, 0.05)",
-        "paneProperties.crossHairProperties.color": `${colors.brand[500]}73`,
+        "paneProperties.crossHairProperties.color": colors.chart.crosshair,
         "scalesProperties.backgroundColor": colors.bg.primary,
         "scalesProperties.textColor": colors.text.muted,
         "mainSeriesProperties.candleStyle.upColor": colors.long.DEFAULT,

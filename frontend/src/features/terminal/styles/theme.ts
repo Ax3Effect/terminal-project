@@ -30,4 +30,7 @@ export const colors = {
   accent: {
     yellow: "#eab308",
   },
+  chart: {
+    crosshair: "rgba(255, 255, 255, 0.45)",
+  },
 };

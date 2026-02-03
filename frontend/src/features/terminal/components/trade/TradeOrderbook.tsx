@@ -8,6 +8,7 @@ interface TradeOrderbookProps {
     activeExchange: ExchangeAccount;
     activeTicker: { pair: string };
     onPriceClick?: (price: number) => void;
+    onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
 }
 
 interface OrderbookLevel {
@@ -47,7 +48,7 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     return response.json() as Promise<T>;
 };
 
-const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrderbookProps) => {
+const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices }: TradeOrderbookProps) => {
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>('book');
     const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>('split');
     const [precision, setPrecision] = useState<string | null>(null);
@@ -273,6 +274,14 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
             longRatio
         };
     }, [orderbookData, precision]);
+
+    // Notify parent of best bid/ask prices
+    useEffect(() => {
+        if (!onBestPrices) return;
+        const bestBid = orderbookData?.bids[0]?.price ?? null;
+        const bestAsk = orderbookData?.asks[0]?.price ?? null;
+        onBestPrices(bestBid, bestAsk);
+    }, [orderbookData, onBestPrices]);
 
     const tradeRows = useMemo(() => trades, [trades]);
 

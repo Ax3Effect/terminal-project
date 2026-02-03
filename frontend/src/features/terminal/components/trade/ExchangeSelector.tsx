@@ -1,6 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Check, Settings } from 'lucide-react';
 import type { ExchangeAccount } from '../../types/types';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuCheckboxItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 
@@ -23,12 +32,36 @@ const ExchangeSelector = ({
     fundingMode: fundingModeProp,
     onFundingModeChange,
 }: ExchangeSelectorProps) => {
-    const [settingsOpen, setSettingsOpen] = useState(false);
     const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(
-        exchangeAccounts.map(e => e.id)
+        exchangeAccounts.filter(e => e.status === 'connected').map(e => e.id)
     );
     const [arbitrageMode, setArbitrageMode] = useState(arbitrageModeProp ?? false);
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
+
+    // Group exchanges into Active, Disabled, Not Connected
+    const { activeExchanges, disabledExchanges, notConnectedExchanges } = useMemo(() => {
+        const active: ExchangeAccount[] = [];
+        const disabled: ExchangeAccount[] = [];
+        const notConnected: ExchangeAccount[] = [];
+
+        for (const ex of exchangeAccounts) {
+            const isVisible = visibleExchangeIds.includes(ex.id);
+            const isConnected = ex.status === 'connected';
+
+            if (isVisible) {
+                // All visible exchanges go to Active
+                active.push(ex);
+            } else if (isConnected) {
+                // Connected but not visible = Disabled
+                disabled.push(ex);
+            } else {
+                // Not connected and not visible = Not Connected
+                notConnected.push(ex);
+            }
+        }
+
+        return { activeExchanges: active, disabledExchanges: disabled, notConnectedExchanges: notConnected };
+    }, [exchangeAccounts, visibleExchangeIds]);
 
     // Sync controlled prop
     useEffect(() => {
@@ -88,10 +121,16 @@ const ExchangeSelector = ({
         return activeExchange.id === ex.id;
     };
 
+    // Only add newly connected exchanges, don't reset user choices
     useEffect(() => {
-        if (exchangeAccounts.length) {
-            setVisibleExchangeIds(exchangeAccounts.map(e => e.id));
-        }
+        if (!exchangeAccounts.length) return;
+        setVisibleExchangeIds(prev => {
+            const newConnected = exchangeAccounts
+                .filter(e => e.status === 'connected' && !prev.includes(e.id))
+                .map(e => e.id);
+            if (newConnected.length === 0) return prev;
+            return [...prev, ...newConnected];
+        });
     }, [exchangeAccounts]);
 
     useEffect(() => {
@@ -117,14 +156,7 @@ const ExchangeSelector = ({
     }, [visibleExchangeIds, setActiveExchange, arbitrageMode, arbitrageExchanges]);
 
     return (
-        <>
-            {settingsOpen && (
-                <div
-                    className="fixed inset-0 z-[40]"
-                    onClick={() => setSettingsOpen(false)}
-                />
-            )}
-            <div className="w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
+        <div className="w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
                 {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
                 <div className="flex items-center h-full overflow-x-auto no-scrollbar">
                     {/* Keyboard Shortcut Prefix - simple title tooltip */}
@@ -170,12 +202,12 @@ const ExchangeSelector = ({
                                     {index < 9 && (
                                         <kbd
                                             className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${active
-                                                ? 'bg-accent border-border-subtle'
-                                                : 'border-transparent group-hover/btn:border-border-subtle'
+                                                ? 'bg-accent border-border-subtle text-[#9d9d9d]'
+                                                : 'border-transparent text-[#3d3d3d] group-hover/btn:border-border-subtle group-hover/btn:text-muted-foreground'
                                                 }`}
                                             style={active
-                                                ? { color: '#9d9d9d' }
-                                                : { backgroundColor: '#2e2e2e38', color: '#3d3d3d' }
+                                                ? undefined
+                                                : { backgroundColor: '#2e2e2e38' }
                                             }
                                         >
                                             {index + 1}
@@ -216,49 +248,90 @@ const ExchangeSelector = ({
 
                     {/* Settings Gear */}
                     <div className="flex items-center h-full border-l border-border px-2">
-                        <button
-                            onClick={() => setSettingsOpen(!settingsOpen)}
-                            className={`p-1.5 rounded-lg hover:bg-accent transition-colors ${settingsOpen ? 'text-foreground' : 'text-muted-foreground'}`}
-                        >
-                            <Settings className="w-4 h-4" />
-                        </button>
-
-                        {/* Settings Dropdown */}
-                        {settingsOpen && (
-                            <div className="absolute top-[44px] right-0 w-[240px] bg-popover border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-                                <div className="px-3 py-2 border-b border-border flex justify-between items-center">
-                                    <span className=" text-2xs font-bold text-muted-foreground uppercase ">Quick Access</span>
-                                </div>
-                                <div className="py-1 max-h-[300px] overflow-y-auto">
-                                    {exchangeAccounts.map((ex) => (
-                                        <button
-                                            key={ex.id}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                toggleExchangeVisibility(ex.id);
-                                            }}
-                                            className="w-full px-4 py-2 flex items-center justify-between hover:bg-accentAlt transition-colors group"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <div className={`w-4 h-4 flex items-center justify-center border rounded border-text-muted transition-colors ${visibleExchangeIds.includes(ex.id) ? 'bg-primary border-primary' : 'group-hover:border-text-secondary'}`}>
-                                                    {visibleExchangeIds.includes(ex.id) && <Check className="w-3 h-3 text-black" />}
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <button className="p-1.5 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground data-[state=open]:text-foreground">
+                                    <Settings className="w-4 h-4" />
+                                </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-[220px]">
+                                {/* Active */}
+                                {activeExchanges.length > 0 && (
+                                    <DropdownMenuGroup>
+                                        <DropdownMenuLabel className="text-2xs text-primary uppercase">Active</DropdownMenuLabel>
+                                        {activeExchanges.map((ex) => (
+                                            <DropdownMenuCheckboxItem
+                                                key={ex.id}
+                                                checked={true}
+                                                onCheckedChange={() => toggleExchangeVisibility(ex.id)}
+                                                onSelect={(e) => e.preventDefault()}
+                                                className="text-xs"
+                                            >
+                                                <div className="flex items-center gap-2 flex-1">
+                                                    <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain" />
+                                                    <span>{ex.name}</span>
+                                                    {ex.status === 'connected' && (
+                                                        <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)] ml-auto" />
+                                                    )}
                                                 </div>
-                                                <span className={`text-xs font-medium ${ex.status === 'connected' ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                                    {ex.name}
-                                                </span>
-                                            </div>
-                                            {ex.status === 'connected' && (
-                                                <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)]" />
-                                            )}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
+                                            </DropdownMenuCheckboxItem>
+                                        ))}
+                                    </DropdownMenuGroup>
+                                )}
+
+                                {/* Disabled */}
+                                {disabledExchanges.length > 0 && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuLabel className="text-2xs text-muted-foreground uppercase">Disabled</DropdownMenuLabel>
+                                            {disabledExchanges.map((ex) => (
+                                                <DropdownMenuCheckboxItem
+                                                    key={ex.id}
+                                                    checked={false}
+                                                    onCheckedChange={() => toggleExchangeVisibility(ex.id)}
+                                                    onSelect={(e) => e.preventDefault()}
+                                                    className="text-xs text-muted-foreground"
+                                                >
+                                                    <div className="flex items-center gap-2 flex-1">
+                                                        <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-50" />
+                                                        <span>{ex.name}</span>
+                                                        <div className="w-1.5 h-1.5 rounded-full bg-green-500/50 ml-auto" />
+                                                    </div>
+                                                </DropdownMenuCheckboxItem>
+                                            ))}
+                                        </DropdownMenuGroup>
+                                    </>
+                                )}
+
+                                {/* Not Connected */}
+                                {notConnectedExchanges.length > 0 && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuLabel className="text-2xs text-muted-foreground/60 uppercase">Not Connected</DropdownMenuLabel>
+                                            {notConnectedExchanges.map((ex) => (
+                                                <DropdownMenuCheckboxItem
+                                                    key={ex.id}
+                                                    checked={visibleExchangeIds.includes(ex.id)}
+                                                    onCheckedChange={() => toggleExchangeVisibility(ex.id)}
+                                                    onSelect={(e) => e.preventDefault()}
+                                                    className="text-xs text-muted-foreground/60"
+                                                >
+                                                    <div className="flex items-center gap-2 flex-1">
+                                                        <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-30" />
+                                                        <span>{ex.name}</span>
+                                                    </div>
+                                                </DropdownMenuCheckboxItem>
+                                            ))}
+                                        </DropdownMenuGroup>
+                                    </>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 </div>
             </div>
-        </>
     );
 };
 

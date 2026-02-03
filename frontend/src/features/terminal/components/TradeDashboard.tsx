@@ -24,8 +24,12 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const { tickers } = useExtendedTickers();
     const [activeTicker, setActiveTicker] = useState<TickerRow | null>(null);
     const [orderbookPrice, setOrderbookPrice] = useState<{ price: number; ts: number } | null>(null);
+    const [bestPrices, setBestPrices] = useState<{ bid: number | null; ask: number | null }>({ bid: null, ask: null });
     const handleOrderbookPriceClick = useCallback((price: number) => {
         setOrderbookPrice({ price, ts: Date.now() });
+    }, []);
+    const handleBestPrices = useCallback((bid: number | null, ask: number | null) => {
+        setBestPrices({ bid, ask });
     }, []);
 
     useEffect(() => {
@@ -230,6 +234,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     activeExchange={safeExchange}
                                     activeTicker={safeTicker}
                                     onPriceClick={handleOrderbookPriceClick}
+                                    onBestPrices={handleBestPrices}
                                 />
                             </div>
                         </div>
@@ -285,6 +290,8 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                         activeExchange={safeExchange}
                         selectedCredentialId={selectedCredentialId}
                         orderbookPrice={orderbookPrice}
+                        bestBid={bestPrices.bid}
+                        bestAsk={bestPrices.ask}
                     />
                 </div>
 

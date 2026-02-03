@@ -16,6 +16,8 @@ interface TradeOrderFormProps {
     activeExchange?: ExchangeAccount;
     selectedCredentialId?: string | null;
     orderbookPrice?: { price: number; ts: number } | null;
+    bestBid?: number | null;
+    bestAsk?: number | null;
 }
 
 interface SnapshotBalance {
@@ -90,6 +92,8 @@ const TradeOrderForm = ({
     activeExchange,
     selectedCredentialId,
     orderbookPrice,
+    bestBid,
+    bestAsk,
 }: TradeOrderFormProps) => {
     const queryClient = useQueryClient();
     // State
@@ -101,6 +105,7 @@ const TradeOrderForm = ({
     const [amount, setAmount] = useState('');
     const [sliderVal, setSliderVal] = useState(0);
     const lastAmountSource = useRef<'input' | 'slider' | null>(null);
+    const sliderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [, startTransition] = useTransition();
     const [isLeverageModalOpen, setIsLeverageModalOpen] = useState(false);
 
@@ -112,6 +117,24 @@ const TradeOrderForm = ({
     // TP/SL Values
     const [tpPrice, setTpPrice] = useState('');
     const [slPrice, setSlPrice] = useState('');
+
+    // PRO order settings
+    const [proMode, setProMode] = useState<'SPLIT' | 'CHASE'>('SPLIT');
+    // Split settings (TWAP/VWAP)
+    const [splitDuration, setSplitDuration] = useState<'5m' | '15m' | '30m' | '1h' | '4h' | 'custom'>('30m');
+    const [splitCustomDuration, setSplitCustomDuration] = useState('');
+    const [splitStrategy, setSplitStrategy] = useState<'twap' | 'vwap'>('vwap');
+    const [splitUrgency, setSplitUrgency] = useState(50); // 0 = passive, 100 = aggressive
+    const [splitLimitOnly, setSplitLimitOnly] = useState(false);
+    // Chase Limit settings
+    const [chaseDistance, setChaseDistance] = useState('0.01'); // % from best price
+    const [chaseMax, setChaseMax] = useState('0.5'); // max % deviation from start
+    const [chaseRetry, setChaseRetry] = useState('100'); // retry interval ms
+
+    // Auto-fill price from best bid/ask/mid
+    const [autoBid, setAutoBid] = useState(false);
+    const [autoAsk, setAutoAsk] = useState(false);
+    const [autoMid, setAutoMid] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
@@ -277,6 +300,9 @@ const TradeOrderForm = ({
         if (orderbookPrice != null) {
             setOrderType('LIMIT');
             setPrice(formatInput(orderbookPrice.price.toString()));
+            setAutoBid(false);
+            setAutoAsk(false);
+            setAutoMid(false);
         }
     }, [orderbookPrice]);
 
@@ -421,8 +447,11 @@ const TradeOrderForm = ({
                         onValueChange={(value) => {
                             const nextVal = value[0] ?? 0;
                             if (nextVal === sliderVal) return;
-                            lastAmountSource.current = 'slider';
-                            setSliderVal(nextVal);
+                            if (sliderDebounceRef.current) clearTimeout(sliderDebounceRef.current);
+                            sliderDebounceRef.current = setTimeout(() => {
+                                lastAmountSource.current = 'slider';
+                                setSliderVal(nextVal);
+                            }, 2);
                         }}
                         max={100}
                         min={0}
@@ -461,10 +490,55 @@ const TradeOrderForm = ({
         );
     };
 
-    // Set price to last traded price
-    const handleSetLastPrice = useCallback(() => {
-        setPrice(formatInput(activeTicker.price.replace(/,/g, '')));
-    }, [activeTicker.price]);
+    // Set price to mid (average of best bid and ask)
+    const handleSetMidPrice = useCallback(() => {
+        if (bestBid != null && bestAsk != null) {
+            const mid = (bestBid + bestAsk) / 2;
+            setPrice(formatInput(mid.toString()));
+        }
+    }, [bestBid, bestAsk]);
+
+    const handleSetBidPrice = useCallback(() => {
+        if (bestBid != null) setPrice(formatInput(bestBid.toString()));
+    }, [bestBid]);
+
+    const handleSetAskPrice = useCallback(() => {
+        if (bestAsk != null) setPrice(formatInput(bestAsk.toString()));
+    }, [bestAsk]);
+
+    // Auto-fill price interval
+    useEffect(() => {
+        if (!autoBid && !autoAsk && !autoMid) return;
+        const interval = setInterval(() => {
+            if (autoBid && bestBid != null) {
+                setPrice(formatInput(bestBid.toString()));
+            } else if (autoAsk && bestAsk != null) {
+                setPrice(formatInput(bestAsk.toString()));
+            } else if (autoMid && bestBid != null && bestAsk != null) {
+                const mid = (bestBid + bestAsk) / 2;
+                setPrice(formatInput(mid.toString()));
+            }
+        }, 10);
+        return () => clearInterval(interval);
+    }, [autoBid, autoAsk, autoMid, bestBid, bestAsk]);
+
+    const toggleAutoBid = useCallback(() => {
+        setAutoBid(prev => !prev);
+        setAutoAsk(false);
+        setAutoMid(false);
+    }, []);
+
+    const toggleAutoAsk = useCallback(() => {
+        setAutoAsk(prev => !prev);
+        setAutoBid(false);
+        setAutoMid(false);
+    }, []);
+
+    const toggleAutoMid = useCallback(() => {
+        setAutoMid(prev => !prev);
+        setAutoBid(false);
+        setAutoAsk(false);
+    }, []);
 
     return (
         <>
@@ -521,21 +595,357 @@ const TradeOrderForm = ({
                         </div>
 
                         {/* 4. Inputs */}
+                        {orderType === 'PRO' ? (
+                            /* PRO Mode UI */
+                            <div className="space-y-3">
+                                {/* SPLIT / CHASE Toggle */}
+                                <div className="flex bg-secondary border border-border rounded-xl p-1">
+                                    {(['SPLIT', 'CHASE'] as const).map(mode => (
+                                        <button
+                                            key={mode}
+                                            onClick={() => setProMode(mode)}
+                                            className={`flex-1 py-1.5 text-2xs font-bold rounded-lg transition-colors ${proMode === mode ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                        >
+                                            {mode}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {proMode === 'SPLIT' && (
+                                    /* SPLIT Order Settings (TWAP/VWAP) */
+                                    <div className="space-y-3">
+                                        {/* Duration Selector */}
+                                        <div className="space-y-1.5">
+                                            <span className="text-2xs text-muted-foreground px-1">Execute over</span>
+                                            <div className="flex gap-1">
+                                                {(['5m', '15m', '30m', '1h', '4h', 'custom'] as const).map(d => (
+                                                    <button
+                                                        key={d}
+                                                        onClick={() => setSplitDuration(d)}
+                                                        className={`flex-1 py-1.5 text-2xs font-bold rounded-lg border transition-colors ${splitDuration === d
+                                                            ? 'bg-primary/10 border-primary text-primary'
+                                                            : 'bg-secondary border-border text-muted-foreground hover:text-foreground hover:border-border-subtle'
+                                                        }`}
+                                                    >
+                                                        {d === 'custom' ? '...' : d}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {splitDuration === 'custom' && (
+                                                <div className="space-y-1">
+                                                    <div className="relative group">
+                                                        <Input
+                                                            type="text"
+                                                            value={splitCustomDuration}
+                                                            onChange={e => {
+                                                                const val = e.target.value.replace(/\D/g, '');
+                                                                setSplitCustomDuration(val);
+                                                            }}
+                                                            onBlur={() => {
+                                                                const num = parseInt(splitCustomDuration, 10);
+                                                                if (num < 1) setSplitCustomDuration('1');
+                                                                else if (num > 1440) setSplitCustomDuration('1440');
+                                                            }}
+                                                            className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                            placeholder="30"
+                                                        />
+                                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">min</span>
+                                                    </div>
+                                                    <span className="text-3xs text-muted-foreground px-1">Min: 1m, Max: 24h</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Strategy Toggle */}
+                                        <div className="space-y-1.5">
+                                            <span className="text-2xs text-muted-foreground px-1">Trajectory</span>
+                                            <div className="flex gap-2 px-1">
+                                                <label className="flex items-center gap-2 cursor-pointer group">
+                                                    <button
+                                                        onClick={() => setSplitStrategy('twap')}
+                                                        className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-colors ${splitStrategy === 'twap' ? 'border-primary' : 'border-muted-foreground/50'}`}
+                                                    >
+                                                        {splitStrategy === 'twap' && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                                    </button>
+                                                    <span className={`text-2xs ${splitStrategy === 'twap' ? 'text-foreground' : 'text-muted-foreground'}`}>By time (TWAP)</span>
+                                                </label>
+                                                <label className="flex items-center gap-2 cursor-pointer group">
+                                                    <button
+                                                        onClick={() => setSplitStrategy('vwap')}
+                                                        className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center transition-colors ${splitStrategy === 'vwap' ? 'border-primary' : 'border-muted-foreground/50'}`}
+                                                    >
+                                                        {splitStrategy === 'vwap' && <div className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                                    </button>
+                                                    <span className={`text-2xs ${splitStrategy === 'vwap' ? 'text-foreground' : 'text-muted-foreground'}`}>By market volume (VWAP)</span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        {/* Urgency Slider */}
+                                        <div className="space-y-1.5">
+                                            <div className="flex justify-between text-2xs px-1">
+                                                <span className="text-muted-foreground">Aggressiveness</span>
+                                                <span className={`font-medium ${splitUrgency < 33 ? 'text-long' : splitUrgency > 66 ? 'text-short' : 'text-foreground'}`}>
+                                                    {splitUrgency < 33 ? 'Passive' : splitUrgency > 66 ? 'Aggressive' : 'Balanced'}
+                                                </span>
+                                            </div>
+                                            <div className="px-1">
+                                                <Slider
+                                                    value={[splitUrgency]}
+                                                    onValueChange={(v) => setSplitUrgency(v[0] ?? 50)}
+                                                    min={0}
+                                                    max={100}
+                                                    step={1}
+                                                    className="w-full"
+                                                    rangeClassName="bg-gradient-to-r from-long via-foreground to-short"
+                                                    thumbClassName="bg-white border-2 border-primary"
+                                                />
+                                            </div>
+                                            <div className="flex justify-between text-3xs px-1">
+                                                <span className="text-long">cheaper, slower</span>
+                                                <span className="text-short">faster, costlier</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Passive Only Checkbox */}
+                                        <div className="space-y-1.5 px-1">
+                                            <label className="flex items-center gap-2 cursor-pointer group select-none">
+                                                <Checkbox
+                                                    checked={splitLimitOnly}
+                                                    onCheckedChange={checked => setSplitLimitOnly(Boolean(checked))}
+                                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                                                />
+                                                <span className="text-2xs text-foreground group-hover:text-gray-300">Limit orders only (no taker fees)</span>
+                                            </label>
+                                            {splitLimitOnly && (
+                                                <div className="flex items-center gap-2 px-2 py-1.5 bg-accent-yellow/10 border border-accent-yellow/30 rounded-lg animate-in fade-in duration-200">
+                                                    <AlertTriangle className="w-3 h-3 text-accent-yellow shrink-0" />
+                                                    <span className="text-3xs text-accent-yellow">Order may not fully execute within the specified time</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Amount */}
+                                        <div className="space-y-1">
+                                            <div className="flex justify-between text-2xs text-muted-foreground px-1">
+                                                <span>Amount</span>
+                                                <div className="flex gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('ASSET')}
+                                                    >
+                                                        {asset}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('USD')}
+                                                    >
+                                                        USD
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                            <div className="relative group">
+                                                <Input
+                                                    type="text"
+                                                    value={amount}
+                                                    onChange={e => handleAmountChange(e.target.value)}
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    placeholder="0.00"
+                                                />
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                    {amountMode === 'USD' ? 'USD' : asset}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {proMode === 'CHASE' && (
+                                    /* Chase Limit Order Settings */
+                                    <div className="space-y-3">
+                                        {/* Chase Parameters */}
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div className="space-y-1">
+                                                <span className="text-2xs text-muted-foreground px-1">Distance %</span>
+                                                <div className="relative group">
+                                                    <Input
+                                                        type="number"
+                                                        value={chaseDistance}
+                                                        onChange={e => setChaseDistance(e.target.value)}
+                                                        onBlur={() => {
+                                                            const num = parseFloat(chaseDistance);
+                                                            if (isNaN(num) || num < 0.001) setChaseDistance('0.001');
+                                                            else if (num > 1) setChaseDistance('1');
+                                                        }}
+                                                        min={0.001}
+                                                        max={1}
+                                                        step={0.001}
+                                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 pr-8 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        placeholder="0.01"
+                                                    />
+                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">%</span>
+                                                </div>
+                                                <span className="text-3xs text-muted-foreground px-1">0.001% - 1%</span>
+                                            </div>
+                                            <div className="space-y-1">
+                                                <span className="text-2xs text-muted-foreground px-1">Max Chase %</span>
+                                                <div className="relative group">
+                                                    <Input
+                                                        type="number"
+                                                        value={chaseMax}
+                                                        onChange={e => setChaseMax(e.target.value)}
+                                                        onBlur={() => {
+                                                            const num = parseFloat(chaseMax);
+                                                            if (isNaN(num) || num < 0.1) setChaseMax('0.1');
+                                                            else if (num > 5) setChaseMax('5');
+                                                        }}
+                                                        min={0.1}
+                                                        max={5}
+                                                        step={0.1}
+                                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 pr-8 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        placeholder="0.5"
+                                                    />
+                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">%</span>
+                                                </div>
+                                                <span className="text-3xs text-muted-foreground px-1">0.1% - 5%</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Retry Interval */}
+                                        <div className="space-y-1">
+                                            <span className="text-2xs text-muted-foreground px-1">Update Interval</span>
+                                            <div className="relative group">
+                                                <Input
+                                                    type="number"
+                                                    value={chaseRetry}
+                                                    onChange={e => setChaseRetry(e.target.value)}
+                                                    onBlur={() => {
+                                                        const num = parseInt(chaseRetry, 10);
+                                                        if (isNaN(num) || num < 50) setChaseRetry('50');
+                                                        else if (num > 5000) setChaseRetry('5000');
+                                                    }}
+                                                    min={50}
+                                                    max={5000}
+                                                    step={50}
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 pr-10 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                    placeholder="100"
+                                                />
+                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">ms</span>
+                                            </div>
+                                            <span className="text-3xs text-muted-foreground px-1">50ms - 5000ms</span>
+                                        </div>
+
+                                        {/* Amount */}
+                                        <div className="space-y-1">
+                                            <div className="flex justify-between text-2xs text-muted-foreground px-1">
+                                                <span>Amount</span>
+                                                <div className="flex gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'ASSET' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('ASSET')}
+                                                    >
+                                                        {asset}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className={`h-auto px-0 text-2xs ${amountMode === 'USD' ? 'text-primary font-bold' : 'text-muted-foreground hover:text-white'}`}
+                                                        onClick={() => setAmountMode('USD')}
+                                                    >
+                                                        USD
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                            <div className="relative group">
+                                                <Input
+                                                    type="text"
+                                                    value={amount}
+                                                    onChange={e => handleAmountChange(e.target.value)}
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    placeholder="0.00"
+                                                />
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                    {amountMode === 'USD' ? 'USD' : asset}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {/* Info */}
+                                        <div className="bg-secondary/50 rounded-xl p-2.5 text-2xs text-muted-foreground space-y-0.5">
+                                            <div>Tracks best bid/ask with {chaseDistance}% offset</div>
+                                            <div>Max deviation: {chaseMax}% from initial price</div>
+                                            <div>Update interval: every {chaseRetry}ms</div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
                         <div className="space-y-3">
                             {/* Price Input */}
                             {orderType !== 'MARKET' && (
                                 <div className="space-y-1">
                                     <div className="flex justify-between text-2xs text-muted-foreground px-1">
                                         <span>Price</span>
-                                        <Button
-                                            type="button"
-                                            variant="link"
-                                            size="sm"
-                                            className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
-                                            onClick={handleSetLastPrice}
-                                        >
-                                            Last
-                                        </Button>
+                                        <div className="flex gap-2 items-center">
+                                            <div className="flex items-center gap-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleAutoBid}
+                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-long border-long' : 'border-long/50 hover:border-long'}`}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="link"
+                                                    size="sm"
+                                                    className="h-auto px-0 text-2xs font-medium text-long hover:text-long/80"
+                                                    onClick={handleSetBidPrice}
+                                                >
+                                                    Bid
+                                                </Button>
+                                            </div>
+                                            <div className="flex items-center gap-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleAutoAsk}
+                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-short border-short' : 'border-short/50 hover:border-short'}`}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="link"
+                                                    size="sm"
+                                                    className="h-auto px-0 text-2xs font-medium text-short hover:text-short/80"
+                                                    onClick={handleSetAskPrice}
+                                                >
+                                                    Ask
+                                                </Button>
+                                            </div>
+                                            <div className="flex items-center gap-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleAutoMid}
+                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="link"
+                                                    size="sm"
+                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
+                                                    onClick={handleSetMidPrice}
+                                                >
+                                                    Mid
+                                                </Button>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div className="relative group">
                                         <Input
@@ -589,42 +999,45 @@ const TradeOrderForm = ({
                                 </div>
                             </div>
                         </div>
+                        )}
 
                         {/* 5. Custom Slider */}
-                        {renderSlider()}
+                        {orderType !== 'PRO' && renderSlider()}
 
-                        {/* 6. Additional Options (Checkboxes) */}
-                        <div className="flex items-center justify-between py-1 border-t border-border border-b">
-                            <div className="flex items-center gap-4">
+                        {/* 6. Additional Options (Checkboxes) - hidden for PRO */}
+                        {orderType !== 'PRO' && (
+                            <div className="flex items-center justify-between py-1 border-t border-border border-b">
+                                <div className="flex items-center gap-4">
+                                    <label className="flex items-center gap-2 cursor-pointer group select-none relative">
+                                        <Checkbox
+                                            checked={reduceOnly}
+                                            onCheckedChange={checked => setReduceOnly(Boolean(checked))}
+                                            className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                                        />
+                                        <span className="text-2xs text-foreground group-hover:text-gray-300">Reduce Only</span>
+                                    </label>
+                                    <label className="flex items-center gap-2 cursor-pointer group select-none relative">
+                                        <Checkbox
+                                            checked={postOnly}
+                                            onCheckedChange={checked => setPostOnly(Boolean(checked))}
+                                            className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                                        />
+                                        <span className="text-2xs text-foreground group-hover:text-gray-300">Post Only</span>
+                                    </label>
+                                </div>
                                 <label className="flex items-center gap-2 cursor-pointer group select-none relative">
                                     <Checkbox
-                                        checked={reduceOnly}
-                                        onCheckedChange={checked => setReduceOnly(Boolean(checked))}
+                                        checked={tpSl}
+                                        onCheckedChange={checked => setTpSl(Boolean(checked))}
                                         className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                     />
-                                    <span className="text-2xs text-foreground group-hover:text-gray-300">Reduce Only</span>
-                                </label>
-                                <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                    <Checkbox
-                                        checked={postOnly}
-                                        onCheckedChange={checked => setPostOnly(Boolean(checked))}
-                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
-                                    />
-                                    <span className="text-2xs text-foreground group-hover:text-gray-300">Post Only</span>
+                                    <span className="text-2xs text-foreground group-hover:text-gray-300">TP/SL</span>
                                 </label>
                             </div>
-                            <label className="flex items-center gap-2 cursor-pointer group select-none relative">
-                                <Checkbox
-                                    checked={tpSl}
-                                    onCheckedChange={checked => setTpSl(Boolean(checked))}
-                                    className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
-                                />
-                                <span className="text-2xs text-foreground group-hover:text-gray-300">TP/SL</span>
-                            </label>
-                        </div>
+                        )}
 
                         {/* TP/SL Inputs (Conditional) */}
-                        {tpSl && (
+                        {orderType !== 'PRO' && tpSl && (
                             <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
                                 <div className="space-y-1">
                                     <span className=" text-2xs text-long font-bold px-1">Take Profit</span>
