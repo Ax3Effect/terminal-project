@@ -41,7 +41,7 @@ const PendingUsers = () => (
           </TableCell>
           <TableCell>
             <div className="flex justify-end">
-              <Skeleton className="size-8 rounded-md" />
+              <Skeleton className="size-8 rounded-xl" />
             </div>
           </TableCell>
         </TableRow>

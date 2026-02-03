@@ -142,7 +142,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <p className="text-2xs text-muted-foreground mt-0.5">Auto-enter at optimal spread • Delta neutral funding capture</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <span className="text-2xs text-long bg-long/10 px-2 py-1 rounded-md flex items-center gap-1.5">
+                    <span className="text-2xs text-long bg-long/10 px-2 py-1 rounded-xl flex items-center gap-1.5">
                         <Activity className="w-3 h-3" />
                         Spread: {calculations.currentSpread.toFixed(2)}%
                     </span>
@@ -172,7 +172,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                 value={assetSearch}
                                                 onChange={(event) => setAssetSearch(event.target.value)}
                                                 placeholder="Search markets"
-                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-foreground placeholder:text-muted-foreground"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground"
                                             />
                                         </div>
                                         <div className="py-1">
@@ -459,7 +459,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-primary hover:bg-brand-600 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-primary hover:bg-primary disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
                         <Play className="w-4 h-4" />
                         Deploy Strategy

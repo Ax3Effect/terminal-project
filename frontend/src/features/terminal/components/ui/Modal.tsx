@@ -64,7 +64,7 @@ const Modal = ({
 
                     <button
                         onClick={onClose}
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-white hover:bg-accent transition-colors group"
+                        className="p-1.5 rounded-xl text-muted-foreground hover:text-white hover:bg-accent transition-colors group"
                         aria-label="Close modal"
                     >
                         <X className="w-5 h-5 transition-transform group-hover:rotate-90 group-active:scale-95" />

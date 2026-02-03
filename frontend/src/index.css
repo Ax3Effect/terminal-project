@@ -57,8 +57,9 @@
   /* --- Border Radius (0.625rem base) --- */
   --radius-sm: calc(var(--radius) - 0.125rem);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 0.125rem);
+  --radius-lg: calc(var(--radius) + 0.25rem);
   --radius-xl: calc(var(--radius) + 0.375rem);
+  --radius-full: 9999px;
 
   /* --- Semantic Colors (mapped from CSS vars) --- */
   --color-background: var(--background);
@@ -136,7 +137,7 @@
    Light & Dark mode variables
    ======================================== */
 :root {
-  --radius: 0.25rem;
+  --radius: 0.01rem;
 
   /* Light Mode (default) */
   --background: oklch(1 0 0);
@@ -145,7 +146,7 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.65 0.18 132);
+  --primary: #31f794;
   --primary-foreground: oklch(0.99 0.03 121);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
@@ -184,7 +185,7 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.77 0.20 131);
+  --primary: #31f794;
   --primary-foreground: oklch(0.27 0.07 132);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);

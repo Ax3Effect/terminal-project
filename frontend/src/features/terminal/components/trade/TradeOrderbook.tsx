@@ -432,7 +432,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                                 {isPrecisionOpen && (
                                     <>
                                         <div className="fixed inset-0 z-40" onClick={() => setIsPrecisionOpen(false)}></div>
-                                        <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-md shadow-xl py-1 z-50 w-20 flex flex-col">
+                                        <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-xl py-1 z-50 w-20 flex flex-col">
                                             {precisionOptions.map((opt) => (
                                                 <button
                                                     key={opt}
@@ -500,7 +500,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                         )}
 
                         {/* 6. Mid Price Section (Card Style) */}
-                        <div className="mx-3 my-0.5 bg-card border border-border rounded-md py-0.5 flex items-center justify-center gap-3 relative z-20 shrink-0 ">
+                        <div className="mx-3 my-0.5 bg-card border border-border rounded-xl py-0.5 flex items-center justify-center gap-3 relative z-20 shrink-0 ">
                             <span className="text-long text-2xs">
                                 {midPrice !== null ? formatPrice(midPrice) : '-'}
                             </span>
@@ -569,7 +569,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
 
             {/* 7. Footer: Bid/Ask Ratio Bar */}
             <div className="px-4 py-3 border-t border-border bg-card">
-                <div className="h-6 w-full flex rounded-md overflow-hidden text-2xs font-bold relative select-none">
+                <div className="h-6 w-full flex rounded-xl overflow-hidden text-2xs font-bold relative select-none">
                     <div
                         className="h-full bg-long-muted transition-all duration-500"
                         style={{ width: `${longRatio}%` }}
@@ -596,7 +596,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick }: TradeOrd
                 if (!rect) return null;
                 return createPortal(
                     <div
-                        className="fixed z-[9999] bg-card border border-border rounded-md p-3 text-2xs shadow-xl whitespace-nowrap pointer-events-none"
+                        className="fixed z-[9999] bg-card border border-border rounded-xl p-3 text-2xs shadow-xl whitespace-nowrap pointer-events-none"
                         style={{
                             top: rect.top + rect.height / 2,
                             left: rect.left,

@@ -136,7 +136,7 @@ export const ModalSlider = ({
                         [&::-webkit-slider-thumb]:transition-transform
                         [&::-webkit-slider-thumb]:hover:scale-110"
                     style={{
-                        background: `linear-gradient(to right, var(--color-${colorVariant === 'brand' ? 'brand-500' : colorVariant}) 0%, var(--color-${colorVariant === 'brand' ? 'brand-500' : colorVariant}) ${percentage}%, var(--color-bg-tertiary) ${percentage}%, var(--color-bg-tertiary) 100%)`
+                        background: `linear-gradient(to right, var(--color-${colorVariant === 'brand' ? 'primary' : colorVariant}) 0%, var(--color-${colorVariant === 'brand' ? 'primary' : colorVariant}) ${percentage}%, var(--color-bg-tertiary) ${percentage}%, var(--color-bg-tertiary) 100%)`
                     }}
                 />
             </div>
@@ -339,7 +339,7 @@ export const ModalButton = ({
     disabled?: boolean;
 }) => {
     const variantClasses = {
-        primary: 'bg-primary hover:bg-brand-400 text-black',
+        primary: 'bg-primary hover:bg-primary/80 text-black',
         secondary: 'bg-accent hover:bg-accent text-foreground',
         long: 'bg-long hover:bg-long-light text-black',
         short: 'bg-short hover:bg-short-light text-black'

@@ -241,7 +241,7 @@ const Funding = () => {
                     <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
                         <div className="flex items-center gap-3">
                             <h2 className="text-xs font-medium text-foreground">Funding Arbitrage Scanner</h2>
-                            <span className="text-2xs text-muted-foreground px-2 py-0.5 bg-secondary rounded-md">
+                            <span className="text-2xs text-muted-foreground px-2 py-0.5 bg-secondary rounded-xl">
                                 Delta Neutral
                             </span>
                         </div>
@@ -331,7 +331,7 @@ const Funding = () => {
                                         key={row.id}
                                         onClick={() => setSelectedId(row.id)}
                                         className={`cursor-pointer transition-colors ${selectedId === row.id
-                                            ? 'bg-brand-900/20 border-l-2 border-l-brand-500'
+                                            ? 'bg-primary/20 border-l-2 border-l-primary'
                                             : 'hover:bg-accent/50 border-l-2 border-l-transparent'
                                             }`}
                                     >
@@ -650,7 +650,7 @@ const Funding = () => {
                                     </div>
 
                                     {/* Execute Button */}
-                                    <Button className="py-3.5 rounded-xl font-medium text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-primary hover:bg-brand-400 disabled:bg-primary/50 disabled:cursor-not-allowed disabled:shadow-none">
+                                    <Button className="py-3.5 rounded-xl font-medium text-sm text-black transition-all active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 bg-primary hover:bg-primary/80 disabled:bg-primary/50 disabled:cursor-not-allowed disabled:shadow-none">
                                         Deploy Strategy
                                     </Button>
                                 </div>

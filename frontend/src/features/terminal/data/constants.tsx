@@ -89,7 +89,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     rPnl: 0,
     pointsLabel: 'Hype Points',
     pointsValue: '0',
-    color: 'text-green-400',
+    color: 'text-primary',
     balance: '$0.00',
     apiKey: null,
     bias: { side: 'LONG', percentage: 50 },

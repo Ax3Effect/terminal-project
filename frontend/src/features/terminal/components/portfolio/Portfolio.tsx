@@ -128,7 +128,7 @@ const PortfolioChart = () => {
                         <button
                             key={t}
                             onClick={() => setRange(t)}
-                            className={`px-2.5 py-1 text-2xs font-medium rounded-md transition-colors ${range === t
+                            className={`px-2.5 py-1 text-2xs font-medium rounded-xl transition-colors ${range === t
                                 ? 'bg-accent text-foreground'
                                 : 'text-muted-foreground hover:text-foreground'
                                 }`}
@@ -231,7 +231,7 @@ const ExposureMonitor = ({ delta }: { delta: number }) => {
         <div className="bg-card rounded-xl p-4">
             <div className="flex justify-between items-center mb-4">
                 <h3 className="text-xs font-medium text-foreground">Market Exposure</h3>
-                <span className={`text-2xs font-medium px-2 py-0.5 rounded-md ${isNeutral ? 'bg-long/10 text-long' : 'bg-accent-yellow/10 text-accent-yellow'
+                <span className={`text-2xs font-medium px-2 py-0.5 rounded-xl ${isNeutral ? 'bg-long/10 text-long' : 'bg-accent-yellow/10 text-accent-yellow'
                     }`}>
                     {isNeutral ? 'NEUTRAL' : 'EXPOSED'}
                 </span>

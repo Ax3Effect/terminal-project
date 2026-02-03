@@ -55,7 +55,7 @@ const getLifecycleBadge = (status?: string) => {
     const normalized = (status || 'draft').toLowerCase();
     switch (normalized) {
         case 'active':
-            return { label: 'Active', className: 'bg-green-900/30 text-green-400' };
+            return { label: 'Active', className: 'bg-green-900/30 text-primary' };
         case 'paused':
             return { label: 'Paused', className: 'bg-accent-yellow/10 text-accent-yellow' };
         case 'archived':
@@ -69,7 +69,7 @@ const getLifecycleBadge = (status?: string) => {
 
 const getHeartbeatTone = (status: string, isStale?: boolean) => {
     if (isStale) return 'bg-accent-yellow animate-pulse';
-    if (status === 'Running') return 'bg-green-400';
+    if (status === 'Running') return 'bg-primary';
     if (status === 'Paused') return 'bg-accent-yellow';
     return 'bg-text-muted';
 };
@@ -236,7 +236,7 @@ const StrategyList = () => {
                                                 <Button
                                                     onClick={() => handleStart(strategy.id)}
                                                     disabled={actionId === strategy.id || strategy.lifecycleStatus === 'archived'}
-                                                    className="px-3 py-1.5 text-xs bg-primary text-black hover:bg-brand-400"
+                                                    className="px-3 py-1.5 text-xs bg-primary text-black hover:bg-primary/80"
                                                 >
                                                     <Play className="w-3.5 h-3.5 mr-1" />
                                                     Start

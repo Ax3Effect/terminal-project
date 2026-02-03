@@ -18,7 +18,7 @@ const ReferralDashboard = () => {
                             Build your Squad. Mine access codes. Dominate the volume leaderboards.
                         </p>
                     </div>
-                    <div className="px-4 py-2 bg-brand-900/20 border border-primary/20 text-primary text-sm font-bold">
+                    <div className="px-4 py-2 bg-primary/20 border border-primary/20 text-primary text-sm font-bold">
                         SQUAD TIER: OPERATOR
                     </div>
                 </div>
@@ -40,7 +40,7 @@ const ReferralDashboard = () => {
                         </div>
 
                         <div className="h-4 bg-card rounded-full overflow-hidden border border-border mb-4">
-                            <div className="h-full bg-brand-600 w-[84%]"></div>
+                            <div className="h-full bg-primary w-[84%]"></div>
                         </div>
 
                         <p className="text-xs text-muted-foreground">
@@ -76,7 +76,7 @@ const ReferralDashboard = () => {
                                                 <span className=" text-2xs text-muted-foreground mt-1">Generated: {invite.generatedAt}</span>
                                             </div>
                                             {invite.status === 'active' ? (
-                                                <button className="text-xs bg-brand-900/20 text-primary hover:bg-primary hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
+                                                <button className="text-xs bg-primary/20 text-primary hover:bg-primary hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
                                                     <ClipboardCopy className="h-3 w-3" /> Copy
                                                 </button>
                                             ) : (
@@ -107,7 +107,7 @@ const ReferralDashboard = () => {
                                     step="1000000"
                                     value={simulatorVol}
                                     onChange={(e) => setSimulatorVol(Number(e.target.value))}
-                                    className="w-full h-2 bg-gray-800   appearance-none cursor-pointer accent-brand-500"
+                                    className="w-full h-2 bg-gray-800   appearance-none cursor-pointer accent-primary"
                                 />
                             </div>
 
@@ -116,7 +116,7 @@ const ReferralDashboard = () => {
                                     const monthlyFees = simulatorVol * protocolFee; // Total fees generated
                                     const kickback = monthlyFees * (tier.kickback / 100);
                                     return (
-                                        <div key={tier.name} className={`p-4   border ${tier.name === 'SQUAD II' ? 'bg-brand-900/10 border-primary/50' : 'bg-primary/40 border-border opacity-50'}`}>
+                                        <div key={tier.name} className={`p-4   border ${tier.name === 'SQUAD II' ? 'bg-primary/10 border-primary/50' : 'bg-primary/40 border-border opacity-50'}`}>
                                             <div className={`text-xs font-bold mb-2 ${tier.color}`}>{tier.name}</div>
                                             <div className="text-xl font-bold text-white  ">
                                                 ${kickback.toLocaleString(undefined, { maximumFractionDigits: 0 })}

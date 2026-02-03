@@ -444,16 +444,16 @@ const TradeOrderForm = ({
                 {/* Percentage Labels */}
                 <div className="flex justify-between mt-1 px-0.5">
                     {ticks.map(tick => (
-                            <Button
-                                key={tick}
-                                onClick={() => {
-                                    lastAmountSource.current = 'slider';
-                                    setSliderVal(tick);
-                                }}
-                                variant="ghost"
-                                size="sm"
-                                className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-                            >
+                        <Button
+                            key={tick}
+                            onClick={() => {
+                                lastAmountSource.current = 'slider';
+                                setSliderVal(tick);
+                            }}
+                            variant="ghost"
+                            size="sm"
+                            className={`h-auto px-0 py-0 text-3xs font-medium transition-colors ${sliderVal === tick ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                        >
                             {tick}%
                         </Button>
                     ))}
@@ -757,7 +757,7 @@ const TradeOrderForm = ({
                             step={1}
                             onValueChange={(value) => setLeverage(value[0] ?? leverage)}
                             className="w-full"
-                            rangeClassName="bg-gradient-to-r from-brand-500 to-brand-400"
+                            rangeClassName="bg-gradient-to-r from-primary to-brand-400"
                             thumbClassName="bg-white border-2 border-primary"
                         />
 
@@ -768,7 +768,7 @@ const TradeOrderForm = ({
                                     key={val}
                                     onClick={() => setLeverage(val)}
                                     className={`h-7 rounded-xl text-xs font-bold transition-all ${leverage === val
-                                        ? 'bg-primary text-black shadow-lg shadow-brand-500/20'
+                                        ? 'bg-primary text-black shadow-lg shadow-primary/20'
                                         : 'bg-secondary text-muted-foreground hover:bg-accent hover:text-white'
                                         }`}
                                 >
@@ -791,7 +791,7 @@ const TradeOrderForm = ({
                         {/* Confirm Button */}
                         <Button
                             onClick={() => setIsLeverageModalOpen(false)}
-                            className="w-full h-11 bg-primary hover:bg-brand-400 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
+                            className="w-full h-11 bg-primary hover:bg-primary/80 text-black font-bold rounded-xl transition-all active:scale-[0.98]"
                         >
                             Confirm
                         </Button>

@@ -124,7 +124,7 @@ const DNConfigurator = ({ activeTicker, activeExchange, onClose }: DNConfigurato
                     <Button
                         onClick={handleDeploy}
                         disabled={!isValid || isDeploying}
-                        className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
+                        className="w-full h-9 bg-primary hover:bg-primary text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                     >
                         {isDeploying ? 'Deploying...' : 'Deploy'}
                     </Button>

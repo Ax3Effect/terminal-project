@@ -294,7 +294,7 @@ const Keys = () => {
             case 'valid':
                 return {
                     label: 'Valid',
-                    className: 'text-green-400 bg-green-900/30',
+                    className: 'text-primary bg-green-900/30',
                     icon: <CheckCircle className="w-3 h-3" />,
                     tooltip: 'Verified',
                     error: null as string | null,
@@ -375,7 +375,7 @@ const Keys = () => {
                                 </p>
                                 <Button
                                     onClick={() => setActiveTab('add')}
-                                    className="px-8 py-3.5 bg-primary hover:bg-brand-400 text-black font-bold rounded-xl transition-colors inline-flex items-center gap-2"
+                                    className="px-8 py-3.5 bg-primary hover:bg-primary/80 text-black font-bold rounded-xl transition-colors inline-flex items-center gap-2"
                                 >
                                     <Plus className="w-5 h-5" />
                                     Add Your First API Key
@@ -450,7 +450,7 @@ const Keys = () => {
                                                                                     autoFocus
                                                                                     onKeyDown={(e) => { if (e.key === 'Enter') handleSaveEdit(cred.id); if (e.key === 'Escape') handleCancelEdit(); }}
                                                                                 />
-                                                                                <Button variant="ghost" size="icon-sm" onClick={() => handleSaveEdit(cred.id)} className="p-1 text-green-400 hover:text-green-300"><Check className="w-4 h-4" /></Button>
+                                                                                <Button variant="ghost" size="icon-sm" onClick={() => handleSaveEdit(cred.id)} className="p-1 text-primary hover:text-green-300"><Check className="w-4 h-4" /></Button>
                                                                                 <Button variant="ghost" size="icon-sm" onClick={handleCancelEdit} className="p-1 text-red-400 hover:text-red-300"><X className="w-4 h-4" /></Button>
                                                                             </div>
                                                                         ) : (
@@ -536,7 +536,7 @@ const Keys = () => {
                                             <Button
                                                 key={exchange.slug}
                                                 onClick={() => { setSelectedExchange(exchange); setError(null); setSuccessMessage(null); }}
-                                                className={`w-full p-3 rounded-xl border transition-colors text-left flex items-center gap-3
+                                                className={`w-full !h-auto !p-3 rounded-xl border transition-colors text-left flex items-center !gap-3
                                                            ${isSelected ? 'bg-primary/10 border-primary/50' : 'bg-input border-border hover:border-border-subtle hover:bg-accent'}`}
                                             >
                                                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${isSelected ? 'bg-primary/20' : 'bg-card'}`}>
@@ -599,8 +599,8 @@ const Keys = () => {
                                         <div className="p-6 space-y-5">
                                             {successMessage && (
                                                 <div className="p-4 bg-green-900/20 border border-green-500/20 rounded-xl flex items-center gap-3">
-                                                    <CheckCircle className="w-5 h-5 text-green-400 shrink-0" />
-                                                    <span className="text-sm text-green-400">{successMessage}</span>
+                                                    <CheckCircle className="w-5 h-5 text-primary shrink-0" />
+                                                    <span className="text-sm text-primary">{successMessage}</span>
                                                 </div>
                                             )}
                                             {error && (
@@ -687,8 +687,8 @@ const Keys = () => {
 
                                         {/* Form Footer */}
                                         <div className="px-6 py-4 border-t border-border bg-background/50 flex gap-3">
-                                            <Button type="button" onClick={() => { resetForm(); setActiveTab('list'); }} className="px-6 py-3 border border-border rounded-xl text-foreground hover:text-white hover:border-text-muted transition-colors font-bold">Cancel</Button>
-                                            <Button type="submit" disabled={isSubmitting} className="flex-1 py-3 bg-primary hover:bg-brand-400 rounded-xl text-black font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                                            <Button type="button" onClick={() => { resetForm(); setActiveTab('list'); }} className="px-6 py-3 bg-primary hover:bg-primary/80 rounded-xl text-black font-bold transition-colors">Cancel</Button>
+                                            <Button type="submit" disabled={isSubmitting} className="flex-1 py-3 bg-primary hover:bg-primary/80 rounded-xl text-black font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                                                 {isSubmitting ? (<><RefreshCw className="w-4 h-4 animate-spin" />Connecting...</>) : (<><Plus className="w-4 h-4" />Add API Key</>)}
                                             </Button>
                                         </div>

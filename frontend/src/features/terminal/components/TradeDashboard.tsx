@@ -227,22 +227,22 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     </Panel>
 
                     {/* Resize Handle */}
-                    <Separator className="group h-2 flex items-center justify-center cursor-row-resize">
-                        <div className="w-16 h-1 rounded-full bg-card group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
+                    <Separator className="group h-1 flex items-center justify-center cursor-row-resize">
+                        <div className="w-16 h-0.5 rounded-full bg-card group-hover:bg-gray-200 group-active:bg-gray-200 transition-colors" />
                     </Separator>
 
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
-                                <TradeBottomPanel
-                                    activeExchange={safeExchange}
-                                    credentialId={selectedCredentialId}
-                                    activeTicker={safeTicker}
-                                    onSelectMarket={handleMarketSelect}
-                                    streamConnected={tradingStream.isConnected}
-                                    onGridPreviewLines={handleGridPreviewLines}
-                                    gridLineMoveRef={gridLineMoveRef}
-                                />
+                            <TradeBottomPanel
+                                activeExchange={safeExchange}
+                                credentialId={selectedCredentialId}
+                                activeTicker={safeTicker}
+                                onSelectMarket={handleMarketSelect}
+                                streamConnected={tradingStream.isConnected}
+                                onGridPreviewLines={handleGridPreviewLines}
+                                gridLineMoveRef={gridLineMoveRef}
+                            />
                         </div>
                     </Panel>
                 </Group>

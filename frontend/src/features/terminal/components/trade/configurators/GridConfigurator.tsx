@@ -447,7 +447,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <button
                                 key={m}
                                 onClick={() => setMode(m)}
-                                className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${mode === m
+                                className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${mode === m
                                     ? 'bg-accent text-foreground'
                                     : 'text-muted-foreground hover:text-foreground'
                                     }`}
@@ -462,7 +462,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <button
                                 key={d}
                                 onClick={() => setGridDirection(d)}
-                                className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${gridDirection === d
+                                className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${gridDirection === d
                                     ? 'bg-accent text-foreground'
                                     : 'text-muted-foreground hover:text-foreground'
                                     }`}
@@ -697,7 +697,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
+                                className="w-full h-9 bg-primary hover:bg-primary text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>
@@ -795,7 +795,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
                             <Button
                                 onClick={handleDeploy}
                                 disabled={!isValid || isDeploying}
-                                className="w-full h-9 bg-primary hover:bg-brand-600 text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
+                                className="w-full h-9 bg-primary hover:bg-primary text-black text-sm font-medium disabled:bg-input disabled:text-muted-foreground"
                             >
                                 {isDeploying ? 'Deploying...' : 'Deploy'}
                             </Button>

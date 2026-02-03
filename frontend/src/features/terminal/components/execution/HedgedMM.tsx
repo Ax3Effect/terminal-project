@@ -154,7 +154,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <p className="text-2xs text-muted-foreground mt-0.5">Volume farming with instant delta hedge • OI rewards + Trading activity</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <span className="text-2xs text-muted-foreground bg-secondary px-2 py-1 rounded-md">Delta Neutral</span>
+                    <span className="text-2xs text-muted-foreground bg-secondary px-2 py-1 rounded-xl">Delta Neutral</span>
                 </div>
             </div>
 
@@ -181,7 +181,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                                                 value={assetSearch}
                                                 onChange={(event) => setAssetSearch(event.target.value)}
                                                 placeholder="Search markets"
-                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-md text-foreground placeholder:text-muted-foreground"
+                                                className="w-full px-2.5 py-1.5 text-xs bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground"
                                             />
                                         </div>
                                         <div className="py-1">
@@ -426,7 +426,7 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
                     <button
                         onClick={handleDeploy}
                         disabled={!isValid}
-                        className="w-full py-3 bg-primary hover:bg-brand-600 disabled:bg-secondary disabled:text-muted-foreground text-black text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-primary hover:bg-primary disabled:bg-secondary disabled:text-muted-foreground text-black text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
 
                         Deploy Strategy

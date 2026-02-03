@@ -1305,7 +1305,7 @@ const TradeBottomPanel = ({
                         <span className="text-xs text-muted-foreground">Manage your strategies or create a new one.</span>
                         <Button
                             asChild
-                            className="h-8 px-3 text-xs bg-primary text-black hover:bg-brand-400"
+                            className="h-8 px-3 text-xs bg-primary text-black hover:bg-primary/80"
                         >
                             <Link to="/execution">Create a strategy</Link>
                         </Button>
@@ -1468,7 +1468,7 @@ const TradeBottomPanel = ({
                                 Cancel
                             </Button>
                             <Button
-                                className="h-8 text-xs bg-primary text-black hover:bg-brand-400"
+                                className="h-8 text-xs bg-primary text-black hover:bg-primary/80"
                                 onClick={handleTpSlSave}
                             >
                                 Save

@@ -323,7 +323,7 @@ const TradeHeader = ({
                                 </span>
                             )}
                             {/* Tooltip */}
-                            <div className="absolute bottom-full left-0 mb-2 px-2 py-1 bg-popover border border-border rounded-md shadow-lg opacity-0 group-hover/funding:opacity-100 transition-opacity pointer-events-none z-50 whitespace-nowrap">
+                            <div className="absolute bottom-full left-0 mb-2 px-2 py-1 bg-popover border border-border rounded-xl shadow-lg opacity-0 group-hover/funding:opacity-100 transition-opacity pointer-events-none z-50 whitespace-nowrap">
                                 <span className="text-2xs text-foreground">Annualized: </span>
                                 <span className="text-2xs text-accent-yellow font-medium tabular-nums">
                                     {marketStats?.fundingRate

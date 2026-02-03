@@ -373,7 +373,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                         {/* CTA Button */}
                                         <button
                                             onClick={() => setShowWizard(strat)}
-                                            className="w-full py-3 bg-primary hover:bg-brand-400 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
+                                            className="w-full py-3 bg-primary hover:bg-primary/80 text-black font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
                                         >
                                             Configure <ChevronRight className="w-4 h-4" />
                                         </button>
@@ -626,7 +626,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                                 type="button"
                                 onClick={handleWizardDeploy}
                                 disabled={wizardSubmitting}
-                                className="flex-1 bg-primary text-black font-medium hover:bg-brand-400 disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 bg-primary text-black font-medium hover:bg-primary/80 disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {wizardSubmitting ? 'Deploying...' : 'Deploy Strategy'}
                             </Button>
@@ -682,7 +682,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                             </button>
                             <button
                                 onClick={() => setConnectModal(null)}
-                                className="flex-1 py-2 bg-primary text-black text-sm font-bold hover:bg-brand-400 transition-colors"
+                                className="flex-1 py-2 bg-primary text-black text-sm font-bold hover:bg-primary/80 transition-colors"
                             >
                                 Establish Link
                             </button>
