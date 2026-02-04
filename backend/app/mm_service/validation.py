@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from app.core.db import engine
 from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLimitError
+from app.exchanges.ethereal import EtherealExchangeConnector
 from app.exchanges.service import ExchangeService
 from app.models import Exchange, ExchangeCredential
 
@@ -29,10 +30,14 @@ async def validate_credential(credential_id: uuid.UUID) -> dict[str, Any]:
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.get_balances()
+            if isinstance(connector, EtherealExchangeConnector):
+                connector.assert_signing_ready()
         status = "valid"
-    except AuthenticationError:
+    except AuthenticationError as exc:
         status = "invalid"
         reason = "invalid_credentials"
+        if exchange.slug == "ethereal" and "subaccount" in str(exc).lower():
+            reason = "subaccount_missing"
     except RateLimitError:
         status = "rate_limited"
         reason = "rate_limited"

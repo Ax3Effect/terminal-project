@@ -4,12 +4,18 @@ from typing import Any
 
 from app.core.config import settings
 from app.exchanges.base import ExchangeConnector
+from app.exchanges.ethereal import EtherealExchangeConnector
 from app.exchanges.extended import ExtendedExchangeConnector
 from app.exchanges.variational import VariationalOmniConnector
-from app.exchanges.types import ExchangeCredentials, ExtendedExchangeCredentials
+from app.exchanges.types import (
+    EtherealExchangeCredentials,
+    ExchangeCredentials,
+    ExtendedExchangeCredentials,
+)
 
 EXCHANGE_CONNECTORS: dict[str, type[ExchangeConnector]] = {
     "extended": ExtendedExchangeConnector,
+    "ethereal": EtherealExchangeConnector,
     "variational-omni": VariationalOmniConnector,
 }
 
@@ -27,13 +33,26 @@ def get_connector(
     if credentials is None:
         if connector_cls is ExtendedExchangeConnector:
             raise ValueError("Extended credentials are required.")
+        if connector_cls is EtherealExchangeConnector:
+            raise ValueError("Ethereal credentials are required.")
         raise ValueError("Credentials are required for this connector.")
     if connector_cls is ExtendedExchangeConnector and not isinstance(
         credentials, ExtendedExchangeCredentials
     ):
         raise ValueError("Extended credentials are required.")
+    if connector_cls is EtherealExchangeConnector and not isinstance(
+        credentials, EtherealExchangeCredentials
+    ):
+        raise ValueError("Ethereal credentials are required.")
     if connector_cls is ExtendedExchangeConnector:
         environment = settings.EXTENDED_EXCHANGE_ENV or "testnet"
+        return connector_cls(credentials, environment=environment)
+    if connector_cls is EtherealExchangeConnector:
+        environment = (
+            getattr(credentials, "network", None)
+            or settings.ETHEREAL_EXCHANGE_ENV
+            or "testnet"
+        )
         return connector_cls(credentials, environment=environment)
     return connector_cls(credentials)  # type: ignore[arg-type]
 
@@ -44,4 +63,6 @@ def get_connector_from_settings(name: str) -> ExchangeConnector:
         raise ValueError(f"Unknown exchange connector: {name}")
     if connector_cls is ExtendedExchangeConnector:
         return ExtendedExchangeConnector.from_settings()
+    if connector_cls is EtherealExchangeConnector:
+        return EtherealExchangeConnector.from_settings()
     raise ValueError("No settings-based constructor for this connector.")

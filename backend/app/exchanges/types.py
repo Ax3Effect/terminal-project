@@ -60,6 +60,17 @@ class ExtendedExchangeCredentials(ExchangeCredentials):
     vault: int
 
 
+class EtherealExchangeCredentials(ExchangeCredentials):
+    address: str | None = None
+    private_key: str | None = None
+    subaccount_id: str | None = None
+    subaccount_name: str | None = None
+    network: str | None = None
+    rpc_url: str | None = None
+    base_url: str | None = None
+    archive_base_url: str | None = None
+
+
 class Market(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

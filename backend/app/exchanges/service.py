@@ -10,7 +10,11 @@ from app.exchanges.registry import (
     get_connector_from_settings,
     list_exchange_names,
 )
-from app.exchanges.types import ExchangeCredentials, ExtendedExchangeCredentials
+from app.exchanges.types import (
+    EtherealExchangeCredentials,
+    ExchangeCredentials,
+    ExtendedExchangeCredentials,
+)
 from app.models import ExchangeCredential
 
 
@@ -40,6 +44,25 @@ class ExchangeService:
                 private_key=decrypt_secret(credential.private_key_encrypted) or "",
                 vault=credential.vault or 0,
                 extra=credential.extra,
+            )
+        if exchange_slug == "ethereal":
+            address = decrypt_secret(credential.public_key_encrypted) or None
+            private_key = decrypt_secret(credential.private_key_encrypted) or None
+            extra = credential.extra or {}
+            if not address:
+                address = extra.get("address")
+            return EtherealExchangeCredentials(
+                api_key=api_key,
+                api_secret=api_secret,
+                address=address,
+                private_key=private_key,
+                subaccount_id=extra.get("subaccount_id"),
+                subaccount_name=extra.get("subaccount_name"),
+                network=extra.get("network"),
+                rpc_url=extra.get("rpc_url"),
+                base_url=extra.get("base_url"),
+                archive_base_url=extra.get("archive_base_url"),
+                extra=extra,
             )
         return ExchangeCredentials(
             api_key=api_key,

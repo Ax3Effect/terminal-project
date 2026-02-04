@@ -6,6 +6,7 @@ from app.exchanges.exceptions import (
     OrderRejected,
     RateLimitError,
 )
+from app.exchanges.ethereal import EtherealExchangeConnector
 from app.exchanges.extended import ExtendedExchangeConnector
 from app.exchanges.market_maker import MarketMakerConfig, run_market_maker
 from app.exchanges.registry import (
@@ -17,6 +18,7 @@ from app.exchanges.variational import VariationalOmniConnector
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import (
     Balance,
+    EtherealExchangeCredentials,
     ExchangeCapabilities,
     ExchangeCredentials,
     ExtendedExchangeCredentials,
@@ -44,6 +46,8 @@ __all__ = [
     "ExchangeConnector",
     "ExchangeCredentials",
     "ExchangeError",
+    "EtherealExchangeConnector",
+    "EtherealExchangeCredentials",
     "ExtendedExchangeConnector",
     "ExtendedExchangeCredentials",
     "FeeSchedule",

@@ -158,6 +158,11 @@ async def validate_credential(
             missing.append("private_key")
         if credential.vault is None:
             missing.append("vault")
+    if exchange.slug == "ethereal":
+        if not decrypt_secret(credential.public_key_encrypted):
+            missing.append("public_key")
+        if not decrypt_secret(credential.private_key_encrypted):
+            missing.append("private_key")
     if missing:
         credential.last_validated_at = datetime.now(timezone.utc)
         credential.validation_status = "invalid"

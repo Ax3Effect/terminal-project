@@ -1,0 +1,851 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterable
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_DOWN
+from typing import Any, Literal
+import re
+
+import httpx
+
+from app.core.config import settings
+from app.exchanges.base import ExchangeConnector
+from app.exchanges.exceptions import AuthenticationError, ExchangeError, NetworkError, OrderRejected
+from app.exchanges.types import (
+    Balance,
+    EtherealExchangeCredentials,
+    ExchangeCapabilities,
+    FeeSchedule,
+    Market,
+    Order,
+    OrderAmend,
+    OrderBook,
+    OrderBookLevel,
+    OrderFill,
+    OrderRequest,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    Position,
+    RateLimit,
+    Ticker,
+    TimeInForce,
+    Trade,
+)
+
+class EtherealExchangeConnector(ExchangeConnector):
+    DEFAULT_RPC_URLS = {
+        "mainnet": "https://rpc.ethereal.trade/",
+        "testnet": "https://rpc.etherealtest.net",
+    }
+    MARKET_CACHE_TTL = timedelta(seconds=60)
+
+    def __init__(
+        self,
+        credentials: EtherealExchangeCredentials,
+        environment: Literal["testnet", "mainnet", "devnet", "local"] = "mainnet",
+    ) -> None:
+        super().__init__(name="ethereal", credentials=credentials)
+        self.environment = environment
+        self._client: Any | None = None
+        self._markets_cache: list[Market] | None = None
+        self._markets_cache_at: datetime | None = None
+        self._products_cache: list[Any] | None = None
+        self._products_cache_at: datetime | None = None
+        self._products_by_ticker: dict[str, Any] | None = None
+        self._products_by_display_ticker: dict[str, Any] | None = None
+        self._products_by_id: dict[str, Any] | None = None
+        self._products_by_symbol: dict[str, Any] | None = None
+        self._subaccount_cache: tuple[str, str] | None = None
+
+    @classmethod
+    def from_settings(cls) -> "EtherealExchangeConnector":
+        credentials = EtherealExchangeCredentials(
+            api_key=settings.ETHEREAL_EXCHANGE_API_KEY or "",
+            api_secret=None,
+            address=settings.ETHEREAL_EXCHANGE_ADDRESS,
+            private_key=settings.ETHEREAL_EXCHANGE_PRIVATE_KEY,
+            subaccount_id=settings.ETHEREAL_EXCHANGE_SUBACCOUNT_ID,
+            subaccount_name=settings.ETHEREAL_EXCHANGE_SUBACCOUNT_NAME,
+            network=settings.ETHEREAL_EXCHANGE_ENV or "mainnet",
+            rpc_url=str(settings.ETHEREAL_EXCHANGE_RPC_URL)
+            if settings.ETHEREAL_EXCHANGE_RPC_URL
+            else None,
+            base_url=str(settings.ETHEREAL_EXCHANGE_BASE_URL)
+            if settings.ETHEREAL_EXCHANGE_BASE_URL
+            else None,
+            archive_base_url=str(settings.ETHEREAL_EXCHANGE_ARCHIVE_BASE_URL)
+            if settings.ETHEREAL_EXCHANGE_ARCHIVE_BASE_URL
+            else None,
+        )
+        environment = credentials.network or "mainnet"
+        return cls(credentials=credentials, environment=environment)
+
+    def _network(self) -> str:
+        return (
+            self.credentials.network
+            or self.credentials.extra.get("network")
+            or self.environment
+            or "testnet"
+        )
+
+    def _get_config_value(self, key: str) -> Any:
+        value = getattr(self.credentials, key, None)
+        if value:
+            return value
+        return self.credentials.extra.get(key)
+
+    async def connect(self) -> None:
+        if self._client is not None:
+            return
+        from ethereal import AsyncRESTClient
+        from ethereal.constants import ARCHIVE_NETWORK_URLS, NETWORK_URLS
+
+        config: dict[str, Any] = {
+            "network": self._network(),
+            "rate_limit_headers": True,
+        }
+        base_url = self._get_config_value("base_url")
+        archive_base_url = self._get_config_value("archive_base_url")
+        if base_url:
+            config["base_url"] = base_url
+        else:
+            config["base_url"] = NETWORK_URLS.get(
+                self._network(), NETWORK_URLS.get("testnet")
+            )
+        if archive_base_url:
+            config["archive_base_url"] = archive_base_url
+        else:
+            config["archive_base_url"] = ARCHIVE_NETWORK_URLS.get(
+                self._network(), ARCHIVE_NETWORK_URLS.get("testnet")
+            )
+        chain_config = self._build_chain_config()
+        if chain_config:
+            config["chain_config"] = chain_config
+        try:
+            self._client = await AsyncRESTClient.create(config)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="connect") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal network error: {exc}") from exc
+
+    async def close(self) -> None:
+        if self._client is None:
+            return
+        close_method = getattr(self._client, "close", None)
+        if close_method is not None:
+            result = close_method()
+            if hasattr(result, "__await__"):
+                await result
+        self._client = None
+        self._subaccount_cache = None
+
+    async def healthcheck(self) -> bool:
+        if self._client is None:
+            return False
+        try:
+            await self._load_products()
+        except ExchangeError:
+            return False
+        return True
+
+    def get_capabilities(self) -> ExchangeCapabilities:
+        return ExchangeCapabilities(
+            supports_batch=False,
+            supports_amend=False,
+            supports_ws=False,
+            supports_subaccounts=True,
+            supports_activity_points=False,
+        )
+
+    async def list_markets(self) -> list[Market]:
+        return await self._load_markets()
+
+    async def _load_products(self) -> list[Any]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        now = datetime.now(timezone.utc)
+        if (
+            self._products_cache
+            and self._products_cache_at
+            and now - self._products_cache_at < self.MARKET_CACHE_TTL
+        ):
+            return self._products_cache
+        try:
+            products = await self._client.list_products()
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="list products") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal products network error: {exc}") from exc
+        self._products_cache = products
+        self._products_cache_at = now
+        self._products_by_ticker = {}
+        self._products_by_display_ticker = {}
+        self._products_by_id = {}
+        self._products_by_symbol = {}
+        for product in products:
+            ticker = str(getattr(product, "ticker", "") or "").upper()
+            display = str(getattr(product, "display_ticker", "") or "").upper()
+            if ticker:
+                self._products_by_ticker[ticker] = product
+            if display:
+                self._products_by_display_ticker[display] = product
+            product_id = str(getattr(product, "id", "") or "")
+            if product_id:
+                self._products_by_id[product_id] = product
+            for key in self._symbol_keys_for_product(product):
+                self._products_by_symbol[key] = product
+        return products
+
+    async def _load_markets(self) -> list[Market]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        now = datetime.now(timezone.utc)
+        if (
+            self._markets_cache
+            and self._markets_cache_at
+            and now - self._markets_cache_at < self.MARKET_CACHE_TTL
+        ):
+            return self._markets_cache
+        products = await self._load_products()
+        markets: list[Market] = []
+        for product in products:
+            markets.append(
+                Market(
+                    symbol=str(product.ticker),
+                    base_asset=str(product.base_token_name),
+                    quote_asset=str(product.quote_token_name),
+                    tick_size=self._as_decimal(product.tick_size),
+                    lot_size=self._as_decimal(product.lot_size),
+                    min_notional=None,
+                    raw=product.model_dump(),
+                )
+            )
+        self._markets_cache = markets
+        self._markets_cache_at = now
+        return markets
+
+    async def _resolve_product(self, market: str) -> Any:
+        await self._load_products()
+        if self._products_by_ticker is None:
+            raise ExchangeError("Ethereal products cache unavailable")
+        key = self._normalize_symbol(market)
+        product = None
+        if self._products_by_symbol is not None:
+            product = self._products_by_symbol.get(key)
+        if product is None:
+            product = self._products_by_ticker.get(key)
+        if product is None and self._products_by_display_ticker is not None:
+            product = self._products_by_display_ticker.get(key)
+        if product is None:
+            raise ExchangeError(f"Ethereal market not found: {market}")
+        return product
+
+    async def _resolve_product_by_id(self, product_id: str) -> Any | None:
+        await self._load_products()
+        if self._products_by_id is None:
+            return None
+        return self._products_by_id.get(product_id)
+
+    @staticmethod
+    def _as_decimal(value: Any) -> Decimal | None:
+        if value is None:
+            return None
+        try:
+            return Decimal(str(value))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _round_down(value: Decimal, step: Decimal | None) -> Decimal:
+        if step is None or step == 0:
+            return value
+        return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
+
+    @classmethod
+    def _apply_size_rules(
+        cls,
+        *,
+        size: Decimal,
+        min_size: Decimal | None,
+        step: Decimal | None,
+    ) -> Decimal:
+        adjusted = cls._round_down(size, step)
+        if min_size is not None and adjusted < min_size:
+            raise ValueError("Order size below market minimum")
+        if adjusted <= 0:
+            raise ValueError("Order size is too small")
+        return adjusted
+
+    @classmethod
+    def _apply_price_rules(
+        cls,
+        *,
+        price: Decimal,
+        tick_size: Decimal | None,
+        min_price: Decimal | None,
+        max_price: Decimal | None,
+    ) -> Decimal:
+        adjusted = cls._round_down(price, tick_size)
+        if min_price is not None and adjusted < min_price:
+            raise ValueError("Order price below market minimum")
+        if max_price is not None and adjusted > max_price:
+            raise ValueError("Order price above market maximum")
+        if adjusted <= 0:
+            raise ValueError("Order price is too small")
+        return adjusted
+
+    async def get_ticker(self, market: str) -> Ticker:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        product = await self._resolve_product(market)
+        try:
+            prices = await self._client.list_market_prices(product_ids=[product.id])
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="market prices") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal market prices network error: {exc}") from exc
+        if not prices:
+            raise ExchangeError(f"No market prices for {market}")
+        data = prices[0]
+        bid = self._as_decimal(getattr(data, "best_bid_price", None))
+        ask = self._as_decimal(getattr(data, "best_ask_price", None))
+        oracle = self._as_decimal(getattr(data, "oracle_price", None))
+        if bid is None and ask is None and oracle is None:
+            raise ExchangeError(f"No price data for {market}")
+        last_price = ask or bid or oracle or Decimal("0")
+        return Ticker(
+            market=market,
+            last_price=last_price,
+            bid=bid,
+            ask=ask,
+            volume_24h=self._as_decimal(getattr(product, "volume24h", None)),
+            raw=data.model_dump(),
+        )
+
+    async def get_orderbook(self, market: str, depth: int = 20) -> OrderBook:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        product = await self._resolve_product(market)
+        try:
+            book = await self._client.get_market_liquidity(product_id=product.id)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="orderbook") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal orderbook network error: {exc}") from exc
+        bids = []
+        asks = []
+        for price, size in list(getattr(book, "bids", []) or [])[:depth]:
+            price_dec = self._as_decimal(price)
+            size_dec = self._as_decimal(size)
+            if price_dec is None or size_dec is None:
+                continue
+            bids.append(OrderBookLevel(price=price_dec, size=size_dec))
+        for price, size in list(getattr(book, "asks", []) or [])[:depth]:
+            price_dec = self._as_decimal(price)
+            size_dec = self._as_decimal(size)
+            if price_dec is None or size_dec is None:
+                continue
+            asks.append(OrderBookLevel(price=price_dec, size=size_dec))
+        return OrderBook(
+            market=market,
+            bids=bids,
+            asks=asks,
+            timestamp=datetime.now(timezone.utc),
+            raw=book.model_dump(),
+        )
+
+    async def subscribe_tickers(self, markets: Iterable[str]) -> AsyncIterator[Ticker]:
+        raise NotImplementedError
+
+    async def subscribe_orderbook(
+        self, market: str, depth: int = 20
+    ) -> AsyncIterator[OrderBook]:
+        raise NotImplementedError
+
+    async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
+        raise NotImplementedError
+
+    async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        product = await self._resolve_product(market)
+        try:
+            trades = await self._client.list_trades(product_id=product.id, limit=limit)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="trades") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal trades network error: {exc}") from exc
+        results: list[Trade] = []
+        for trade in trades or []:
+            side_value = getattr(trade, "taker_side", None)
+            side = self._side_from_value(side_value) if side_value is not None else None
+            timestamp = self._to_datetime_ms(getattr(trade, "created_at", None))
+            results.append(
+                Trade(
+                    id=str(trade.id),
+                    market=market,
+                    price=self._as_decimal(trade.price) or Decimal("0"),
+                    size=self._as_decimal(trade.filled) or Decimal("0"),
+                    side=side,
+                    timestamp=timestamp,
+                    raw=trade.model_dump(),
+                )
+            )
+        return results
+
+    async def get_balances(self) -> list[Balance]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        subaccount_id, _ = await self._resolve_subaccount()
+        try:
+            balances = await self._client.get_subaccount_balances(
+                subaccount_id=subaccount_id
+            )
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="balances") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal balances network error: {exc}") from exc
+        results: list[Balance] = []
+        for balance in balances or []:
+            results.append(
+                Balance(
+                    asset=str(balance.token_name),
+                    total=Decimal(str(balance.amount)),
+                    available=Decimal(str(balance.available)),
+                    raw=balance.model_dump(),
+                )
+            )
+        return results
+
+    async def get_positions(self) -> list[Position]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        subaccount_id, _ = await self._resolve_subaccount()
+        try:
+            positions = await self._client.list_positions(
+                subaccount_id=subaccount_id, open=True
+            )
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="positions") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal positions network error: {exc}") from exc
+        results: list[Position] = []
+        for position in positions or []:
+            product = await self._resolve_product_by_id(str(position.product_id))
+            market = str(product.ticker) if product is not None else str(position.product_id)
+            side = self._side_from_value(position.side)
+            size = self._as_decimal(position.size) or Decimal("0")
+            results.append(
+                Position(
+                    market=market,
+                    side=side,
+                    size=size,
+                    entry_price=None,
+                    mark_price=None,
+                    liquidation_price=self._as_decimal(position.liquidation_price),
+                    unrealized_pnl=None,
+                    raw=position.model_dump(),
+                )
+            )
+        return results
+
+    async def get_open_orders(self, market: str | None = None) -> list[Order]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        subaccount_id, _ = await self._resolve_subaccount()
+        product_ids = None
+        if market:
+            product = await self._resolve_product(market)
+            product_ids = [product.id]
+        try:
+            orders = await self._client.list_orders(
+                subaccount_id=subaccount_id,
+                product_ids=product_ids,
+                is_working=True,
+            )
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="open orders") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal orders network error: {exc}") from exc
+        results: list[Order] = []
+        for order in orders or []:
+            product = await self._resolve_product_by_id(str(order.product_id))
+            order_market = str(product.ticker) if product is not None else str(order.product_id)
+            status = self._map_order_status(order.status)
+            order_type_value = str(getattr(order.type, "value", order.type)).upper()
+            order_type = (
+                OrderType.MARKET if order_type_value == "MARKET" else OrderType.LIMIT
+            )
+            price_value = self._as_decimal(order.price)
+            if price_value is not None and price_value == 0:
+                price_value = None
+            results.append(
+                Order(
+                    id=str(order.id),
+                    client_order_id=order.client_order_id,
+                    market=order_market,
+                side=self._side_from_value(order.side),
+                    order_type=order_type,
+                    status=status,
+                    price=price_value,
+                    size=self._as_decimal(order.quantity),
+                    filled_size=self._as_decimal(order.filled),
+                    time_in_force=self._map_time_in_force(getattr(order, "time_in_force", None)),
+                    created_at=self._to_datetime_ms(order.created_at),
+                    updated_at=self._to_datetime_ms(order.updated_at),
+                    raw=order.model_dump(),
+                )
+            )
+        return results
+
+    async def get_fills(
+        self, market: str | None = None, since: str | None = None
+    ) -> list[OrderFill]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        if market is None:
+            return []
+        _ = since
+        subaccount_id, _ = await self._resolve_subaccount()
+        product = await self._resolve_product(market)
+        try:
+            fills = await self._client.list_fills(
+                subaccount_id=subaccount_id, product_ids=[product.id]
+            )
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="fills") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal fills network error: {exc}") from exc
+        results: list[OrderFill] = []
+        for fill in fills or []:
+            results.append(
+                OrderFill(
+                    id=str(fill.id),
+                    order_id=str(fill.order_id),
+                    market=market,
+                    side=self._side_from_value(fill.side),
+                    price=self._as_decimal(fill.price) or Decimal("0"),
+                    size=self._as_decimal(fill.filled) or Decimal("0"),
+                    fee_paid=self._as_decimal(fill.fee_usd),
+                    fee_asset="USD",
+                    timestamp=self._to_datetime_ms(fill.created_at),
+                    raw=fill.model_dump(),
+                )
+            )
+        return results
+
+    async def place_order(self, order: OrderRequest) -> Order:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        if order.size is None:
+            raise ValueError("Order size is required.")
+        product = await self._resolve_product(order.market)
+        size = self._as_decimal(order.size) or Decimal("0")
+        size = self._apply_size_rules(
+            size=size,
+            min_size=self._as_decimal(product.min_quantity),
+            step=self._as_decimal(product.lot_size),
+        )
+        order_type = "MARKET" if order.order_type == OrderType.MARKET else "LIMIT"
+        post_only = bool(order.post_only or order.order_type == OrderType.POST_ONLY)
+        price_value: Decimal | None = None
+        time_in_force: str | None = None
+        if order_type == "LIMIT":
+            if order.price is None:
+                raise ValueError("Order price is required.")
+            price_value = self._as_decimal(order.price) or Decimal("0")
+            price_value = self._apply_price_rules(
+                price=price_value,
+                tick_size=self._as_decimal(product.tick_size),
+                min_price=self._as_decimal(product.min_price),
+                max_price=self._as_decimal(product.max_price),
+            )
+            time_in_force = self._map_time_in_force_value(order.time_in_force)
+        sender = self._resolve_sender()
+        subaccount_id, subaccount_name = await self._resolve_subaccount()
+        _ = subaccount_id
+        if not self._client.chain:
+            raise AuthenticationError(
+                "Ethereal chain config required for signing orders"
+            )
+        try:
+            order_payload = await self._client.prepare_order(
+                sender=sender,
+                subaccount=subaccount_name,
+                onchain_id=product.onchain_id,
+                quantity=size,
+                price=price_value,
+                side=0 if order.side == OrderSide.BUY else 1,
+                order_type=order_type,
+                client_order_id=order.client_order_id,
+                time_in_force=time_in_force,
+                post_only=post_only if order_type == "LIMIT" else False,
+                reduce_only=order.reduce_only,
+                include_signature=True,
+            )
+            created = await self._client.submit_order(order_payload)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="place order") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal order network error: {exc}") from exc
+        result_value = getattr(created.result, "value", str(created.result))
+        if result_value != "Ok":
+            raise OrderRejected(f"Ethereal order rejected: {result_value}")
+        return Order(
+            id=str(created.id),
+            client_order_id=order.client_order_id,
+            market=order.market,
+            side=order.side,
+            order_type=order.order_type,
+            status=OrderStatus.SUBMITTED,
+            price=price_value if order_type == "LIMIT" else None,
+            size=size,
+            filled_size=self._as_decimal(created.filled),
+            time_in_force=order.time_in_force,
+            raw=created.model_dump(),
+        )
+
+    async def cancel_order(self, order_id: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        sender = self._resolve_sender()
+        _, subaccount_name = await self._resolve_subaccount()
+        if not self._client.chain:
+            raise AuthenticationError(
+                "Ethereal chain config required for signing cancels"
+            )
+        try:
+            cancel_payload = await self._client.prepare_cancel_order(
+                sender=sender,
+                subaccount=subaccount_name,
+                order_ids=[order_id],
+                include_signature=True,
+            )
+            results = await self._client.cancel_order(cancel_payload)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="cancel order") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal cancel network error: {exc}") from exc
+        for result in results or []:
+            result_value = getattr(result.result, "value", str(result.result))
+            if result_value != "Ok":
+                raise ExchangeError(f"Ethereal cancel failed: {result_value}")
+
+    async def cancel_all(self, market: str | None = None) -> None:
+        orders = await self.get_open_orders(market=market)
+        for order in orders:
+            await self.cancel_order(order.id)
+
+    async def amend_order(self, order_id: str, changes: OrderAmend) -> Order:
+        raise NotImplementedError
+
+    async def batch_place(self, orders: list[OrderRequest]) -> list[Order]:
+        placed: list[Order] = []
+        for order in orders:
+            placed.append(await self.place_order(order))
+        return placed
+
+    async def batch_cancel(self, order_ids: list[str]) -> None:
+        for order_id in order_ids:
+            await self.cancel_order(order_id)
+
+    async def get_fees(self, market: str) -> FeeSchedule:
+        product = await self._resolve_product(market)
+        maker_fee = self._as_decimal(product.maker_fee) or Decimal("0")
+        taker_fee = self._as_decimal(product.taker_fee) or Decimal("0")
+        return FeeSchedule(
+            maker_fee_bps=maker_fee * Decimal("10000"),
+            taker_fee_bps=taker_fee * Decimal("10000"),
+            raw=product.model_dump(),
+        )
+
+    async def get_rate_limits(self) -> list[RateLimit]:
+        return [
+            RateLimit(
+                limit=60,
+                remaining=None,
+                reset_at=None,
+                raw={"scope": "general", "interval": "1s", "source": "static"},
+            )
+        ]
+
+    async def estimate_activity_points(self, order_or_fill: Order | OrderFill) -> int:
+        _ = order_or_fill
+        return 0
+
+    def assert_signing_ready(self) -> None:
+        private_key = self._get_config_value("private_key")
+        if not private_key:
+            raise AuthenticationError("Ethereal private key is required")
+        if self._client is None or getattr(self._client, "chain", None) is None:
+            raise AuthenticationError(
+                "Ethereal chain client unavailable; check RPC URL and private key"
+            )
+
+    def _build_chain_config(self) -> dict[str, Any] | None:
+        rpc_url = self._get_config_value("rpc_url") or self._default_rpc_url()
+        if not rpc_url:
+            return None
+        chain_config: dict[str, Any] = {"rpc_url": rpc_url, "network": self._network()}
+        address = self._get_config_value("address")
+        private_key = self._get_config_value("private_key")
+        if address:
+            chain_config["address"] = address
+        if private_key:
+            chain_config["private_key"] = private_key
+        if "address" not in chain_config and "private_key" not in chain_config:
+            return None
+        return chain_config
+
+    def _default_rpc_url(self) -> str | None:
+        return self.DEFAULT_RPC_URLS.get(self._network())
+
+    def _resolve_sender(self) -> str:
+        address = self._get_config_value("address")
+        if address:
+            return str(address)
+        chain = getattr(self._client, "chain", None)
+        if chain and getattr(chain, "address", None):
+            return str(chain.address)
+        raise AuthenticationError("Ethereal address is required to sign orders")
+
+    async def _resolve_subaccount(self) -> tuple[str, str]:
+        if self._subaccount_cache is not None:
+            return self._subaccount_cache
+        subaccount_id = self._get_config_value("subaccount_id")
+        subaccount_name = self._get_config_value("subaccount_name")
+        if subaccount_name and not subaccount_name.startswith("0x"):
+            subaccount_name = self._encode_subaccount_name(str(subaccount_name))
+        if subaccount_id and subaccount_name:
+            self._subaccount_cache = (str(subaccount_id), str(subaccount_name))
+            return self._subaccount_cache
+        sender = self._resolve_sender()
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        try:
+            subaccounts = await self._client.list_subaccounts(sender=sender)
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="subaccounts") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal subaccount network error: {exc}") from exc
+        if not subaccounts:
+            raise AuthenticationError("No Ethereal subaccounts found for address")
+        if subaccount_id:
+            match = next(
+                (item for item in subaccounts if str(item.id) == str(subaccount_id)),
+                None,
+            )
+        elif subaccount_name:
+            match = next(
+                (item for item in subaccounts if str(item.name) == str(subaccount_name)),
+                None,
+            )
+        else:
+            match = subaccounts[0]
+        if match is None:
+            match = subaccounts[0]
+        resolved = (str(match.id), str(match.name))
+        self._subaccount_cache = resolved
+        return resolved
+
+    @staticmethod
+    def _encode_subaccount_name(value: str) -> str:
+        from ethereal.rest.util import encode_account_name, ensure_bytes32_hex
+
+        try:
+            return ensure_bytes32_hex(value)
+        except Exception:
+            return encode_account_name(value)
+
+    @staticmethod
+    def _to_datetime_ms(value: Any) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            ts = float(value)
+            if ts > 1e12:
+                ts = ts / 1000
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _map_time_in_force(value: Any) -> TimeInForce | None:
+        if value is None:
+            return None
+        text = str(getattr(value, "value", value)).upper()
+        if text == "IOC":
+            return TimeInForce.IOC
+        if text == "FOK":
+            return TimeInForce.FOK
+        return TimeInForce.GTC
+
+    @staticmethod
+    def _map_time_in_force_value(value: TimeInForce) -> str:
+        if value == TimeInForce.IOC:
+            return "IOC"
+        if value == TimeInForce.FOK:
+            return "FOK"
+        return "GTD"
+
+    @staticmethod
+    def _map_order_status(status: Any) -> OrderStatus:
+        text = str(getattr(status, "value", status)).upper()
+        status_map = {
+            "NEW": OrderStatus.OPEN,
+            "PENDING": OrderStatus.QUEUED,
+            "FILLED_PARTIAL": OrderStatus.PARTIAL,
+            "FILLED": OrderStatus.FILLED,
+            "CANCELED": OrderStatus.CANCELED,
+            "EXPIRED": OrderStatus.CANCELED,
+            "REJECTED": OrderStatus.REJECTED,
+        }
+        return status_map.get(text, OrderStatus.OPEN)
+
+    @staticmethod
+    def _side_from_value(value: Any) -> OrderSide:
+        raw = getattr(value, "value", value)
+        try:
+            return OrderSide.BUY if int(raw) == 0 else OrderSide.SELL
+        except Exception:
+            text = str(raw).strip().upper()
+            return OrderSide.BUY if text in {"BUY", "LONG", "BID"} else OrderSide.SELL
+
+    @classmethod
+    def _normalize_symbol(cls, value: str) -> str:
+        return re.sub(r"[^A-Z0-9]", "", value.upper()).replace("PERP", "")
+
+    @classmethod
+    def _quote_aliases(cls, quote: str) -> set[str]:
+        aliases = {quote}
+        if quote == "USDE":
+            aliases.add("USD")
+        if quote == "USD":
+            aliases.add("USDE")
+        return aliases
+
+    @classmethod
+    def _symbol_keys_for_product(cls, product: Any) -> set[str]:
+        keys: set[str] = set()
+        ticker = str(getattr(product, "ticker", "") or "").upper()
+        display = str(getattr(product, "display_ticker", "") or "").upper()
+        base = str(getattr(product, "base_token_name", "") or "").upper()
+        quote = str(getattr(product, "quote_token_name", "") or "").upper()
+        for item in (ticker, display):
+            if item:
+                keys.add(cls._normalize_symbol(item))
+        if base and quote:
+            for quote_alias in cls._quote_aliases(quote):
+                for joiner in ("", "-", "/", "_"):
+                    keys.add(cls._normalize_symbol(f"{base}{joiner}{quote_alias}"))
+        return keys
+
+    @staticmethod
+    def _map_http_error(exc: httpx.HTTPStatusError, *, context: str) -> ExchangeError:
+        status = exc.response.status_code
+        detail = exc.response.text or str(exc)
+        message = f"Ethereal {context} error ({status}): {detail}"
+        if status in (401, 403):
+            return AuthenticationError(message)
+        return ExchangeError(message)

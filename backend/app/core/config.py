@@ -55,6 +55,17 @@ class Settings(BaseSettings):
     EXTENDED_EXCHANGE_PUBLIC_KEY: str | None = None
     EXTENDED_EXCHANGE_PRIVATE_KEY: str | None = None
     EXTENDED_EXCHANGE_VAULT: int | None = None
+    ETHEREAL_EXCHANGE_ENV: Literal["testnet", "mainnet", "devnet", "local"] | None = (
+        "mainnet"
+    )
+    ETHEREAL_EXCHANGE_API_KEY: str | None = None
+    ETHEREAL_EXCHANGE_ADDRESS: str | None = None
+    ETHEREAL_EXCHANGE_PRIVATE_KEY: str | None = None
+    ETHEREAL_EXCHANGE_SUBACCOUNT_ID: str | None = None
+    ETHEREAL_EXCHANGE_SUBACCOUNT_NAME: str | None = None
+    ETHEREAL_EXCHANGE_RPC_URL: HttpUrl | None = None
+    ETHEREAL_EXCHANGE_BASE_URL: HttpUrl | None = None
+    ETHEREAL_EXCHANGE_ARCHIVE_BASE_URL: HttpUrl | None = None
     PRIVY_JWKS_URL: HttpUrl | None = None
     PRIVY_ISSUER: str | None = "privy.io"
     PRIVY_AUDIENCE: str | None = None
