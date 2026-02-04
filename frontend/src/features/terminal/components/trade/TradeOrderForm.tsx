@@ -515,14 +515,23 @@ const TradeOrderForm = ({
             const mid = (bestBid + bestAsk) / 2;
             setPrice(formatInput(mid.toString()));
         }
+        setAutoBid(false);
+        setAutoAsk(false);
+        setAutoMid(false);
     }, [bestBid, bestAsk]);
 
     const handleSetBidPrice = useCallback(() => {
         if (bestBid != null) setPrice(formatInput(bestBid.toString()));
+        setAutoBid(false);
+        setAutoAsk(false);
+        setAutoMid(false);
     }, [bestBid]);
 
     const handleSetAskPrice = useCallback(() => {
         if (bestAsk != null) setPrice(formatInput(bestAsk.toString()));
+        setAutoBid(false);
+        setAutoAsk(false);
+        setAutoMid(false);
     }, [bestAsk]);
 
     // Auto-fill price interval

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { OpenAPI } from '@/client';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
 
 interface TradeOrderbookProps {
@@ -115,34 +116,21 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
 
         // Reset data on switch
         setOrderbookData(null);
-        let active = true;
 
-        const loadOrderbook = async () => {
-            try {
-                const data = await fetchWithAuth<OrderbookResponse>(
-                    `/api/v1/exchanges/${exchange}/markets/${symbol}/orderbook?depth=20`,
-                );
-                if (!active) return;
-                const bids = (data.bids || []).map((bid) => ({
-                    price: Number(bid.price),
-                    size: Number(bid.size),
-                }));
-                const asks = (data.asks || []).map((ask) => ({
-                    price: Number(ask.price),
-                    size: Number(ask.size),
-                }));
-                setOrderbookData({ bids, asks });
-            } catch {
-                if (!active) return;
-                setOrderbookData(null);
-            }
-        };
+        const subId = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data) => {
+            const bids = (data.bids || []).map((bid) => ({
+                price: Number(bid.price),
+                size: Number(bid.size),
+            }));
+            const asks = (data.asks || []).map((ask) => ({
+                price: Number(ask.price),
+                size: Number(ask.size),
+            }));
+            setOrderbookData({ bids, asks });
+        });
 
-        loadOrderbook();
-        const interval = setInterval(loadOrderbook, 2500);
         return () => {
-            active = false;
-            clearInterval(interval);
+            ExtendedDatafeed.unsubscribe(exchange, subId);
         };
     }, [activeExchange.id, activeTicker.pair]);
 

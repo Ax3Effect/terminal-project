@@ -148,6 +148,24 @@ const TradeHeader = ({
     }, [activeExchange.name, activeTicker.pair]);
 
 
+    // --- Update document title with current price ---
+    useEffect(() => {
+        const symbol = activeTicker.pair.replace('-PERP', '');
+        const price = tickerData?.lastPrice
+            ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })
+            : null;
+
+        if (price) {
+            document.title = `${price} | ${symbol} · terminal`;
+        } else {
+            document.title = `${symbol} · terminal`;
+        }
+
+        return () => {
+            document.title = 'terminal';
+        };
+    }, [tickerData?.lastPrice, activeTicker.pair]);
+
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
 
