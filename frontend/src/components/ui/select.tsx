@@ -35,7 +35,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-input px-3 py-2 text-sm text-white whitespace-nowrap transition-colors outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-10 data-[size=sm]:h-8 data-[placeholder]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-input px-3 py-1 text-sm text-white whitespace-nowrap transition-colors outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-50 h-8 data-[size=sm]:h-7 data-[placeholder]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -106,7 +106,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-xl py-2 pr-8 pl-2 text-sm text-foreground outline-none select-none hover:bg-accent hover:text-white focus:bg-accent focus:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr-8 pl-2 text-xs text-foreground outline-none select-none hover:bg-accent hover:text-white focus:bg-accent focus:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}

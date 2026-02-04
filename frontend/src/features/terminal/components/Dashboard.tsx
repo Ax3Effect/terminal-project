@@ -32,7 +32,7 @@ import { StatusBar } from './StatusBar';
 import { useTerminalData } from '../hooks/useTerminalData';
 import ReferralDashboard from './ReferralDashboard';
 import TradeDashboard from './TradeDashboard';
-import Funding from './Funding';
+import { Funding } from '@/features/funding';
 import HedgedMM from './execution/HedgedMM';
 import FundingArbitrage from './execution/FundingArbitrage';
 import StrategyList from './execution/StrategyList';

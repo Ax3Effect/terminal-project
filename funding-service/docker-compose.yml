@@ -1,0 +1,35 @@
+services:
+  funding-db:
+    image: timescale/timescaledb:latest-pg16
+    ports: ["5433:5432"]
+    environment:
+      POSTGRES_DB: funding
+      POSTGRES_USER: funding
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - funding_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U funding -d funding"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  funding-api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001
+    ports: ["8001:8001"]
+    depends_on:
+      funding-db:
+        condition: service_healthy
+    env_file: .env
+
+  funding-collector:
+    build: .
+    command: python -m app.collectors.scheduler
+    depends_on:
+      funding-db:
+        condition: service_healthy
+    env_file: .env
+
+volumes:
+  funding_data:
