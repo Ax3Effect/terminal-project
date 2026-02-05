@@ -2,12 +2,6 @@ import { useState, useMemo, useCallback } from 'react';
 import { RefreshCw, Info, ChevronUp, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { AssetFundingRow, ExchangeInfo, TimePeriod, FundingRate, AvgAprRate, BacktestPeriod } from '../types';
 import { EXCHANGE_ALIASES } from '../constants';
@@ -158,7 +152,7 @@ const FundingTable = ({
     const thClass = 'p-3 cursor-pointer select-none group/th hover:text-foreground transition-colors';
 
     return (
-        <div className="flex-1 bg-card rounded-xl overflow-hidden flex flex-col min-h-0 border border-border">
+        <div className="flex-1 bg-card rounded-xl overflow-hidden flex flex-col min-h-0">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
                 <div className="flex items-center gap-3">
@@ -168,25 +162,17 @@ const FundingTable = ({
                     </span>
                 </div>
                 <div className="flex items-center gap-2">
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <button className="h-5 px-1.5 text-2xs font-medium bg-accent border border-border rounded-md text-foreground hover:bg-secondary transition-colors flex items-center gap-1 focus:outline-none">
-                                {selectedPeriod.toUpperCase()}
-                                <ChevronDown className="w-3 h-3 text-muted-foreground" />
+                    <div className="flex bg-card border border-border rounded-lg p-0.5">
+                        {PERIODS.map(period => (
+                            <button
+                                key={period}
+                                onClick={() => setSelectedPeriod(period)}
+                                className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${selectedPeriod === period ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                            >
+                                {period.toUpperCase()}
                             </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-0">
-                            {PERIODS.map((period) => (
-                                <DropdownMenuItem
-                                    key={period}
-                                    onClick={() => setSelectedPeriod(period)}
-                                    className={`text-2xs py-1 px-3 ${selectedPeriod === period ? 'bg-secondary text-foreground' : ''}`}
-                                >
-                                    {period.toUpperCase()}
-                                </DropdownMenuItem>
-                            ))}
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                        ))}
+                    </div>
                     <Button
                         variant="ghost"
                         onClick={onRefresh}
@@ -208,25 +194,17 @@ const FundingTable = ({
                     </label>
 
                     {backtestEnabled && (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <button className="h-5 px-1.5 text-2xs font-medium bg-accent border border-border rounded-md text-foreground hover:bg-secondary transition-colors flex items-center gap-1 focus:outline-none">
-                                    {backtestPeriod.toUpperCase()}
-                                    <ChevronDown className="w-3 h-3 text-muted-foreground" />
+                        <div className="flex bg-card border border-border rounded-lg p-0.5">
+                            {BACKTEST_PERIODS.map(p => (
+                                <button
+                                    key={p}
+                                    onClick={() => setBacktestPeriod(p)}
+                                    className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${backtestPeriod === p ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                >
+                                    {p.toUpperCase()}
                                 </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="min-w-0">
-                                {BACKTEST_PERIODS.map((p) => (
-                                    <DropdownMenuItem
-                                        key={p}
-                                        onClick={() => setBacktestPeriod(p)}
-                                        className={`text-2xs py-1 px-3 ${backtestPeriod === p ? 'bg-secondary text-foreground' : ''}`}
-                                    >
-                                        {p.toUpperCase()}
-                                    </DropdownMenuItem>
-                                ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                            ))}
+                        </div>
                     )}
                 </div>
             </div>

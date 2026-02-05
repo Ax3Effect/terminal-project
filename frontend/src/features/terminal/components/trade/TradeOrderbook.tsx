@@ -17,13 +17,6 @@ interface OrderbookLevel {
     size: number;
 }
 
-interface OrderbookResponse {
-    market: string;
-    bids: Array<{ price: number | string; size: number | string }>;
-    asks: Array<{ price: number | string; size: number | string }>;
-    timestamp?: string;
-}
-
 interface TradeItem {
     price: number;
     size: number;

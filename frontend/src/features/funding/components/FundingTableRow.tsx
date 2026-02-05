@@ -13,7 +13,15 @@ interface FundingTableRowProps {
     orderAmount: number;
 }
 
-const formatUsd = (val: number) => val >= 1 ? `$${val.toFixed(0)}` : `$${val.toFixed(2)}`;
+const formatUsd = (val: number) => {
+    const abs = Math.abs(val);
+    const sign = val < 0 ? '-' : '+';
+    const formatted = abs.toLocaleString('en-US', {
+        minimumFractionDigits: abs >= 1 ? 0 : 2,
+        maximumFractionDigits: 2,
+    });
+    return `${sign}$${formatted}`;
+};
 
 const FundingTableRow = ({ row, visibleColumns, selectedPeriod, isSelected, onSelect, backtestEnabled, backtestPeriod, avgApr, orderAmount }: FundingTableRowProps) => {
     const aprKey = `apr_${backtestPeriod}` as keyof AvgAprRate;
@@ -59,7 +67,7 @@ const FundingTableRow = ({ row, visibleColumns, selectedPeriod, isSelected, onSe
             onClick={() => onSelect(row.asset)}
             className={`cursor-pointer transition-colors ${
                 isSelected
-                    ? 'bg-primary/20 border-l-2 border-l-primary'
+                    ? 'bg-secondary border-l-2 border-l-primary'
                     : 'hover:bg-accent/50 border-l-2 border-l-transparent'
             }`}
         >
@@ -84,23 +92,40 @@ const FundingTableRow = ({ row, visibleColumns, selectedPeriod, isSelected, onSe
                 const isMax = slug === maxSlug;
 
                 return (
-                    <td key={slug} className="p-3 pl-10 relative">
-                        {lev != null && (
-                            <span className="absolute left-1 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground bg-secondary px-1 py-0.5 rounded leading-none">
-                                {formatLeverage(lev)}
-                            </span>
-                        )}
+                    <td key={slug} className="p-3 pl-20 relative">
+                        <div className="absolute left-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                            {lev != null && (
+                                <span className="text-2xs text-muted-foreground bg-secondary px-1 py-0.5 rounded leading-none w-7 text-center">
+                                    {formatLeverage(lev)}
+                                </span>
+                            )}
+                            {isMin && (
+                                <span className="text-2xs font-medium text-long bg-long-muted px-1 py-0.5 rounded leading-none w-10 text-center">
+                                    Long
+                                </span>
+                            )}
+                            {isMax && (
+                                <span className="text-2xs font-medium text-short bg-short-muted px-1 py-0.5 rounded leading-none w-10 text-center">
+                                    Short
+                                </span>
+                            )}
+                        </div>
                         <span
                             className={`text-xs font-medium tabular-nums ${
                                 isMin ? 'text-long' : isMax ? 'text-short' : 'text-foreground'
                             }`}
                         >
                             {formatFundingRate(val, selectedPeriod)}
-                            {orderAmount > 0 && (
-                                <span className="text-muted-foreground font-normal ml-1">
-                                    ({formatUsd(orderAmount * val / 100)})
-                                </span>
-                            )}
+                            {orderAmount > 0 && (() => {
+                                const pnl = isMin ? -val * orderAmount / 100
+                                    : isMax ? val * orderAmount / 100
+                                    : val * orderAmount / 100;
+                                return (
+                                    <span className={`font-normal ml-1 ${pnl >= 0 ? 'text-long' : 'text-short'}`}>
+                                        ({formatUsd(pnl)})
+                                    </span>
+                                );
+                            })()}
                         </span>
                     </td>
                 );
