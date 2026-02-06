@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import type {
   ChartingLibraryFeatureset,
   ChartingLibraryWidgetOptions,
@@ -9,7 +9,10 @@ import type {
 } from "charting_library";
 import { LineStyle } from "charting_library";
 import { widget } from "charting_library";
+import { useQueryClient } from "@tanstack/react-query";
+import { OpenAPI } from "@/client";
 import { ExtendedDatafeed } from "../datafeed/Datafeed";
+import type { Orderbook } from "../datafeed/types";
 import { colors } from "../styles/theme";
 
 interface ChartOrder {
@@ -27,6 +30,7 @@ interface ChartPosition {
   side: string;
   size: number | string;
   entryPrice: number | string | null | undefined;
+  unrealizedPnl?: number | string | null | undefined;
 }
 
 export interface GridPreviewLine {
@@ -43,6 +47,7 @@ interface TVChartContainerProps {
   activeTicker: { pair?: string | null };
   openOrders?: ChartOrder[];
   positions?: ChartPosition[];
+  credentialId?: string | null;
   gridPreviewLines?: GridPreviewLine[];
   onGridLineMove?: (id: string, newPrice: number) => void;
   arbitrageMode?: boolean;
@@ -63,16 +68,38 @@ const getSymbolString = (
 
 const toResolution = (value: string) => value as ResolutionString;
 
+const isLongSide = (side: string) => {
+  const normalized = side.toLowerCase();
+  return normalized === "buy" || normalized === "long";
+};
+
+const parseNumber = (value: number | string | null | undefined) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const cleaned = value.replace(/,/g, "");
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseSymbol = (market: string) => {
+  if (!market) return '';
+  if (market.includes('/')) return market.split('/')[0];
+  if (market.includes('-')) return market.split('-')[0];
+  return market;
+};
+
 export const TVChartContainer = ({
   activeExchange,
   activeTicker,
   openOrders = [],
   positions = [],
+  credentialId,
   gridPreviewLines = [],
   onGridLineMove,
   arbitrageMode = false,
   arbitrageExchanges = [],
 }: TVChartContainerProps) => {
+  const queryClient = useQueryClient();
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
   const chartReadyRef = useRef(false);
@@ -81,14 +108,71 @@ export const TVChartContainer = ({
     new Map<string, { price: number; size: string; side: string; reduceOnly: boolean }>()
   );
   const positionLinesRef = useRef(new Map<string, IPositionLineAdapter>());
-  const positionMetaRef = useRef(new Map<string, { price: number; size: string; side: string }>());
+  const positionMetaRef = useRef(new Map<string, { price: number; size: string; side: string; pnl: string }>());
   const gridPreviewLinesRef = useRef(new Map<string, IOrderLineAdapter>());
   const onGridLineMoveRef = useRef(onGridLineMove);
   onGridLineMoveRef.current = onGridLineMove;
   const lastSymbolRef = useRef<string | null>(null);
   const compareStudyIdRef = useRef<string | null>(null);
+  const midPriceRef = useRef<number>(0);
   const [cssUrl, setCssUrl] = useState<string>("");
   const [chartReady, setChartReady] = useState(false);
+
+  // --- API helper ---
+  const requestWithAuth = useCallback(async <T,>(
+    path: string,
+    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
+  ): Promise<T> => {
+    const token =
+      typeof OpenAPI.TOKEN === 'function'
+        ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
+        : OpenAPI.TOKEN;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (options.body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(`${OpenAPI.BASE}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
+    return response.json() as Promise<T>;
+  }, []);
+
+  // --- Close position by market ---
+  const handleClosePosition = useCallback(async (position: ChartPosition) => {
+    if (!credentialId) return;
+    const size = Math.abs(typeof position.size === 'number' ? position.size : parseFloat(String(position.size)) || 0);
+    if (!size) return;
+    const side = isLongSide(position.side) ? 'sell' : 'buy';
+    try {
+      await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+        method: 'POST',
+        body: { market: position.market, side, order_type: 'market', size, reduce_only: true },
+      });
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+    } catch (e) {
+      console.error('Failed to close position from chart', e);
+    }
+  }, [credentialId, requestWithAuth, queryClient]);
+
+  // --- Cancel order ---
+  const handleCancelOrder = useCallback(async (orderId: string) => {
+    if (!credentialId) return;
+    try {
+      await requestWithAuth(`/api/v1/accounts/${credentialId}/orders/cancel?order_id=${encodeURIComponent(orderId)}`, { method: 'POST' });
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+    } catch (e) {
+      console.error('Failed to cancel order from chart', e);
+    }
+  }, [credentialId, requestWithAuth, queryClient]);
+
+  // Keep refs for callbacks stable
+  const handleClosePositionRef = useRef(handleClosePosition);
+  handleClosePositionRef.current = handleClosePosition;
+  const handleCancelOrderRef = useRef(handleCancelOrder);
+  handleCancelOrderRef.current = handleCancelOrder;
 
   useEffect(() => {
     const cssContent = `
@@ -299,25 +383,58 @@ export const TVChartContainer = ({
     }
   }, [activeExchange.name, activeTicker.pair]);
 
+  // --- Orderbook subscription for real-time PnL on position lines ---
+  useEffect(() => {
+    if (!tvWidgetRef.current || !chartReadyRef.current) return;
+    const rawPair = typeof activeTicker.pair === "string" && activeTicker.pair.trim() ? activeTicker.pair : "BTC-USD";
+    const symbol = rawPair.replace("/", "-").replace("-PERP", "");
+
+    const obId = ExtendedDatafeed.subscribeOrderbook(activeExchange.name, symbol, (orderbook: Orderbook) => {
+      const bestBid = orderbook.bids?.[0]?.price || 0;
+      const bestAsk = orderbook.asks?.[0]?.price || 0;
+      const mid = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
+      if (mid <= 0) return;
+      midPriceRef.current = mid;
+
+      // Update position lines PnL in real time
+      positionLinesRef.current.forEach((line, positionId) => {
+        const meta = positionMetaRef.current.get(positionId);
+        if (!meta) return;
+        const absSize = Math.abs(parseFloat(meta.size) || 0);
+        if (!absSize || !meta.price) return;
+        const priceDiff = isLongSide(meta.side) ? mid - meta.price : meta.price - mid;
+        const pnl = priceDiff * absSize;
+        const pnlStr = `PnL ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD`;
+        if (meta.pnl === pnlStr) return;
+        meta.pnl = pnlStr;
+        const pnlColor = pnl >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT;
+        const sideColor = isLongSide(meta.side) ? colors.long.DEFAULT : colors.short.DEFAULT;
+        try {
+          line.setText(pnlStr);
+          line.setBodyBackgroundColor('#2a2a2a');
+          line.setBodyBorderColor(sideColor);
+          line.setBodyTextColor(pnlColor);
+        } catch { /* line may be stale */ }
+      });
+    });
+
+    return () => {
+      ExtendedDatafeed.unsubscribe(activeExchange.name, obId);
+    };
+  }, [activeExchange.name, activeTicker.pair, chartReady]);
+
+  // --- Sync order & position lines ---
   useEffect(() => {
     if (!tvWidgetRef.current || !chartReadyRef.current) return;
 
     const chart = tvWidgetRef.current.activeChart();
 
     const removeOrderLine = (line: IOrderLineAdapter) => {
-      try {
-        line.remove();
-      } catch (error) {
-        // Ignore removal errors for stale entities
-      }
+      try { line.remove(); } catch { /* ignore */ }
     };
 
     const removePositionLine = (line: IPositionLineAdapter) => {
-      try {
-        line.remove();
-      } catch (error) {
-        // Ignore removal errors for stale entities
-      }
+      try { line.remove(); } catch { /* ignore */ }
     };
 
     const clearAllLines = () => {
@@ -331,63 +448,6 @@ export const TVChartContainer = ({
       gridPreviewLinesRef.current.clear();
     };
 
-    const parseNumber = (value: number | string | null | undefined) => {
-      if (value === null || value === undefined) return null;
-      if (typeof value === "number") return Number.isFinite(value) ? value : null;
-      const cleaned = value.replace(/,/g, "");
-      const parsed = Number(cleaned);
-      return Number.isFinite(parsed) ? parsed : null;
-    };
-
-    const formatValue = (value: number | string | null | undefined) => {
-      if (value === null || value === undefined) return "";
-      if (typeof value === "number") return value.toString();
-      return value;
-    };
-
-    const isLongSide = (side: string) => {
-      const normalized = side.toLowerCase();
-      return normalized === "buy" || normalized === "long";
-    };
-
-    const styleOrderLine = (
-      line: IOrderLineAdapter,
-      options: { price: number; label: string; quantity: string; color: string }
-    ) => {
-      line
-        .setPrice(options.price)
-        .setText(options.label)
-        .setQuantity(options.quantity)
-        .setLineColor(options.color)
-        .setLineStyle(LineStyle.Dashed)
-        .setLineWidth(2)
-        .setBodyTextColor(options.color)
-        .setQuantityTextColor(options.color)
-        .setBodyBorderColor(options.color)
-        .setQuantityBorderColor(options.color)
-        .setExtendLeft(true)
-        .setEditable(false)
-        .setCancellable(false);
-    };
-
-    const stylePositionLine = (
-      line: IPositionLineAdapter,
-      options: { price: number; label: string; quantity: string; color: string }
-    ) => {
-      line
-        .setPrice(options.price)
-        .setText(options.label)
-        .setQuantity(options.quantity)
-        .setLineColor(options.color)
-        .setLineStyle(LineStyle.Dashed)
-        .setLineWidth(3)
-        .setBodyTextColor(options.color)
-        .setQuantityTextColor(options.color)
-        .setBodyBorderColor(options.color)
-        .setQuantityBorderColor(options.color)
-        .setExtendLeft(true);
-    };
-
     const syncLines = () => {
       const symbol = getSymbolString(activeExchange, activeTicker);
       if (lastSymbolRef.current !== symbol) {
@@ -398,6 +458,7 @@ export const TVChartContainer = ({
       const currentOrders = new Map(openOrders.map((order) => [order.id, order]));
       const currentPositions = new Map(positions.map((pos) => [pos.id, pos]));
 
+      // Remove stale order lines
       orderLinesRef.current.forEach((line, orderId) => {
         if (!currentOrders.has(orderId)) {
           removeOrderLine(line);
@@ -406,6 +467,7 @@ export const TVChartContainer = ({
         }
       });
 
+      // Remove stale position lines
       positionLinesRef.current.forEach((line, positionId) => {
         if (!currentPositions.has(positionId)) {
           removePositionLine(line);
@@ -414,6 +476,7 @@ export const TVChartContainer = ({
         }
       });
 
+      // --- Orders: LIMIT / TP / SL with cancel X button ---
       for (const order of openOrders) {
         const price = parseNumber(order.price);
         if (price === null) {
@@ -425,7 +488,9 @@ export const TVChartContainer = ({
           }
           continue;
         }
-        const sizeText = formatValue(order.size);
+        const absSize = Math.abs(parseNumber(order.size) ?? 0);
+        const nativeSymbol = parseSymbol(order.market);
+        const sizeText = `${absSize.toFixed(4)} ${nativeSymbol}`;
         const side = order.side || "";
         const reduceOnly = Boolean(order.reduceOnly);
         const meta = { price, size: sizeText, side, reduceOnly };
@@ -435,17 +500,51 @@ export const TVChartContainer = ({
         }
 
         const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
-        const label = `${isLongSide(side) ? "BUY" : "SELL"}${reduceOnly ? " RO" : ""}`.trim();
+        const usdValue = (price * absSize).toFixed(2);
+        const label = reduceOnly
+          ? `LIMIT ${usdValue} USD`
+          : `LIMIT ${usdValue} USD`;
+        const isNew = !orderLinesRef.current.has(order.id);
         const existingLine = orderLinesRef.current.get(order.id);
         const line = existingLine ?? chart.createOrderLine({ disableUndo: true });
-        styleOrderLine(line, { price, label, quantity: sizeText, color: lineColor });
+
+        line
+          .setPrice(price)
+          .setText(label)
+          .setQuantity(sizeText)
+          .setLineColor(lineColor)
+          .setLineStyle(LineStyle.Dashed)
+          .setLineWidth(1)
+          .setBodyTextColor(lineColor)
+          .setBodyBackgroundColor('#2a2a2a')
+          .setBodyBorderColor(lineColor)
+          .setQuantityTextColor(lineColor)
+          .setQuantityBackgroundColor('#2a2a2a')
+          .setQuantityBorderColor(lineColor)
+          .setCancelButtonBorderColor(lineColor)
+          .setCancelButtonBackgroundColor('#2a2a2a')
+          .setCancelButtonIconColor(lineColor)
+          .setExtendLeft(true)
+          .setLineLength(50)
+          .setEditable(true)
+          .setCancellable(true)
+          .setCancelTooltip('Cancel order');
+
+        if (isNew) {
+          const orderId = order.id;
+          line.onCancel(function () {
+            handleCancelOrderRef.current(orderId);
+          });
+        }
+
         orderLinesRef.current.set(order.id, line);
         orderMetaRef.current.set(order.id, meta);
       }
 
+      // --- Positions: PNL display with close X button ---
       for (const position of positions) {
-        const price = parseNumber(position.entryPrice);
-        if (price === null) {
+        const entryPrice = parseNumber(position.entryPrice);
+        if (entryPrice === null) {
           const existing = positionLinesRef.current.get(position.id);
           if (existing) {
             removePositionLine(existing);
@@ -454,19 +553,59 @@ export const TVChartContainer = ({
           }
           continue;
         }
-        const sizeText = formatValue(position.size);
+        const absSize = Math.abs(parseNumber(position.size) ?? 0);
+        const nativeSymbol = parseSymbol(position.market);
+        const sizeText = `${absSize.toFixed(4)} ${nativeSymbol}`;
         const side = position.side || "";
-        const meta = { price, size: sizeText, side };
+
+        // Calculate PnL from mid price or snapshot
+        const mid = midPriceRef.current;
+        let pnl = parseNumber(position.unrealizedPnl) ?? 0;
+        if (mid > 0 && entryPrice > 0 && absSize > 0) {
+          const priceDiff = isLongSide(side) ? mid - entryPrice : entryPrice - mid;
+          pnl = priceDiff * absSize;
+        }
+        const pnlStr = `PnL ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD`;
+
+        const meta = { price: entryPrice, size: sizeText, side, pnl: pnlStr };
         const prevMeta = positionMetaRef.current.get(position.id);
-        if (prevMeta && prevMeta.price === meta.price && prevMeta.size === meta.size && prevMeta.side === meta.side) {
+        if (prevMeta && prevMeta.price === meta.price && prevMeta.size === meta.size && prevMeta.side === meta.side && prevMeta.pnl === meta.pnl) {
           continue;
         }
 
         const lineColor = isLongSide(side) ? colors.long.DEFAULT : colors.short.DEFAULT;
-        const label = `POS ${isLongSide(side) ? "LONG" : "SHORT"}`.trim();
+        const pnlColor = pnl >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT;
+        const isNew = !positionLinesRef.current.has(position.id);
         const existingLine = positionLinesRef.current.get(position.id);
         const line = existingLine ?? chart.createPositionLine({ disableUndo: true });
-        stylePositionLine(line, { price, label, quantity: sizeText, color: lineColor });
+
+        line
+          .setPrice(entryPrice)
+          .setText(pnlStr)
+          .setQuantity(sizeText)
+          .setLineColor(lineColor)
+          .setLineStyle(LineStyle.Dotted)
+          .setLineWidth(1)
+          .setBodyTextColor(pnlColor)
+          .setBodyBackgroundColor('#2a2a2a')
+          .setBodyBorderColor(lineColor)
+          .setQuantityTextColor('#2a2a2a')
+          .setQuantityBackgroundColor(lineColor)
+          .setQuantityBorderColor(lineColor)
+          .setCloseButtonBackgroundColor('#2a2a2a')
+          .setCloseButtonBorderColor(colors.short.DEFAULT)
+          .setCloseButtonIconColor(colors.short.DEFAULT)
+          .setCloseTooltip('Close position (Market)')
+          .setExtendLeft(true)
+          .setLineLength(65);
+
+        if (isNew) {
+          const pos = position;
+          line.onClose(function () {
+            handleClosePositionRef.current(pos);
+          });
+        }
+
         positionLinesRef.current.set(position.id, line);
         positionMetaRef.current.set(position.id, meta);
       }

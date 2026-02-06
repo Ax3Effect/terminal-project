@@ -7,6 +7,8 @@ interface SnapshotPosition {
   side?: string
   size: number | string
   entry_price?: number | string
+  mark_price?: number | string
+  unrealized_pnl?: number | string
 }
 
 interface AccountSnapshot {
@@ -102,6 +104,7 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
         side: pos.side || '',
         size: pos.size,
         entryPrice: pos.entry_price,
+        unrealizedPnl: pos.unrealized_pnl,
       }))
   }, [snapshotQuery.data, marketParam])
 
@@ -127,6 +130,7 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
           activeTicker={activeTicker}
           openOrders={chartOpenOrders}
           positions={chartPositions}
+          credentialId={credentialId}
           gridPreviewLines={gridPreviewLines}
           onGridLineMove={onGridLineMove}
           arbitrageMode={arbitrageMode}
