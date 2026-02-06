@@ -52,6 +52,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const asksContainerRef = useRef<HTMLDivElement>(null);
     const bidsContainerRef = useRef<HTMLDivElement>(null);
+    const autoPrecisionRef = useRef(true);
 
     const handleRowEnter = useCallback((side: 'ask' | 'bid', index: number) => {
         setHoveredSide(side);
@@ -74,7 +75,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
 
     // Derive tick size from orderbook prices by detecting max decimal places
     const precisionOptions = useMemo(() => {
-        if (!orderbookData) return ['1', '10', '50', '100', '1000'];
+        if (!orderbookData) return [];
         // Detect decimal places from price values
         const prices = [
             ...orderbookData.asks.slice(0, 20).map(e => e.price),
@@ -101,18 +102,28 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         return options;
     }, [orderbookData]);
 
-    // Set default precision when options change
+    // Keep precision in auto mode per symbol until user explicitly picks a step.
     useEffect(() => {
-        if (precisionOptions.length > 0 && (precision === null || !precisionOptions.includes(precision))) {
-            setPrecision(precisionOptions[0]);
+        if (precisionOptions.length === 0) return;
+        const finest = precisionOptions[0];
+        if (autoPrecisionRef.current) {
+            if (precision !== finest) {
+                setPrecision(finest);
+            }
+            return;
         }
-    }, [precisionOptions]);
+        if (precision !== null && !precisionOptions.includes(precision)) {
+            setPrecision(finest);
+        }
+    }, [precisionOptions, precision]);
 
     useEffect(() => {
         const exchange = activeExchange.id;
 
         // Reset data on switch
         setOrderbookData(null);
+        autoPrecisionRef.current = true;
+        setPrecision(null);
 
         const subId = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data) => {
             const bids = (data.bids || []).map((bid) => ({
@@ -419,7 +430,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                     onClick={() => setIsPrecisionOpen(!isPrecisionOpen)}
                                     className="flex items-center gap-1 text-2xs font-bold text-foreground hover:text-white transition-colors"
                                 >
-                                    {precision} <ChevronDown className={`w-3 h-3 transition-transform ${isPrecisionOpen ? 'rotate-180' : ''}`} />
+                                    {precision ?? '-'} <ChevronDown className={`w-3 h-3 transition-transform ${isPrecisionOpen ? 'rotate-180' : ''}`} />
                                 </button>
 
                                 {isPrecisionOpen && (
@@ -430,6 +441,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                                 <button
                                                     key={opt}
                                                     onClick={() => {
+                                                        autoPrecisionRef.current = false;
                                                         setPrecision(opt);
                                                         setIsPrecisionOpen(false);
                                                     }}

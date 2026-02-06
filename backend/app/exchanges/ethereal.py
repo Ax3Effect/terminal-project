@@ -212,11 +212,12 @@ class EtherealExchangeConnector(ExchangeConnector):
         products = await self._load_products()
         markets: list[Market] = []
         for product in products:
+            market_symbol = self._market_symbol_for_product(product)
             markets.append(
                 Market(
-                    symbol=str(product.ticker),
+                    symbol=market_symbol,
                     base_asset=str(product.base_token_name),
-                    quote_asset=str(product.quote_token_name),
+                    quote_asset=self._display_quote_asset(str(product.quote_token_name)),
                     tick_size=self._as_decimal(product.tick_size),
                     lot_size=self._as_decimal(product.lot_size),
                     min_notional=None,
@@ -316,8 +317,9 @@ class EtherealExchangeConnector(ExchangeConnector):
         if bid is None and ask is None and oracle is None:
             raise ExchangeError(f"No price data for {market}")
         last_price = ask or bid or oracle or Decimal("0")
+        resolved_market = self._market_symbol_for_product(product)
         return Ticker(
-            market=market,
+            market=resolved_market or market,
             last_price=last_price,
             bid=bid,
             ask=ask,
@@ -349,8 +351,9 @@ class EtherealExchangeConnector(ExchangeConnector):
             if price_dec is None or size_dec is None:
                 continue
             asks.append(OrderBookLevel(price=price_dec, size=size_dec))
+        resolved_market = self._market_symbol_for_product(product)
         return OrderBook(
-            market=market,
+            market=resolved_market or market,
             bids=bids,
             asks=asks,
             timestamp=datetime.now(timezone.utc),
@@ -379,6 +382,7 @@ class EtherealExchangeConnector(ExchangeConnector):
         except httpx.RequestError as exc:
             raise NetworkError(f"Ethereal trades network error: {exc}") from exc
         results: list[Trade] = []
+        resolved_market = self._market_symbol_for_product(product) or market
         for trade in trades or []:
             side_value = getattr(trade, "taker_side", None)
             side = self._side_from_value(side_value) if side_value is not None else None
@@ -386,7 +390,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             results.append(
                 Trade(
                     id=str(trade.id),
-                    market=market,
+                    market=resolved_market,
                     price=self._as_decimal(trade.price) or Decimal("0"),
                     size=self._as_decimal(trade.filled) or Decimal("0"),
                     side=side,
@@ -432,21 +436,78 @@ class EtherealExchangeConnector(ExchangeConnector):
             raise self._map_http_error(exc, context="positions") from exc
         except httpx.RequestError as exc:
             raise NetworkError(f"Ethereal positions network error: {exc}") from exc
+        product_ids = list(
+            {str(getattr(position, "product_id", "") or "") for position in positions or []}
+        )
+        price_by_product: dict[str, Decimal] = {}
+        if product_ids:
+            try:
+                prices = await self._client.list_market_prices(product_ids=product_ids)
+            except Exception:
+                prices = []
+            for price in prices or []:
+                product_id = str(getattr(price, "product_id", "") or "")
+                if not product_id:
+                    continue
+                mark_price = (
+                    self._as_decimal(getattr(price, "oracle_price", None))
+                    or self._as_decimal(getattr(price, "best_bid_price", None))
+                    or self._as_decimal(getattr(price, "best_ask_price", None))
+                )
+                if mark_price is not None:
+                    price_by_product[product_id] = mark_price
         results: list[Position] = []
         for position in positions or []:
-            product = await self._resolve_product_by_id(str(position.product_id))
-            market = str(product.ticker) if product is not None else str(position.product_id)
+            product_id = str(position.product_id)
+            product = await self._resolve_product_by_id(product_id)
+            market = (
+                self._market_symbol_for_product(product)
+                if product is not None
+                else self._normalize_market_symbol(product_id)
+            )
             side = self._side_from_value(position.side)
             size = self._as_decimal(position.size) or Decimal("0")
+            cost = self._as_decimal(getattr(position, "cost", None))
+            increase_notional = (
+                self._as_decimal(getattr(position, "total_increase_notional", None))
+                or Decimal("0")
+            )
+            increase_qty = (
+                self._as_decimal(getattr(position, "total_increase_quantity", None))
+                or Decimal("0")
+            )
+            decrease_notional = (
+                self._as_decimal(getattr(position, "total_decrease_notional", None))
+                or Decimal("0")
+            )
+            decrease_qty = (
+                self._as_decimal(getattr(position, "total_decrease_quantity", None))
+                or Decimal("0")
+            )
+            entry_price: Decimal | None = None
+            net_increase_qty = increase_qty - decrease_qty
+            net_increase_notional = increase_notional - decrease_notional
+            if net_increase_qty > 0 and net_increase_notional > 0:
+                entry_price = net_increase_notional / net_increase_qty
+            elif cost is not None and size != 0:
+                try:
+                    entry_price = abs(cost) / abs(size)
+                except Exception:
+                    entry_price = None
+            mark_price = price_by_product.get(product_id)
+            unrealized_pnl: Decimal | None = None
+            if mark_price is not None and entry_price is not None and size != 0:
+                direction = Decimal("1") if side == OrderSide.BUY else Decimal("-1")
+                unrealized_pnl = (mark_price - entry_price) * abs(size) * direction
             results.append(
                 Position(
                     market=market,
                     side=side,
                     size=size,
-                    entry_price=None,
-                    mark_price=None,
+                    entry_price=entry_price,
+                    mark_price=mark_price,
                     liquidation_price=self._as_decimal(position.liquidation_price),
-                    unrealized_pnl=None,
+                    unrealized_pnl=unrealized_pnl,
                     raw=position.model_dump(),
                 )
             )
@@ -473,7 +534,11 @@ class EtherealExchangeConnector(ExchangeConnector):
         results: list[Order] = []
         for order in orders or []:
             product = await self._resolve_product_by_id(str(order.product_id))
-            order_market = str(product.ticker) if product is not None else str(order.product_id)
+            order_market = (
+                self._market_symbol_for_product(product)
+                if product is not None
+                else self._normalize_market_symbol(str(order.product_id))
+            )
             status = self._map_order_status(order.status)
             order_type_value = str(getattr(order.type, "value", order.type)).upper()
             order_type = (
@@ -817,6 +882,46 @@ class EtherealExchangeConnector(ExchangeConnector):
     @classmethod
     def _normalize_symbol(cls, value: str) -> str:
         return re.sub(r"[^A-Z0-9]", "", value.upper()).replace("PERP", "")
+
+    @classmethod
+    def _normalize_market_symbol(cls, value: str) -> str:
+        raw = str(value or "").strip()
+        if re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            raw,
+        ):
+            return raw
+        text = raw.upper().replace("_", "-").replace("/", "-")
+        text = text.replace("-PERP", "").replace("PERP", "")
+        text = re.sub(r"-+", "-", text).strip("-")
+        if "-" in text:
+            base, quote = text.split("-", 1)
+            return f"{base}-{cls._display_quote_asset(quote)}"
+        for quote in ("USDT", "USDC", "USDE", "USD", "BTC", "ETH"):
+            if text.endswith(quote) and len(text) > len(quote):
+                base = text[: -len(quote)]
+                return f"{base}-{cls._display_quote_asset(quote)}"
+        return text
+
+    @classmethod
+    def _display_quote_asset(cls, quote: str) -> str:
+        upper = str(quote or "").upper()
+        return "USD" if upper == "USDE" else upper
+
+    @classmethod
+    def _market_symbol_for_product(cls, product: Any) -> str:
+        display = str(getattr(product, "display_ticker", "") or "")
+        if display:
+            return cls._normalize_market_symbol(display)
+        base = str(getattr(product, "base_token_name", "") or "").upper()
+        quote = str(getattr(product, "quote_token_name", "") or "").upper()
+        if base and quote:
+            return f"{base}-{cls._display_quote_asset(quote)}"
+        ticker = str(getattr(product, "ticker", "") or "")
+        if ticker:
+            return cls._normalize_market_symbol(ticker)
+        product_id = str(getattr(product, "id", "") or "")
+        return cls._normalize_market_symbol(product_id)
 
     @classmethod
     def _quote_aliases(cls, quote: str) -> set[str]:
