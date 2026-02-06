@@ -2,17 +2,22 @@ import { useState, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { TickerRow } from '../../data/constants';
+import type { ExchangeAccount } from '../../types/types';
 
 const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
 
 type Category = 'all' | 'gainers' | 'losers' | 'rwa';
-type SortColumn = 'pair' | 'price' | 'change' | 'volume' | 'funding' | 'oi';
+type SortColumn = 'pair' | 'price' | 'change' | 'volume' | 'funding' | 'oi'
+    | 'priceA' | 'priceB' | 'spread' | 'spreadPct' | 'fundDiff' | 'fundArb';
 
 interface MarketSelectorProps {
     tickers: TickerRow[];
     activeTicker: TickerRow;
     onSelect: (ticker: TickerRow) => void;
     onClose: () => void;
+    arbitrageMode?: boolean;
+    fundingMode?: boolean;
+    arbitrageExchanges?: ExchangeAccount[];
 }
 
 const parseMetric = (value: string | undefined): number => {
@@ -40,12 +45,66 @@ const getPair = (ticker: TickerRow): string => {
     return 'BTC-USD';
 };
 
-const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: MarketSelectorProps) => {
+// Seeded random for deterministic mock data per symbol
+const seededRandom = (seed: string): number => {
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) {
+        const char = seed.charCodeAt(i);
+        hash = ((hash << 5) - hash) + char;
+        hash |= 0;
+    }
+    const x = Math.sin(hash) * 10000;
+    return x - Math.floor(x);
+};
+
+interface ArbitrageData {
+    priceA: number;
+    priceB: number;
+    spread: number;
+    spreadPct: number;
+    fundDiff: number;
+    fundArb: number;
+    labelA: string;
+    labelB: string;
+}
+
+const generateArbitrageData = (ticker: TickerRow, exchanges: ExchangeAccount[]): ArbitrageData => {
+    const basePrice = parseFloat((ticker.price || '0').replace(/[$,]/g, ''));
+    const pair = getPair(ticker);
+    const rand = seededRandom(pair);
+    const rand2 = seededRandom(pair + '_b');
+    const priceA = basePrice;
+    const priceB = basePrice * (1 + (rand * 0.004 - 0.002)); // ±0.2%
+    const spread = priceB - priceA;
+    const spreadPct = basePrice > 0 ? (spread / priceA) * 100 : 0;
+
+    const fundDiff = (rand2 * 0.008 - 0.004); // ±0.4% difference
+    const fundArb = Math.abs(fundDiff) * 24 * 365; // annualized
+
+    const isMulti = exchanges.length >= 3;
+    const labelA = isMulti ? 'Min' : (exchanges[0]?.name || 'Exchange A');
+    const labelB = isMulti ? 'Max' : (exchanges[1]?.name || 'Exchange B');
+
+    return { priceA, priceB, spread, spreadPct, fundDiff, fundArb, labelA, labelB };
+};
+
+const MarketSelector = ({
+    tickers,
+    activeTicker,
+    onSelect,
+    onClose: _onClose,
+    arbitrageMode,
+    fundingMode,
+    arbitrageExchanges = [],
+}: MarketSelectorProps) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategory, setActiveCategory] = useState<Category>('all');
-    const [sortBy, setSortBy] = useState<SortColumn>('oi');
+    const [sortBy, setSortBy] = useState<SortColumn>(arbitrageMode ? 'spreadPct' : 'oi');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
     const [fundingPeriod, setFundingPeriod] = useState<'1h' | '8h' | '1d' | '1y'>('1h');
+
+    const isArb = arbitrageMode && arbitrageExchanges.length >= 2;
+    const isArbFunding = isArb && fundingMode;
 
     const cycleFundingPeriod = () => {
         setFundingPeriod(prev => {
@@ -63,8 +122,6 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
         }
     };
 
-
-
     const handleSort = (column: SortColumn) => {
         if (sortBy === column) {
             setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
@@ -73,6 +130,16 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
             setSortDir('desc');
         }
     };
+
+    // Pre-compute arbitrage data for all tickers (stable per render)
+    const arbDataMap = useMemo(() => {
+        if (!isArb) return new Map<string, ArbitrageData>();
+        const map = new Map<string, ArbitrageData>();
+        for (const t of tickers) {
+            map.set(getPair(t), generateArbitrageData(t, arbitrageExchanges));
+        }
+        return map;
+    }, [tickers, isArb, arbitrageExchanges]);
 
     const filteredTickers = useMemo(() => {
         let data = [...tickers];
@@ -143,10 +210,42 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                     aVal = parseMetric(a.oi);
                     bVal = parseMetric(b.oi);
                     break;
+                case 'priceA':
+                    aVal = arbDataMap.get(aPair)?.priceA ?? 0;
+                    bVal = arbDataMap.get(bPair)?.priceA ?? 0;
+                    break;
+                case 'priceB':
+                    aVal = arbDataMap.get(aPair)?.priceB ?? 0;
+                    bVal = arbDataMap.get(bPair)?.priceB ?? 0;
+                    break;
+                case 'spread':
+                    aVal = Math.abs(arbDataMap.get(aPair)?.spread ?? 0);
+                    bVal = Math.abs(arbDataMap.get(bPair)?.spread ?? 0);
+                    break;
+                case 'spreadPct':
+                    aVal = Math.abs(arbDataMap.get(aPair)?.spreadPct ?? 0);
+                    bVal = Math.abs(arbDataMap.get(bPair)?.spreadPct ?? 0);
+                    break;
+                case 'fundDiff':
+                    aVal = Math.abs(arbDataMap.get(aPair)?.fundDiff ?? 0);
+                    bVal = Math.abs(arbDataMap.get(bPair)?.fundDiff ?? 0);
+                    break;
+                case 'fundArb':
+                    aVal = arbDataMap.get(aPair)?.fundArb ?? 0;
+                    bVal = arbDataMap.get(bPair)?.fundArb ?? 0;
+                    break;
             }
             return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
         });
-    }, [sortBy, sortDir, searchQuery, tickers, activeCategory]);
+    }, [sortBy, sortDir, searchQuery, tickers, activeCategory, arbDataMap]);
+
+    // Column label helpers
+    const firstArb = arbDataMap.values().next().value;
+    const labelA = firstArb?.labelA || 'Price A';
+    const labelB = firstArb?.labelB || 'Price B';
+
+    // Grid class based on mode
+    const gridCols = isArbFunding ? 'grid-cols-7' : isArb ? 'grid-cols-6' : 'grid-cols-7';
 
     return (
         <div className="absolute top-[64px] left-0 w-[800px] bg-background border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
@@ -183,23 +282,122 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
             </div>
 
             {/* Header */}
-            <div className="grid grid-cols-7 px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase">
-                <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
-                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('price')}>Price</div>
-                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('change')}>24h %</div>
-                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('volume')}>Vol</div>
-                <div className="text-right flex items-center justify-end gap-1">
-                    <span className="cursor-pointer hover:text-foreground" onClick={cycleFundingPeriod}>{fundingPeriod}</span>
-                    <span className="cursor-pointer hover:text-foreground" onClick={() => handleSort('funding')}>Funding</span>
+            {isArbFunding ? (
+                <div className={`grid ${gridCols} px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase`}>
+                    <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceA')}>
+                        <div>{labelA}</div>
+                    </div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceB')}>
+                        <div>{labelB}</div>
+                    </div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('spreadPct')}>Spread %</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('fundDiff')}>Fund Diff</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('fundArb')}>Fund Arb</div>
                 </div>
-                <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('oi')}>OI</div>
-            </div>
+            ) : isArb ? (
+                <div className={`grid ${gridCols} px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase`}>
+                    <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceA')}>
+                        <div>{labelA}</div>
+                    </div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceB')}>
+                        <div>{labelB}</div>
+                    </div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('spread')}>Spread $</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('spreadPct')}>Spread %</div>
+                </div>
+            ) : (
+                <div className={`grid ${gridCols} px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase`}>
+                    <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('price')}>Price</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('change')}>24h %</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('volume')}>Vol</div>
+                    <div className="text-right flex items-center justify-end gap-1">
+                        <span className="cursor-pointer hover:text-foreground" onClick={cycleFundingPeriod}>{fundingPeriod}</span>
+                        <span className="cursor-pointer hover:text-foreground" onClick={() => handleSort('funding')}>Funding</span>
+                    </div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('oi')}>OI</div>
+                </div>
+            )}
 
             {/* List */}
             <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
                 {filteredTickers.map((t) => {
                     const pair = getPair(t);
-                    const activePair = getPair(activeTicker);
+                    const activePairStr = getPair(activeTicker);
+                    const arbData = arbDataMap.get(pair);
+
+                    if (isArbFunding && arbData) {
+                        return (
+                            <div
+                                key={pair}
+                                onClick={() => onSelect(t)}
+                                className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
+                            >
+                                <div className="col-span-2 flex items-center gap-2">
+                                    <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
+                                        {pair.replace('-PERP', '')}
+                                    </span>
+                                    {t.leverage && (
+                                        <span className="text-3xs font-medium text-muted-foreground bg-input rounded px-1 py-0.5">
+                                            {t.leverage}x
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="text-right text-2xs text-foreground tabular-nums">
+                                    {arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="text-right text-2xs text-foreground tabular-nums">
+                                    {arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                <div className={`text-right text-2xs tabular-nums ${arbData.spreadPct >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData.spreadPct >= 0 ? '+' : ''}{arbData.spreadPct.toFixed(4)}%
+                                </div>
+                                <div className={`text-right text-2xs tabular-nums ${arbData.fundDiff >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData.fundDiff >= 0 ? '+' : ''}{arbData.fundDiff.toFixed(4)}%
+                                </div>
+                                <div className="text-right text-2xs text-accent-yellow tabular-nums">
+                                    {arbData.fundArb.toFixed(2)}%
+                                </div>
+                            </div>
+                        );
+                    }
+
+                    if (isArb && arbData) {
+                        return (
+                            <div
+                                key={pair}
+                                onClick={() => onSelect(t)}
+                                className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
+                            >
+                                <div className="col-span-2 flex items-center gap-2">
+                                    <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
+                                        {pair.replace('-PERP', '')}
+                                    </span>
+                                    {t.leverage && (
+                                        <span className="text-3xs font-medium text-muted-foreground bg-input rounded px-1 py-0.5">
+                                            {t.leverage}x
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="text-right text-2xs text-foreground tabular-nums">
+                                    {arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="text-right text-2xs text-foreground tabular-nums">
+                                    {arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                <div className={`text-right text-2xs tabular-nums ${arbData.spread >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData.spread >= 0 ? '+' : ''}{arbData.spread.toFixed(2)}
+                                </div>
+                                <div className={`text-right text-2xs tabular-nums ${arbData.spreadPct >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData.spreadPct >= 0 ? '+' : ''}{arbData.spreadPct.toFixed(4)}%
+                                </div>
+                            </div>
+                        );
+                    }
+
+                    // Normal mode
                     const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
                     const displayFundingVal = rawFunding * fundingMultiplier(fundingPeriod);
 
@@ -207,10 +405,10 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                         <div
                             key={pair}
                             onClick={() => onSelect(t)}
-                            className="grid grid-cols-7 px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group"
+                            className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
                         >
                             <div className="col-span-2 flex items-center gap-2">
-                                <span className={`text-2xs font-medium ${pair === activePair ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
+                                <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
                                     {pair.replace('-PERP', '')}
                                 </span>
                                 {t.leverage && (

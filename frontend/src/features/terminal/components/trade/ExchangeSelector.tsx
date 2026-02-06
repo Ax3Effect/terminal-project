@@ -22,6 +22,7 @@ interface ExchangeSelectorProps {
     onArbitrageModeChange?: (enabled: boolean, selectedExchanges: ExchangeAccount[]) => void;
     fundingMode?: boolean;
     onFundingModeChange?: (enabled: boolean) => void;
+    elevated?: boolean;
 }
 
 const STORAGE_KEY = 'terminal:visibleExchangeIds';
@@ -34,6 +35,7 @@ const ExchangeSelector = ({
     onArbitrageModeChange,
     fundingMode: fundingModeProp,
     onFundingModeChange,
+    elevated,
 }: ExchangeSelectorProps) => {
     const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(() => {
         try {
@@ -173,7 +175,7 @@ const ExchangeSelector = ({
     }, [visibleExchangeIds, setActiveExchange, arbitrageMode, arbitrageExchanges]);
 
     return (
-        <div className="w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative z-[30]">
+        <div className={`w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative ${elevated ? 'z-[50]' : 'z-[30]'}`}>
                 {/* Shortcut Prefix + Horizontal List of Visible Exchanges */}
                 <div className="flex items-center h-full overflow-x-auto no-scrollbar">
                     {/* Keyboard Shortcut Prefix - simple title tooltip */}

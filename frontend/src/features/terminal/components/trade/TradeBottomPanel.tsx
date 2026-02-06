@@ -19,6 +19,7 @@ interface Position {
     id: string;
     market: string;
     side?: 'long' | 'short';
+    leverage?: string;
     sizeValue?: number;
     markPriceValue?: number;
     size: { token: string; symbol: string; usd: string };
@@ -135,6 +136,7 @@ interface SnapshotPosition {
     mark_price?: number | string;
     liquidation_price?: number | string;
     unrealized_pnl?: number | string;
+    leverage?: number | string;
 }
 
 interface AccountSnapshot {
@@ -635,10 +637,26 @@ const TradeBottomPanel = ({
                 : size < 0
                     ? 'short'
                     : 'long';
+            // Leverage: use backend value if available, otherwise estimate from entry/liq price
+            let leverage: string = '-';
+            const backendLev = toNumber(pos.leverage);
+            if (backendLev > 0) {
+                leverage = `${backendLev.toFixed(1)}x`;
+            } else {
+                const entry = toNumber(pos.entry_price);
+                const liq = toNumber(pos.liquidation_price);
+                if (entry > 0 && liq > 0) {
+                    const diff = side === 'long' ? entry - liq : liq - entry;
+                    if (diff > 0) {
+                        leverage = `${(entry / diff).toFixed(1)}x`;
+                    }
+                }
+            }
             return {
                 id: `${pos.market}-${idx}`,
                 market: pos.market,
                 side,
+                leverage,
                 sizeValue: size,
                 markPriceValue: markPrice,
                 size: {
@@ -971,19 +989,29 @@ const TradeBottomPanel = ({
                 accessor: 'market',
                 className: 'text-foreground font-medium',
                 render: (row: Position) => {
-                    // Strip exchange prefix like "Variational:" or "Extended:"
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
-                    return onSelectMarket ? (
-                        <Button
-                            onClick={() => onSelectMarket(market)}
-                            variant="link"
-                            size="sm"
-                            className="h-auto px-0 text-foreground hover:text-primary underline-offset-4 hover:underline"
-                        >
-                            {market}
-                        </Button>
-                    ) : (
-                        market
+                    const isLong = row.side === 'long';
+                    const sideLabel = isLong ? 'Long' : 'Short';
+                    const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';
+                    return (
+                        <div className="flex items-center gap-1.5">
+                            {onSelectMarket ? (
+                                <Button
+                                    onClick={() => onSelectMarket(market)}
+                                    variant="link"
+                                    size="sm"
+                                    className="h-auto px-0 text-foreground hover:text-primary underline-offset-4 hover:underline"
+                                >
+                                    {market}
+                                </Button>
+                            ) : (
+                                <span>{market}</span>
+                            )}
+                            <span className={`${sideColor} px-1.5 py-0.5 rounded-lg text-2xs font-medium`}>{sideLabel}</span>
+                            {row.leverage && row.leverage !== '-' && (
+                                <span className="text-muted-foreground bg-card px-1.5 py-0.5 rounded-lg text-2xs font-medium">{row.leverage}</span>
+                            )}
+                        </div>
                     );
                 }
             },
@@ -1006,20 +1034,20 @@ const TradeBottomPanel = ({
                 header: 'P&L',
                 accessor: 'pnl',
                 render: (row: Position) => {
-                    // DYNAMIC PNL CALCULATION
                     const currentPrice = prices[row.market];
                     const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
-                    const size = parseFloat(row.size.token.replace(/,/g, ''));
+                    const absSize = Math.abs(row.sizeValue ?? 0);
 
-                    if (!currentPrice || isNaN(entryPrice) || isNaN(size)) {
+                    if (!currentPrice || isNaN(entryPrice) || !absSize) {
                         return <span className="text-muted-foreground text-xs">...</span>;
                     }
 
-                    // Simple Long Logic for now (assuming all are longs for demo or check side)
-                    // For short we'd invert. Let's assume Long.
-                    const pnlValue = (currentPrice - entryPrice) * size;
-                    const invested = entryPrice * size;
-                    const pnlPercent = (pnlValue / invested) * 100;
+                    const priceDiff = row.side === 'short'
+                        ? entryPrice - currentPrice
+                        : currentPrice - entryPrice;
+                    const pnlValue = priceDiff * absSize;
+                    const invested = entryPrice * absSize;
+                    const pnlPercent = invested ? (pnlValue / invested) * 100 : 0;
 
                     const isPositive = pnlValue >= 0;
                     const color = isPositive ? 'text-long' : 'text-short';

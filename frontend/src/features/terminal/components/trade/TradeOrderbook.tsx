@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Settings } from 'lucide-react';
 import { OpenAPI } from '@/client';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
@@ -50,6 +50,11 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     const [denomination, setDenomination] = useState<'BTC' | 'USD'>('BTC');
     const [hoveredSide, setHoveredSide] = useState<'ask' | 'bid' | null>(null);
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+    const [showSizeBg, setShowSizeBg] = useState(false);
+    const [showTotalBg, setShowTotalBg] = useState(true);
+    const [updateInterval, setUpdateInterval] = useState(0);
+    const [isGearOpen, setIsGearOpen] = useState(false);
+    const updateIntervalRef = useRef(0);
     const asksContainerRef = useRef<HTMLDivElement>(null);
     const bidsContainerRef = useRef<HTMLDivElement>(null);
     const autoPrecisionRef = useRef(true);
@@ -117,6 +122,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         }
     }, [precisionOptions, precision]);
 
+    useEffect(() => { updateIntervalRef.current = updateInterval; }, [updateInterval]);
+
     useEffect(() => {
         const exchange = activeExchange.id;
 
@@ -124,6 +131,19 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         setOrderbookData(null);
         autoPrecisionRef.current = true;
         setPrecision(null);
+
+        let lastUpdate = 0;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let latestData: { bids: OrderbookLevel[]; asks: OrderbookLevel[] } | null = null;
+
+        const flush = () => {
+            if (latestData) {
+                setOrderbookData(latestData);
+                latestData = null;
+            }
+            lastUpdate = Date.now();
+            timer = null;
+        };
 
         const subId = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (data) => {
             const bids = (data.bids || []).map((bid) => ({
@@ -134,11 +154,26 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                 price: Number(ask.price),
                 size: Number(ask.size),
             }));
-            setOrderbookData({ bids, asks });
+            const parsed = { bids, asks };
+
+            const interval = updateIntervalRef.current;
+            if (interval <= 0) {
+                setOrderbookData(parsed);
+                return;
+            }
+
+            latestData = parsed;
+            const elapsed = Date.now() - lastUpdate;
+            if (elapsed >= interval) {
+                flush();
+            } else if (!timer) {
+                timer = setTimeout(flush, interval - elapsed);
+            }
         });
 
         return () => {
             ExtendedDatafeed.unsubscribe(exchange, subId);
+            if (timer) clearTimeout(timer);
         };
     }, [activeExchange.id, symbol]);
 
@@ -189,9 +224,9 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
 
 
     // Process Data for Display
-    const { asks, bids, maxVol, spreadPercent, longRatio } = useMemo(() => {
+    const { asks, bids, maxVol, maxSize, spreadPercent, longRatio } = useMemo(() => {
         if (!orderbookData) {
-            return { asks: [], bids: [], maxVol: 1, spreadPercent: 0, longRatio: 50 };
+            return { asks: [], bids: [], maxVol: 1, maxSize: 1, spreadPercent: 0, longRatio: 50 };
         }
 
         const step = parseFloat(precision ?? '1');
@@ -248,6 +283,11 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         });
 
         const maxVol = Math.max(askCum, bidCum) || 1; // avoid /0
+        const maxSize = Math.max(
+            ...groupedAsks.map(a => a.size),
+            ...groupedBids.map(b => b.size),
+            1
+        );
 
         const lowestAsk = groupedAsks.length > 0 ? groupedAsks[0].price : 0;
         const highestBid = groupedBids.length > 0 ? groupedBids[0].price : 0;
@@ -265,6 +305,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             asks: [...asksWithCum].reverse(),
             bids: bidsWithCum,
             maxVol,
+            maxSize,
             spreadPercent,
             longRatio
         };
@@ -454,6 +495,44 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                     </>
                                 )}
                             </div>
+                            {/* Update Frequency Gear */}
+                            <div className="relative">
+                                <button
+                                    onClick={() => setIsGearOpen(!isGearOpen)}
+                                    className={`p-0.5 rounded transition-colors ${updateInterval > 0 ? 'text-accent' : 'text-muted-foreground hover:text-foreground'}`}
+                                    title="Update frequency"
+                                >
+                                    <Settings className="w-3 h-3" />
+                                </button>
+                                {isGearOpen && (
+                                    <>
+                                        <div className="fixed inset-0 z-40" onClick={() => setIsGearOpen(false)} />
+                                        <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-xl p-2 z-50 w-28">
+                                            <div className="text-3xs text-muted-foreground mb-1">Throttle (ms)</div>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={5000}
+                                                step={50}
+                                                value={updateInterval}
+                                                onChange={(e) => setUpdateInterval(Math.max(0, Number(e.target.value)))}
+                                                className="w-full bg-input border border-border rounded-lg px-2 py-1 text-2xs text-foreground outline-none focus:border-accent"
+                                            />
+                                            <div className="flex gap-1 mt-1.5 flex-wrap">
+                                                {[0, 100, 250, 500, 1000].map(v => (
+                                                    <button
+                                                        key={v}
+                                                        onClick={() => setUpdateInterval(v)}
+                                                        className={`px-1.5 py-0.5 rounded text-3xs transition-colors ${updateInterval === v ? 'bg-accent text-white' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}
+                                                    >
+                                                        {v === 0 ? 'live' : `${v}`}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
                         </div>
                     </div>
                 )}
@@ -466,8 +545,26 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                         {/* 3. Table Headers */}
                         <div className="grid grid-cols-3 px-4 py-0.5 text-3xs uppercase font-bold text-muted-foreground select-none">
                             <span>Price</span>
-                            <span className="text-right">Size</span>
-                            <span className="text-right">Total</span>
+                            <label className="flex items-center justify-end gap-1 cursor-pointer group">
+                                <input
+                                    type="checkbox"
+                                    checked={showSizeBg}
+                                    onChange={() => setShowSizeBg(!showSizeBg)}
+                                    className="sr-only peer"
+                                />
+                                <span className={`w-2 h-2 rounded-sm border transition-colors ${showSizeBg ? 'bg-accent border-accent' : 'border-muted-foreground/40 group-hover:border-muted-foreground'}`} />
+                                <span className={showSizeBg ? 'text-foreground' : ''}>Size</span>
+                            </label>
+                            <label className="flex items-center justify-end gap-1 cursor-pointer group">
+                                <input
+                                    type="checkbox"
+                                    checked={showTotalBg}
+                                    onChange={() => setShowTotalBg(!showTotalBg)}
+                                    className="sr-only peer"
+                                />
+                                <span className={`w-2 h-2 rounded-sm border transition-colors ${showTotalBg ? 'bg-accent border-accent' : 'border-muted-foreground/40 group-hover:border-muted-foreground'}`} />
+                                <span className={showTotalBg ? 'text-foreground' : ''}>Total</span>
+                            </label>
                         </div>
 
                         {/* Asks (Top) */}
@@ -491,10 +588,18 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                             onMouseEnter={() => handleRowEnter('ask', i)}
                                             onMouseLeave={handleRowLeave}
                                         >
-                                            <div
-                                                className="absolute right-0 top-0 bottom-0 bg-short opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
-                                                style={{ width: `${(ask.total / maxVol) * 100}%` }}
-                                            ></div>
+                                            {showTotalBg && (
+                                                <div
+                                                    className="absolute right-0 top-0 bottom-0 bg-short opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
+                                                    style={{ width: `${(ask.total / maxVol) * 100}%` }}
+                                                />
+                                            )}
+                                            {showSizeBg && (
+                                                <div
+                                                    className="absolute right-0 top-0 bottom-0 bg-short z-0 rounded-l-sm transition-all duration-300"
+                                                    style={{ width: `${(ask.size / maxSize) * 100}%`, opacity: 0.1 + (ask.size / maxSize) * 0.4 }}
+                                                />
+                                            )}
                                             <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
                                             <span className="text-muted-foreground text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(ask.size)}</span>
                                             <span className="text-muted-foreground text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(ask.total)}</span>
@@ -538,10 +643,18 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                             onMouseEnter={() => handleRowEnter('bid', i)}
                                             onMouseLeave={handleRowLeave}
                                         >
-                                            <div
-                                                className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
-                                                style={{ width: `${(bid.total / maxVol) * 100}%` }}
-                                            ></div>
+                                            {showTotalBg && (
+                                                <div
+                                                    className="absolute right-0 top-0 bottom-0 bg-long opacity-[0.15] z-0 rounded-l-sm transition-all duration-300"
+                                                    style={{ width: `${(bid.total / maxVol) * 100}%` }}
+                                                />
+                                            )}
+                                            {showSizeBg && (
+                                                <div
+                                                    className="absolute right-0 top-0 bottom-0 bg-long z-0 rounded-l-sm transition-all duration-300"
+                                                    style={{ width: `${(bid.size / maxSize) * 100}%`, opacity: 0.1 + (bid.size / maxSize) * 0.4 }}
+                                                />
+                                            )}
                                             <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>
                                             <span className="text-muted-foreground text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatValue(bid.size)}</span>
                                             <span className="text-muted-foreground text-2xs text-right relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatTotal(bid.total)}</span>

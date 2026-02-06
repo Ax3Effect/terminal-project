@@ -4,7 +4,7 @@ import MarketSelector from './MarketSelector';
 import ExchangeSelector from './ExchangeSelector';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
-import type { Ticker } from '../../datafeed/types';
+import type { Ticker, Orderbook } from '../../datafeed/types';
 import type { ExchangeAccount } from '../../types/types';
 
 // Map symbol to CryptoLogos.cc slug
@@ -68,6 +68,7 @@ interface TradeHeaderProps {
     onArbitrageModeChange?: (enabled: boolean, selectedExchanges: ExchangeAccount[]) => void;
     fundingMode?: boolean;
     onFundingModeChange?: (enabled: boolean) => void;
+    arbitrageExchanges?: ExchangeAccount[];
 }
 
 const TradeHeader = ({
@@ -82,12 +83,14 @@ const TradeHeader = ({
     onArbitrageModeChange,
     fundingMode,
     onFundingModeChange,
+    arbitrageExchanges,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
     // Real-time Market Data State
     const [tickerData, setTickerData] = useState<Ticker | null>(null);
     const [extraStats, setExtraStats] = useState<any>(null);
+    const [orderbookPrice, setOrderbookPrice] = useState<number | null>(null);
 
     // Funding countdown state
     const [fundingCountdown, setFundingCountdown] = useState<string>('--:--');
@@ -125,6 +128,7 @@ const TradeHeader = ({
         // Reset State on Ticker Change
         setTickerData(null);
         setExtraStats(null);
+        setOrderbookPrice(null);
         prevPriceRef.current = null;
 
         const symbol = activeSymbol;
@@ -135,7 +139,15 @@ const TradeHeader = ({
             setTickerData(data);
         });
 
-        // 2. Poll Extra Stats (Funding, OI, Oracle)
+        // 2. Subscribe Orderbook for real-time last price (mid price)
+        const obId = ExtendedDatafeed.subscribeOrderbook(exchange, symbol, (orderbook: Orderbook) => {
+            const bestBid = orderbook.bids?.[0]?.price || 0;
+            const bestAsk = orderbook.asks?.[0]?.price || 0;
+            const mid = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
+            if (mid > 0) setOrderbookPrice(mid);
+        });
+
+        // 3. Poll Extra Stats (Funding, OI, Oracle)
         const fetchStats = async () => {
             try {
                 const stats = await ExtendedDatafeed.getMarketStats(exchange, symbol);
@@ -150,6 +162,7 @@ const TradeHeader = ({
 
         return () => {
             ExtendedDatafeed.unsubscribe(exchange, subId);
+            ExtendedDatafeed.unsubscribe(exchange, obId);
             clearInterval(interval);
         };
     }, [activeExchange.id, activeSymbol]);
@@ -158,8 +171,9 @@ const TradeHeader = ({
     // --- Update document title with current price ---
     useEffect(() => {
         const symbol = displayPair;
-        const price = tickerData?.lastPrice
-            ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })
+        const titlePrice = orderbookPrice ?? tickerData?.lastPrice ?? null;
+        const price = titlePrice
+            ? titlePrice.toLocaleString('en-US', { minimumFractionDigits: 2 })
             : null;
 
         if (price) {
@@ -171,16 +185,17 @@ const TradeHeader = ({
         return () => {
             document.title = 'terminal';
         };
-    }, [tickerData?.lastPrice, displayPair]);
+    }, [orderbookPrice, tickerData?.lastPrice, displayPair]);
 
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
 
-    // Loading state
-    const isLoading = tickerData === null;
+    // Loading state — resolved once we have either orderbook or ticker data
+    const isLoading = orderbookPrice === null && tickerData === null;
 
-    // Derived Display Values (Prefer Real Data > extraStats > Static Props)
-    const displayPrice = tickerData?.lastPrice ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
+    // Derived Display Values (Prefer Orderbook > Ticker > Static Props)
+    const rawPrice = orderbookPrice ?? tickerData?.lastPrice ?? null;
+    const displayPrice = rawPrice ? rawPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
     const marketStats = extraStats?.marketStats ?? extraStats;
     const displayChangePercent = marketStats?.dailyPriceChangePercentage
         ? parseFloat(marketStats.dailyPriceChangePercentage)
@@ -221,6 +236,7 @@ const TradeHeader = ({
                 onArbitrageModeChange={onArbitrageModeChange}
                 fundingMode={fundingMode}
                 onFundingModeChange={onFundingModeChange}
+                elevated={tickerDropdownOpen}
             />
 
             {/* --- Info Header --- */}
@@ -264,6 +280,9 @@ const TradeHeader = ({
                                     setTickerDropdownOpen(false);
                                 }}
                                 onClose={() => setTickerDropdownOpen(false)}
+                                arbitrageMode={arbitrageMode}
+                                fundingMode={fundingMode}
+                                arbitrageExchanges={arbitrageExchanges}
                             />
                         )}
                     </div>

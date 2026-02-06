@@ -231,6 +231,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     onArbitrageModeChange={handleArbitrageModeChange}
                                     fundingMode={fundingMode}
                                     onFundingModeChange={setFundingMode}
+                                    arbitrageExchanges={arbitrageExchanges}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
