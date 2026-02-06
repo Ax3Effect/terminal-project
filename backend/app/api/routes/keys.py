@@ -90,6 +90,9 @@ def create_credential(
     encrypted_public_key = encrypt_secret(credential_in.public_key)
     encrypted_private_key = encrypt_secret(credential_in.private_key)
     extra = credential_in.extra or {}
+    if exchange.slug == "ethereal":
+        # Ethereal integration is mainnet-only.
+        extra = {**extra, "network": "mainnet"}
     credential = ExchangeCredential(
         exchange_id=exchange.id,
         user_id=current_user.id,
@@ -160,7 +163,7 @@ async def validate_credential(
             missing.append("vault")
     if exchange.slug == "ethereal":
         if not decrypt_secret(credential.public_key_encrypted):
-            missing.append("public_key")
+            missing.append("address")
         if not decrypt_secret(credential.private_key_encrypted):
             missing.append("private_key")
     if missing:
@@ -197,6 +200,11 @@ async def validate_credential(
         error_message = validation.get("reason") or validation.get("error") or "Validation failed"
         if error_message == "mm_bot_unavailable":
             error_message = "MM bot unavailable"
+        elif error_message == "subaccount_missing":
+            error_message = (
+                "No Ethereal subaccount found for this sender address. "
+                "Run \"Link This Wallet\" on Ethereal and use the owner wallet address as sender."
+            )
     credential.validation_error = error_message
     session.add(credential)
     session.commit()

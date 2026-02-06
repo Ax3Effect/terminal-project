@@ -117,9 +117,9 @@ const TradeBalance = ({
         refetchInterval: streamConnected ? false : 15_000,
     });
 
-    const toNumber = (value: number | string | undefined): number => {
-        if (value === undefined) return 0;
-        if (typeof value === 'number') return value;
+    const toNumber = (value: number | string | null | undefined): number => {
+        if (value === undefined || value === null) return 0;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
         return Number.isFinite(parsed) ? parsed : 0;
@@ -196,6 +196,9 @@ const TradeBalance = ({
             }
             if (reason === 'rate_limited') {
                 return 'Account data unavailable (rate limited).';
+            }
+            if (reason === 'subaccount_missing') {
+                return 'No Ethereal subaccount found for this sender. Use "Link This Wallet" and make sure saved address is the owner wallet (sender), not the exported signer address.';
             }
             if (reason === 'mm_bot_unavailable') {
                 return 'Account data unavailable (mm bot offline).';

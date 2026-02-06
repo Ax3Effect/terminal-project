@@ -59,9 +59,9 @@ interface ExtendedMarketInfo {
     };
 }
 
-const toNumber = (value: string | number | undefined): number => {
-    if (value === undefined) return 0;
-    if (typeof value === 'number') return value;
+const toNumber = (value: string | number | null | undefined): number => {
+    if (value === undefined || value === null) return 0;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : 0;
 };

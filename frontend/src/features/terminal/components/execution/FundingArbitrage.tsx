@@ -71,8 +71,15 @@ const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) =
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
     const [assetSearch, setAssetSearch] = useState('');
+    const getBaseAsset = (ticker: TickerRow) => {
+        const pair =
+            typeof ticker.pair === 'string' && ticker.pair.trim()
+                ? ticker.pair
+                : 'BTC-USD';
+        return pair.includes('/') ? pair.split('/')[0] : pair.split('-')[0];
+    };
     const assetsByOi = useMemo(
-        () => [...new Set((tickers as TickerRow[]).map(t => t.pair.split('/')[0]))],
+        () => [...new Set((tickers as TickerRow[]).map(t => getBaseAsset(t) || 'BTC'))],
         [tickers],
     );
     const assetsSorted = useMemo(

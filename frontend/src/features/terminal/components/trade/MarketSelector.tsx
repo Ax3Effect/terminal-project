@@ -33,6 +33,13 @@ const CATEGORIES: { key: Category; label: string }[] = [
     { key: 'rwa', label: 'RWA' },
 ];
 
+const getPair = (ticker: TickerRow): string => {
+    if (typeof ticker.pair === 'string' && ticker.pair.trim()) {
+        return ticker.pair;
+    }
+    return 'BTC-USD';
+};
+
 const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: MarketSelectorProps) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategory, setActiveCategory] = useState<Category>('all');
@@ -72,7 +79,8 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
 
         // Search filter
         if (searchQuery) {
-            data = data.filter(t => t.pair.toLowerCase().includes(searchQuery.toLowerCase()));
+            const query = searchQuery.toLowerCase();
+            data = data.filter(t => getPair(t).toLowerCase().includes(query));
         }
 
         // Category filter
@@ -84,7 +92,10 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
                 data = data.filter(t => t.change < 0);
                 break;
             case 'rwa':
-                data = data.filter(t => RWA_SYMBOLS.some(s => t.pair.toUpperCase().startsWith(s)));
+                data = data.filter(t => {
+                    const pair = getPair(t).toUpperCase();
+                    return RWA_SYMBOLS.some(s => pair.startsWith(s));
+                });
                 break;
         }
 
@@ -108,8 +119,10 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
         // User sort
         return data.sort((a, b) => {
             let aVal: number | string = 0, bVal: number | string = 0;
+            const aPair = getPair(a);
+            const bPair = getPair(b);
             switch (sortBy) {
-                case 'pair': return sortDir === 'asc' ? a.pair.localeCompare(b.pair) : b.pair.localeCompare(a.pair);
+                case 'pair': return sortDir === 'asc' ? aPair.localeCompare(bPair) : bPair.localeCompare(aPair);
                 case 'price':
                     aVal = parseFloat(a.price.replace(/[$,]/g, ''));
                     bVal = parseFloat(b.price.replace(/[$,]/g, ''));
@@ -185,18 +198,20 @@ const MarketSelector = ({ tickers, activeTicker, onSelect, onClose: _onClose }: 
             {/* List */}
             <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
                 {filteredTickers.map((t) => {
+                    const pair = getPair(t);
+                    const activePair = getPair(activeTicker);
                     const rawFunding = parseFloat((t.funding || '0').replace('%', ''));
                     const displayFundingVal = rawFunding * fundingMultiplier(fundingPeriod);
 
                     return (
                         <div
-                            key={t.pair}
+                            key={pair}
                             onClick={() => onSelect(t)}
                             className="grid grid-cols-7 px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group"
                         >
                             <div className="col-span-2 flex items-center gap-2">
-                                <span className={`text-2xs font-medium ${t.pair === activeTicker.pair ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
-                                    {t.pair.replace('-PERP', '')}
+                                <span className={`text-2xs font-medium ${pair === activePair ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
+                                    {pair.replace('-PERP', '')}
                                 </span>
                                 {t.leverage && (
                                     <span className="text-3xs font-medium text-muted-foreground bg-input rounded px-1 py-0.5">

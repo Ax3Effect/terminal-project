@@ -67,7 +67,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             private_key=settings.ETHEREAL_EXCHANGE_PRIVATE_KEY,
             subaccount_id=settings.ETHEREAL_EXCHANGE_SUBACCOUNT_ID,
             subaccount_name=settings.ETHEREAL_EXCHANGE_SUBACCOUNT_NAME,
-            network=settings.ETHEREAL_EXCHANGE_ENV or "mainnet",
+            network="mainnet",
             rpc_url=str(settings.ETHEREAL_EXCHANGE_RPC_URL)
             if settings.ETHEREAL_EXCHANGE_RPC_URL
             else None,
@@ -82,12 +82,14 @@ class EtherealExchangeConnector(ExchangeConnector):
         return cls(credentials=credentials, environment=environment)
 
     def _network(self) -> str:
-        return (
+        # Ethereal integration is mainnet-only.
+        network = (
             self.credentials.network
             or self.credentials.extra.get("network")
             or self.environment
-            or "testnet"
+            or "mainnet"
         )
+        return "mainnet" if network != "mainnet" else network
 
     def _get_config_value(self, key: str) -> Any:
         value = getattr(self.credentials, key, None)
@@ -111,13 +113,13 @@ class EtherealExchangeConnector(ExchangeConnector):
             config["base_url"] = base_url
         else:
             config["base_url"] = NETWORK_URLS.get(
-                self._network(), NETWORK_URLS.get("testnet")
+                self._network(), NETWORK_URLS.get("mainnet")
             )
         if archive_base_url:
             config["archive_base_url"] = archive_base_url
         else:
             config["archive_base_url"] = ARCHIVE_NETWORK_URLS.get(
-                self._network(), ARCHIVE_NETWORK_URLS.get("testnet")
+                self._network(), ARCHIVE_NETWORK_URLS.get("mainnet")
             )
         chain_config = self._build_chain_config()
         if chain_config:
@@ -730,7 +732,7 @@ class EtherealExchangeConnector(ExchangeConnector):
         except httpx.RequestError as exc:
             raise NetworkError(f"Ethereal subaccount network error: {exc}") from exc
         if not subaccounts:
-            raise AuthenticationError("No Ethereal subaccounts found for address")
+            raise AuthenticationError("No Ethereal subaccounts found for sender address")
         if subaccount_id:
             match = next(
                 (item for item in subaccounts if str(item.id) == str(subaccount_id)),

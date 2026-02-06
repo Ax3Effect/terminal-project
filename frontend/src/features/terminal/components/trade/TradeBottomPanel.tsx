@@ -425,9 +425,9 @@ const TradeBottomPanel = ({
         refetchInterval: 30_000,
     });
 
-    const toNumber = (value: number | string | undefined): number => {
-        if (value === undefined) return 0;
-        if (typeof value === 'number') return value;
+    const toNumber = (value: number | string | null | undefined): number => {
+        if (value === undefined || value === null) return 0;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
         return Number.isFinite(parsed) ? parsed : 0;

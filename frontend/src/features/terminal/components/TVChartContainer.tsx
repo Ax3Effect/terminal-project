@@ -40,7 +40,7 @@ export interface GridPreviewLine {
 
 interface TVChartContainerProps {
   activeExchange: { name: string };
-  activeTicker: { pair: string };
+  activeTicker: { pair?: string | null };
   openOrders?: ChartOrder[];
   positions?: ChartPosition[];
   gridPreviewLines?: GridPreviewLine[];
@@ -49,8 +49,15 @@ interface TVChartContainerProps {
   arbitrageExchanges?: { name: string }[];
 }
 
-const getSymbolString = (exchange: { name: string }, ticker: { pair: string }) => {
-  const pair = ticker.pair.replace("/", "-").replace("-PERP", "");
+const getSymbolString = (
+  exchange: { name: string },
+  ticker: { pair?: string | null }
+) => {
+  const rawPair =
+    typeof ticker.pair === "string" && ticker.pair.trim()
+      ? ticker.pair
+      : "BTC-USD";
+  const pair = rawPair.replace("/", "-").replace("-PERP", "");
   return `${exchange.name}:${pair}`;
 };
 
@@ -579,7 +586,11 @@ export const TVChartContainer = ({
       chart.setChartType(2);
 
       // Set symbol to exchange A
-      const pair = activeTicker.pair.replace("/", "-").replace("-PERP", "");
+      const rawPair =
+        typeof activeTicker.pair === "string" && activeTicker.pair.trim()
+          ? activeTicker.pair
+          : "BTC-USD";
+      const pair = rawPair.replace("/", "-").replace("-PERP", "");
       const symbolA = `${arbitrageExchanges[0].name}:${pair}`;
       chart.setSymbol(symbolA);
 

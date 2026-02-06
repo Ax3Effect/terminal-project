@@ -94,6 +94,13 @@ const TradeHeader = ({
 
     // Ref to track previous price (for flash effect)
     const prevPriceRef = useRef<number | null>(null);
+    const activePair =
+        typeof activeTicker.pair === 'string' && activeTicker.pair.trim()
+            ? activeTicker.pair
+            : 'BTC-USD';
+    const activeSymbol = activePair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
+    const displayPair = activePair.replace('-PERP', '');
+    const baseAsset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
 
     // --- Funding Countdown (Mock: countdown to next hour) ---
     useEffect(() => {
@@ -120,7 +127,7 @@ const TradeHeader = ({
         setExtraStats(null);
         prevPriceRef.current = null;
 
-        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
+        const symbol = activeSymbol;
         const exchange = activeExchange.id;
 
         // 1. Subscribe Ticker (Price, 24h Stats)
@@ -145,12 +152,12 @@ const TradeHeader = ({
             ExtendedDatafeed.unsubscribe(exchange, subId);
             clearInterval(interval);
         };
-    }, [activeExchange.name, activeTicker.pair]);
+    }, [activeExchange.id, activeSymbol]);
 
 
     // --- Update document title with current price ---
     useEffect(() => {
-        const symbol = activeTicker.pair.replace('-PERP', '');
+        const symbol = displayPair;
         const price = tickerData?.lastPrice
             ? tickerData.lastPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })
             : null;
@@ -164,7 +171,7 @@ const TradeHeader = ({
         return () => {
             document.title = 'terminal';
         };
-    }, [tickerData?.lastPrice, activeTicker.pair]);
+    }, [tickerData?.lastPrice, displayPair]);
 
     // Helper for coloring logic
     const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
@@ -185,7 +192,7 @@ const TradeHeader = ({
 
     const displayOracle = marketStats?.indexPrice
         ? parseFloat(marketStats.indexPrice).toFixed(2)
-        : (parseFloat(activeTicker.price.replace(/,/g, '')) * 1.0003).toFixed(2);
+        : (parseFloat((activeTicker.price || '0').replace(/,/g, '')) * 1.0003).toFixed(2);
 
     const displayOI = marketStats?.openInterest
         ? (parseFloat(marketStats.openInterest) / 1000000).toFixed(2) + 'M'
@@ -232,14 +239,14 @@ const TradeHeader = ({
                         >
                             {/* Crypto Icon */}
                             <img
-                                src={`https://cryptologos.cc/logos/${getCoinSlug(activeTicker.pair.split('/')[0])}-logo.svg`}
-                                alt={activeTicker.pair.split('/')[0]}
+                                src={`https://cryptologos.cc/logos/${getCoinSlug(baseAsset)}-logo.svg`}
+                                alt={baseAsset}
                                 className="w-7 h-7"
                             />
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-2">
                                     <span className="text-xl font-bold text-foreground tracking-tight group-hover/ticker:text-primary transition-colors">
-                                        {activeTicker.pair.replace('-PERP', '')}
+                                        {displayPair}
                                     </span>
                                     <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
                                 </div>

@@ -17,6 +17,18 @@ interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
 }
 
+const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null => {
+    if (!ticker) return null;
+    const pair =
+        typeof ticker.pair === 'string' && ticker.pair.trim()
+            ? ticker.pair
+            : 'BTC-USD';
+    return {
+        ...ticker,
+        pair,
+    };
+};
+
 const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(
         exchangeAccounts[0] ?? null,
@@ -105,7 +117,9 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     useEffect(() => {
         if (!activeTicker) return;
         const subs: { exchange: string; uid: string }[] = [];
-        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        const pair =
+            typeof activeTicker.pair === 'string' ? activeTicker.pair : 'BTC-USD';
+        const symbol = pair.replace('/', '-').replace('-PERP', '');
 
         exchangeAccounts.forEach(ex => {
             const uid = ExtendedDatafeed.subscribeTicker(ex.id, symbol, () => { });
@@ -123,7 +137,9 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         const marketKey = normalized.replace('-', '/');
         const marketDash = marketKey.replace('/', '-');
         const match = tickers.find((t) => {
-            const pairKey = t.pair.toUpperCase().replace('-PERP', '').replace('-', '/');
+            const pair = typeof t.pair === 'string' ? t.pair : '';
+            if (!pair) return false;
+            const pairKey = pair.toUpperCase().replace('-PERP', '').replace('-', '/');
             const pairDash = pairKey.replace('/', '-');
             return pairKey === marketKey || pairDash === marketDash;
         });
@@ -169,7 +185,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     };
 
     const safeExchange = activeExchange ?? exchangeAccounts[0] ?? fallbackExchange;
-    const safeTicker = activeTicker ?? tickers[0] ?? fallbackTicker;
+    const safeTicker =
+        normalizeTicker(activeTicker) ??
+        normalizeTicker(tickers[0]) ??
+        fallbackTicker;
     const tradingStream = useTradingStream(selectedCredentialId);
 
     return (

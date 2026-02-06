@@ -51,6 +51,8 @@ class ExchangeService:
             extra = credential.extra or {}
             if not address:
                 address = extra.get("address")
+            # Ethereal integration is mainnet-only.
+            extra = {**extra, "network": "mainnet"}
             return EtherealExchangeCredentials(
                 api_key=api_key,
                 api_secret=api_secret,
@@ -58,7 +60,7 @@ class ExchangeService:
                 private_key=private_key,
                 subaccount_id=extra.get("subaccount_id"),
                 subaccount_name=extra.get("subaccount_name"),
-                network=extra.get("network"),
+                network="mainnet",
                 rpc_url=extra.get("rpc_url"),
                 base_url=extra.get("base_url"),
                 archive_base_url=extra.get("archive_base_url"),

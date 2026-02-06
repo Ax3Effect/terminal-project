@@ -44,6 +44,11 @@ interface ExchangeInfo {
     docUrl: string;
 }
 
+interface ParsedEtherealWallet {
+    address: string;
+    privateKey: string;
+}
+
 // Available exchanges configuration
 const EXCHANGES: ExchangeInfo[] = [
     {
@@ -61,8 +66,27 @@ const EXCHANGES: ExchangeInfo[] = [
         description: 'Multi-venue execution with omni points',
         requiredFields: ['api_key'],
         docUrl: '#'
+    },
+    {
+        slug: 'ethereal',
+        name: 'Ethereal',
+        logo: '/exchanges/etherealTerminalLogoMini.jpg',
+        description: 'Ethena-based perp DEX',
+        requiredFields: ['public_key', 'private_key'],
+        docUrl: '#'
     }
 ];
+
+const parseEtherealWalletExport = (value: string): ParsedEtherealWallet | null => {
+    if (!value.trim()) return null;
+    const privateKeyMatch = value.match(/^\s*Private Key:\s*(\S+)\s*$/im);
+    const addressMatch = value.match(/^\s*Address:\s*(\S+)\s*$/im);
+    if (!privateKeyMatch?.[1] || !addressMatch?.[1]) return null;
+    return {
+        privateKey: privateKeyMatch[1].trim(),
+        address: addressMatch[1].trim(),
+    };
+};
 
 const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
     const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
@@ -121,6 +145,8 @@ const Keys = () => {
         private_key: '',
         vault: ''
     });
+    const [etherealWalletText, setEtherealWalletText] = useState('');
+    const [etherealSenderAddress, setEtherealSenderAddress] = useState('');
     const [showSecrets, setShowSecrets] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -152,15 +178,41 @@ const Keys = () => {
         setSuccessMessage(null);
 
         try {
+            let apiKey = formData.api_key;
+            let publicKey = formData.public_key || null;
+            let privateKey = formData.private_key || null;
+            let etherealSignerAddress: string | null = null;
+            if (selectedExchange.slug === 'ethereal') {
+                const parsed = parseEtherealWalletExport(etherealWalletText);
+                if (!parsed) {
+                    throw new Error('Could not parse wallet export. Include both "Private Key:" and "Address:" lines.');
+                }
+                const senderAddress = etherealSenderAddress.trim();
+                if (!senderAddress) {
+                    throw new Error('Owner wallet address is required. Use the wallet address that linked the signer.');
+                }
+                etherealSignerAddress = parsed.address;
+                apiKey = senderAddress;
+                publicKey = senderAddress;
+                privateKey = parsed.privateKey;
+            }
             const payload = {
                 exchange_slug: selectedExchange.slug,
                 label: formData.label || null,
-                api_key: formData.api_key,
+                api_key: apiKey,
                 api_secret: formData.api_secret || null,
                 passphrase: formData.passphrase || null,
-                public_key: formData.public_key || null,
-                private_key: formData.private_key || null,
+                public_key: publicKey,
+                private_key: privateKey,
                 vault: formData.vault ? Number(formData.vault) : null,
+                metadata:
+                    selectedExchange.slug === 'ethereal'
+                        ? {
+                            network: 'mainnet',
+                            signer_address: etherealSignerAddress,
+                            address: etherealSenderAddress.trim() || null,
+                        }
+                        : undefined,
             };
             const created = await fetchWithAuth<ExchangeCredential>('/api/v1/keys', {
                 method: 'POST',
@@ -253,7 +305,17 @@ const Keys = () => {
     };
 
     const resetForm = () => {
-        setFormData({ label: '', api_key: '', api_secret: '', passphrase: '', public_key: '', private_key: '', vault: '' });
+        setFormData({
+            label: '',
+            api_key: '',
+            api_secret: '',
+            passphrase: '',
+            public_key: '',
+            private_key: '',
+            vault: '',
+        });
+        setEtherealWalletText('');
+        setEtherealSenderAddress('');
         setSelectedExchange(null);
         setShowSecrets(false);
         setError(null);
@@ -319,6 +381,8 @@ const Keys = () => {
     };
 
     const isVariational = selectedExchange?.slug === 'variational-omni';
+    const isEthereal = selectedExchange?.slug === 'ethereal';
+    const parsedEtherealWallet = isEthereal ? parseEtherealWalletExport(etherealWalletText) : null;
 
     return (
         <div className="page-container-padded custom-scrollbar">
@@ -583,11 +647,15 @@ const Keys = () => {
                                                 <div>
                                                     <h3 className="text-base font-bold text-white">Connect {selectedExchange.name}</h3>
                                                     <p className="text-xs text-muted-foreground">
-                                                        {isVariational ? 'Paste your VR token to connect' : 'Enter your API credentials below'}
+                                                        {isVariational
+                                                            ? 'Paste your VR token to connect'
+                                                            : isEthereal
+                                                                ? 'Paste your Ethereal wallet export below'
+                                                                : 'Enter your API credentials below'}
                                                     </p>
                                                 </div>
                                             </div>
-                                            {!isVariational && (
+                                            {!isVariational && !isEthereal && (
                                                 <a href={selectedExchange.docUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-primary hover:text-brand-300">
                                                     <ExternalLink className="w-3.5 h-3.5" />
                                                     How to get API keys
@@ -631,7 +699,68 @@ const Keys = () => {
                                                 </div>
                                             )}
 
-                                            <div>
+                                            {isEthereal && (
+                                                <div className="bg-background/40 border border-border rounded-xl p-4 space-y-3">
+                                                    <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                                                        <Key className="w-4 h-4 text-primary" />
+                                                        Ethereal Wallet Setup
+                                                    </div>
+                                                    <ol className="space-y-2 text-xs text-muted-foreground list-disc list-inside">
+                                                        <li>Click "Authorize External Signer" at the "More" top menu.</li>
+                                                        <li>Click "Generate New Wallet".</li>
+                                                        <li>Click "Link This Wallet".</li>
+                                                        <li>Authorize the signature.</li>
+                                                        <li>Click "Download Private Key".</li>
+                                                        <li>Copy the connected wallet address (owner/sender) that linked this signer.</li>
+                                                    </ol>
+                                                    <div>
+                                                        <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
+                                                            Wallet Export <span className="text-red-400">*</span>
+                                                        </label>
+                                                        <textarea
+                                                            value={etherealWalletText}
+                                                            onChange={e => setEtherealWalletText(e.target.value)}
+                                                            placeholder={'Private Key: 0x...\nAddress: 0x...'}
+                                                            required
+                                                            rows={7}
+                                                            className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono resize-none"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
+                                                            Owner Wallet Address (Sender) <span className="text-red-400">*</span>
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            value={etherealSenderAddress}
+                                                            onChange={e => setEtherealSenderAddress(e.target.value)}
+                                                            placeholder="0x... (wallet used to link the signer)"
+                                                            required
+                                                            className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono"
+                                                        />
+                                                        <div className="text-2xs text-muted-foreground mt-2">
+                                                            Use your main connected wallet address, not the exported signer address.
+                                                        </div>
+                                                    </div>
+                                                    <div className="text-xs">
+                                                        <div className="text-muted-foreground mb-2">
+                                                            Network: <span className="text-white">Mainnet</span>
+                                                        </div>
+                                                        {parsedEtherealWallet ? (
+                                                            <div className="text-primary">
+                                                                Parsed signer address: <span className="font-mono">{parsedEtherealWallet.address}</span>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-yellow-400">
+                                                                Parser expects both "Private Key:" and "Address:" lines.
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {!isEthereal && (
+                                                <div>
                                                 <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
                                                     {isVariational ? 'Variational Token (vr-token)' : 'API Key'} <span className="text-red-400">*</span>
                                                 </label>
@@ -643,7 +772,8 @@ const Keys = () => {
                                                     required
                                                     className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono"
                                                 />
-                                            </div>
+                                                </div>
+                                            )}
 
                                             {selectedExchange.requiredFields.includes('api_secret') && (
                                                 <div>
@@ -652,7 +782,7 @@ const Keys = () => {
                                                 </div>
                                             )}
 
-                                            {selectedExchange.requiredFields.includes('public_key') && (
+                                            {selectedExchange.requiredFields.includes('public_key') && !isEthereal && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
                                                         {selectedExchange.slug === 'extended' ? 'Stark Key Public' : 'Public Key'} <span className="text-red-400">*</span>
@@ -661,7 +791,7 @@ const Keys = () => {
                                                 </div>
                                             )}
 
-                                            {selectedExchange.requiredFields.includes('private_key') && (
+                                            {selectedExchange.requiredFields.includes('private_key') && !isEthereal && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
                                                         {selectedExchange.slug === 'extended' ? 'Stark Key Private' : 'Private Key'} <span className="text-red-400">*</span>
@@ -679,10 +809,12 @@ const Keys = () => {
                                                 </div>
                                             )}
 
-                                            <Button type="button" variant="ghost" size="sm" onClick={() => setShowSecrets(!showSecrets)} className="h-auto px-0 flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                                                {showSecrets ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                                {showSecrets ? 'Hide' : 'Show'} secrets
-                                            </Button>
+                                            {!isEthereal && (
+                                                <Button type="button" variant="ghost" size="sm" onClick={() => setShowSecrets(!showSecrets)} className="h-auto px-0 flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                                                    {showSecrets ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                                    {showSecrets ? 'Hide' : 'Show'} secrets
+                                                </Button>
+                                            )}
                                         </div>
 
                                         {/* Form Footer */}

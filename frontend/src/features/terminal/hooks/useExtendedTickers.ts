@@ -12,7 +12,7 @@ type MarketStats = {
 };
 
 type MarketInfo = {
-  name: string;
+  name?: string | null;
   active?: boolean;
   marketStats?: MarketStats;
 };
@@ -66,6 +66,8 @@ const fetchMarkets = async (): Promise<MarketInfo[]> => {
 const buildTickerRow = (market: MarketInfo): TickerRow | null => {
     const stats = market.marketStats;
     if (!stats) return null;
+    const marketName = typeof market.name === 'string' ? market.name.trim() : '';
+    if (!marketName) return null;
 
     const lastPrice = toNumber(stats.lastPrice);
     if (!lastPrice) return null;
@@ -77,9 +79,9 @@ const buildTickerRow = (market: MarketInfo): TickerRow | null => {
   const fundingRate = toNumber(stats.fundingRate) * 100;
   const openInterest = toNumber(stats.openInterest);
 
-    const baseSymbol = market.name.split('-')[0].toUpperCase();
+    const baseSymbol = marketName.split('-')[0].toUpperCase();
     return {
-        pair: market.name.replace('-', '/'),
+        pair: marketName.replace('-', '/'),
         price: String(stats.lastPrice ?? lastPrice),
         change: Number.isFinite(changePct) ? Number(changePct.toFixed(2)) : 0,
     side: changePct >= 0 ? 'LONG' : 'SHORT',

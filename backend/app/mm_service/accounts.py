@@ -45,8 +45,11 @@ async def get_account_snapshot(credential_id: uuid.UUID) -> dict[str, Any]:
                 ]
             except Exception:
                 orders = []
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials", "is_temporary": False}
+    except AuthenticationError as exc:
+        reason = "invalid_credentials"
+        if exchange.slug == "ethereal" and "subaccount" in str(exc).lower():
+            reason = "subaccount_missing"
+        return {"ok": False, "reason": reason, "is_temporary": False}
     except RateLimitError:
         return {
             "ok": False,

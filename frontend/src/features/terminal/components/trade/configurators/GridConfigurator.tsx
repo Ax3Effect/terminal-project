@@ -18,7 +18,7 @@ export interface GridPreviewLine {
 
 interface GridConfiguratorProps {
     credentialId?: string | null;
-    activeTicker?: { pair: string; lastPrice?: number };
+    activeTicker?: { pair?: string | null; lastPrice?: number };
     activeExchange?: ExchangeAccount;
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
@@ -60,15 +60,19 @@ const inputClass =
 const pctButtons = [1, 3, 5, 10] as const;
 
 const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef }: GridConfiguratorProps) => {
-    const asset = activeTicker?.pair?.split('/')[0] || 'BTC';
+    const activePair =
+        typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
+            ? activeTicker.pair
+            : 'BTC-USD';
+    const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
     const fallbackPrice = activeTicker?.lastPrice ?? 0;
 
     // Real-time orderbook mid price
     const [orderbookData, setOrderbookData] = useState<Orderbook | null>(null);
 
     useEffect(() => {
-        if (!activeExchange?.id || !activeTicker?.pair) return;
-        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        if (!activeExchange?.id) return;
+        const symbol = activePair.replace('/', '-').replace('-PERP', '');
         const exchange = activeExchange.id;
         setOrderbookData(null);
 
@@ -79,7 +83,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
         return () => {
             if (subUid) ExtendedDatafeed.unsubscribe(exchange, subUid);
         };
-    }, [activeExchange?.id, activeTicker?.pair]);
+    }, [activeExchange?.id, activePair]);
 
     const midPrice = useMemo(() => {
         if (!orderbookData) return 0;

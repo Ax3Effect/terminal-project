@@ -7,7 +7,7 @@ import type { ExchangeAccount } from '../../types/types';
 
 interface TradeOrderbookProps {
     activeExchange: ExchangeAccount;
-    activeTicker: { pair: string };
+    activeTicker: { pair?: string | null };
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
 }
@@ -66,6 +66,11 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     // Real-time Orderbook State
     const [orderbookData, setOrderbookData] = useState<{ bids: OrderbookLevel[]; asks: OrderbookLevel[] } | null>(null);
     const [trades, setTrades] = useState<TradeItem[]>([]);
+    const activePair =
+        typeof activeTicker.pair === 'string' && activeTicker.pair.trim()
+            ? activeTicker.pair
+            : 'BTC-USD';
+    const symbol = activePair.replace('/', '-').replace('-PERP', '');
 
     // Derive tick size from orderbook prices by detecting max decimal places
     const precisionOptions = useMemo(() => {
@@ -104,7 +109,6 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     }, [precisionOptions]);
 
     useEffect(() => {
-        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
         const exchange = activeExchange.id;
 
         // Reset data on switch
@@ -125,10 +129,9 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         return () => {
             ExtendedDatafeed.unsubscribe(exchange, subId);
         };
-    }, [activeExchange.id, activeTicker.pair]);
+    }, [activeExchange.id, symbol]);
 
     useEffect(() => {
-        const symbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
         const exchange = activeExchange.id;
         let active = true;
 
@@ -171,7 +174,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             active = false;
             clearInterval(interval);
         };
-    }, [activeExchange.id, activeTicker.pair]);
+    }, [activeExchange.id, symbol]);
 
 
     // Process Data for Display
@@ -297,7 +300,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         return val.toFixed(4);
     };
 
-    const tickerName = activeTicker.pair.split('/')[0] || 'TICKER';
+    const tickerName = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'TICKER';
 
     const midPrice = asks.length > 0 && bids.length > 0
         ? (asks[asks.length - 1].price + bids[0].price) / 2

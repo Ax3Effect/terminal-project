@@ -189,17 +189,21 @@ const TradeOrderForm = ({
             </div>
         );
     }
+    const activePair =
+        typeof activeTicker.pair === 'string' && activeTicker.pair.trim()
+            ? activeTicker.pair
+            : 'BTC-USD';
 
-    const toNumber = (value: number | string | undefined): number => {
-        if (value === undefined) return 0;
-        if (typeof value === 'number') return value;
+    const toNumber = (value: number | string | null | undefined): number => {
+        if (value === undefined || value === null) return 0;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
         return Number.isFinite(parsed) ? parsed : 0;
     };
 
-    const parseNumberSafe = (value: number | string | undefined): number | null => {
-        if (value === undefined) return null;
+    const parseNumberSafe = (value: number | string | null | undefined): number | null => {
+        if (value === undefined || value === null) return null;
         if (typeof value === 'number') return Number.isFinite(value) ? value : null;
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
@@ -208,8 +212,8 @@ const TradeOrderForm = ({
 
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
-    const asset = activeTicker.pair.split('/')[0];
-    const marketSymbol = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+    const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
     const fallbackBalance = parseFloat(
         (activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''),
     );
@@ -256,7 +260,7 @@ const TradeOrderForm = ({
     })();
 
     // Calculations
-    const currentPrice = parseFloat(activeTicker.price.replace(/,/g, ''));
+    const currentPrice = parseFloat((activeTicker.price || '0').replace(/,/g, ''));
     // Strip commas from price state before parsing
     const executionPrice = orderType === 'MARKET' ? currentPrice : (parseFloat(price.replace(/,/g, '')) || currentPrice);
 
@@ -371,7 +375,7 @@ const TradeOrderForm = ({
             return;
         }
 
-        const market = activeTicker.pair.replace('/', '-').replace('-PERP', '');
+        const market = marketSymbol;
         const orderTypeValue = orderType === 'MARKET' ? 'market' : 'limit';
         const priceValue =
             orderTypeValue === 'market'
