@@ -135,8 +135,10 @@ export const useTradingStream = (credentialId?: string | null) => {
         }
       }
       if (eventType === 'snapshot') {
-        setOpenOrders(normalizeOrders(event.orders));
-        setPositions(normalizePositions(event.positions));
+        const nextOrders = normalizeOrders(event.orders);
+        const nextPositions = normalizePositions(event.positions);
+        setOpenOrders(nextOrders);
+        setPositions(nextPositions);
         lastSeqRef.current = seq ?? lastSeqRef.current;
         return;
       }

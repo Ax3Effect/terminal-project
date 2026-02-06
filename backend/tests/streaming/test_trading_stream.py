@@ -80,5 +80,4 @@ def test_missing_type_returns_error_without_snapshot() -> None:
     broker = TradingStreamBroker()
     payload = broker._apply_event("cred-5", {})
     assert payload["type"] == "error"
-    snapshot = broker.snapshot_payload("cred-5")
-    assert snapshot["seq"] == 0
+    assert broker.snapshot_payload("cred-5") is None

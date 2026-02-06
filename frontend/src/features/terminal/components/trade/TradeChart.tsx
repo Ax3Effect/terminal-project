@@ -13,6 +13,7 @@ interface AccountSnapshot {
   ok: boolean
   positions?: SnapshotPosition[]
   reason?: string
+  is_temporary?: boolean
 }
 
 interface BackendOrder {
@@ -66,7 +67,15 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
 
   const snapshotQuery = useQuery<AccountSnapshot, Error>({
     queryKey: ['terminal', 'account-snapshot', credentialId],
-    queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
+    queryFn: async () => {
+      const data = await fetchWithAuth<AccountSnapshot>(
+        `/api/v1/accounts/${credentialId}/snapshot`
+      )
+      if (!data.ok && data.is_temporary) {
+        throw new Error(data.reason || 'snapshot_unavailable')
+      }
+      return data
+    },
     enabled: Boolean(credentialId),
   })
 

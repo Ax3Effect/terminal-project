@@ -41,6 +41,7 @@ interface AccountSnapshot {
     ok: boolean;
     balances?: SnapshotBalance[];
     reason?: string;
+    is_temporary?: boolean;
 }
 
 interface MarketInfo {
@@ -160,7 +161,15 @@ const TradeOrderForm = ({
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
-        queryFn: () => fetchWithAuth(`/api/v1/accounts/${selectedCredentialId}/snapshot`),
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(
+                `/api/v1/accounts/${selectedCredentialId}/snapshot`,
+            );
+            if (!data.ok && data.is_temporary) {
+                throw new Error(data.reason || 'snapshot_unavailable');
+            }
+            return data;
+        },
         enabled: Boolean(selectedCredentialId),
         staleTime: 10_000,
         refetchInterval: 15_000,

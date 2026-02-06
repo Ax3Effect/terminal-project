@@ -40,17 +40,10 @@ class TradingStreamBroker:
         payload = self._apply_event(credential_id, event)
         await self._broadcast(credential_id, payload)
 
-    def snapshot_payload(self, credential_id: str) -> dict[str, Any]:
+    def snapshot_payload(self, credential_id: str) -> dict[str, Any] | None:
         snapshot = self._snapshots.get(credential_id)
         if not snapshot:
-            return {
-                "type": "snapshot",
-                "credential_id": credential_id,
-                "seq": 0,
-                "timestamp": time.time(),
-                "orders": [],
-                "positions": [],
-            }
+            return None
         return {
             "type": "snapshot",
             "credential_id": credential_id,

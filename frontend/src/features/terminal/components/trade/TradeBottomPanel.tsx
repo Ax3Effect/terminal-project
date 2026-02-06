@@ -142,6 +142,7 @@ interface AccountSnapshot {
     balances?: SnapshotBalance[];
     positions?: SnapshotPosition[];
     reason?: string;
+    is_temporary?: boolean;
 }
 
 interface OrdersResponse {
@@ -373,7 +374,15 @@ const TradeBottomPanel = ({
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', credentialId],
-        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/snapshot`),
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(
+                `/api/v1/accounts/${credentialId}/snapshot`,
+            );
+            if (!data.ok && data.is_temporary) {
+                throw new Error(data.reason || 'snapshot_unavailable');
+            }
+            return data;
+        },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
         refetchInterval: streamConnected ? false : 15_000,

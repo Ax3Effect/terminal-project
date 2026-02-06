@@ -1,22 +1,23 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
 from sqlmodel import Session
-import logging
 
-from app.core.db import engine
 from app.core.config import settings
+from app.core.db import engine
 from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLimitError
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import OrderRequest, OrderSide, OrderType, Position
-from app.models import Exchange, ExchangeCredential
 from app.mm_service.trading_stream import trading_stream_client
+from app.models import Exchange, ExchangeCredential
 
 logger = logging.getLogger("app.mm_service.orders")
+
 
 def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "model_dump"):
@@ -218,23 +219,9 @@ async def cancel_all_orders(
             return {"ok": False, "reason": "exchange_not_found"}
 
     service = ExchangeService()
-    orders: list[dict[str, Any]] = []
-    positions: list[dict[str, Any]] = []
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_all(market=market)
-            try:
-                orders = [
-                    _serialize(order) for order in await connector.get_open_orders()
-                ]
-            except Exception:
-                orders = []
-            try:
-                positions = [
-                    _serialize(position) for position in await connector.get_positions()
-                ]
-            except Exception:
-                positions = []
     except AuthenticationError:
         return {"ok": False, "reason": "invalid_credentials"}
     except RateLimitError:
@@ -249,10 +236,6 @@ async def cancel_all_orders(
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    if orders or positions:
-        await trading_stream_client.emit_snapshot(
-            str(credential_id), orders=orders, positions=positions
-        )
     return response
 
 

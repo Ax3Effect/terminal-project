@@ -64,7 +64,9 @@ async def trading_ws(websocket: WebSocket) -> None:
                     await trading_stream.unsubscribe(active_credential, websocket)
                 active_credential = credential_id
                 await trading_stream.subscribe(credential_id, websocket)
-                await websocket.send_json(trading_stream.snapshot_payload(credential_id))
+                snapshot = trading_stream.snapshot_payload(credential_id)
+                if snapshot is not None:
+                    await websocket.send_json(snapshot)
                 continue
             if msg_type == "resync":
                 credential_id = str(message.get("credential_id") or "").strip()
@@ -76,7 +78,9 @@ async def trading_ws(websocket: WebSocket) -> None:
                 if not active_credential:
                     active_credential = credential_id
                     await trading_stream.subscribe(credential_id, websocket)
-                await websocket.send_json(trading_stream.snapshot_payload(credential_id))
+                snapshot = trading_stream.snapshot_payload(credential_id)
+                if snapshot is not None:
+                    await websocket.send_json(snapshot)
                 continue
             await websocket.send_json(
                 {"type": "error", "message": f"Unsupported message type: {msg_type}"}

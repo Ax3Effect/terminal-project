@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 import websockets
+from fastapi.encoders import jsonable_encoder
 
 from app.core.config import settings
 
@@ -48,10 +49,11 @@ class TradingStreamClient:
             return
         if not isinstance(event, dict):
             return
+        payload = jsonable_encoder(event)
         try:
-            self._queue.put_nowait(event)
+            self._queue.put_nowait(payload)
         except asyncio.QueueFull:
-            logger.warning("Trading stream queue full; dropping event %s", event.get("type"))
+            logger.warning("Trading stream queue full; dropping event %s", payload.get("type"))
 
     async def emit_snapshot(
         self,
