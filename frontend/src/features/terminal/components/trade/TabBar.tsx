@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, X, Settings } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -54,50 +54,42 @@ const TabBar = ({
     const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
     const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
 
-    // Use prop directly — single source of truth from parent
-    const arbitrageMode = arbitrageModeProp ?? false;
+    // --- Arbitrage state (mirrors ExchangeSelector logic) ---
+    const [arbitrageMode, setArbitrageMode] = useState(arbitrageModeProp ?? false);
     const [arbTabIds, setArbTabIds] = useState<string[]>([]);
-    const prevArbModeRef = useRef(arbitrageMode);
 
-    const getExchangeAccount = useCallback(
-        (exchangeId: string) => exchangeAccounts.find((e) => e.id === exchangeId),
-        [exchangeAccounts],
-    );
+    // Sync controlled prop
+    useEffect(() => {
+        if (arbitrageModeProp !== undefined) {
+            setArbitrageMode(arbitrageModeProp);
+        }
+    }, [arbitrageModeProp]);
+
+    const getExchangeAccount = (exchangeId: string) =>
+        exchangeAccounts.find((e) => e.id === exchangeId);
 
     // Resolve tab ids → ExchangeAccount[]
-    const resolveArbExchanges = useCallback(
-        (tabIds: string[]): ExchangeAccount[] => {
-            return tabIds
-                .map((id) => {
-                    const tab = tabs.find((t) => t.id === id);
-                    return tab ? getExchangeAccount(tab.exchangeId) : undefined;
-                })
-                .filter((ex): ex is ExchangeAccount => ex !== undefined);
-        },
-        [tabs, getExchangeAccount],
-    );
+    const resolveArbExchanges = (tabIds: string[]): ExchangeAccount[] => {
+        return tabIds
+            .map((id) => {
+                const tab = tabs.find((t) => t.id === id);
+                return tab ? getExchangeAccount(tab.exchangeId) : undefined;
+            })
+            .filter((ex): ex is ExchangeAccount => ex !== undefined);
+    };
 
-    // Seed only on arbitrageMode transition (false→true or true→false)
+    // When arbitrage mode turns on, seed with active tab
     useEffect(() => {
-        if (arbitrageMode === prevArbModeRef.current) return;
-        prevArbModeRef.current = arbitrageMode;
-
         if (arbitrageMode) {
             setArbTabIds([activeTabId]);
-        } else {
-            setArbTabIds([]);
-        }
-    }, [arbitrageMode, activeTabId]);
-
-    const toggleArbitrageMode = useCallback((checked: boolean) => {
-        if (checked) {
             const activeTab = tabs.find((t) => t.id === activeTabId);
             const ex = activeTab ? getExchangeAccount(activeTab.exchangeId) : undefined;
             onArbitrageModeChange?.(true, ex ? [ex] : []);
         } else {
+            setArbTabIds([]);
             onArbitrageModeChange?.(false, []);
         }
-    }, [tabs, activeTabId, getExchangeAccount, onArbitrageModeChange]);
+    }, [arbitrageMode]);
 
     // Handle tab click — normal switch or arbitrage selection
     const handleTabClick = (tabId: string) => {
@@ -106,46 +98,24 @@ const TabBar = ({
             return;
         }
 
-        const clickedTab = tabs.find((t) => t.id === tabId);
-        if (!clickedTab) return;
-        const clickedExId = clickedTab.exchangeId;
-
-        // Already selected — deselect (but keep at least one)
-        if (arbTabIds.includes(tabId)) {
-            if (arbTabIds.length > 1) {
-                const next = arbTabIds.filter((id) => id !== tabId);
-                setArbTabIds(next);
-                const exchanges = resolveArbExchanges(next);
-                onArbitrageModeChange?.(true, exchanges);
-                switchTab(next[0]);
-            }
-            return;
-        }
-
-        // Check if clicked tab's exchange already occupies a slot → replace that slot (account switch)
-        const slotIndex = arbTabIds.findIndex((id) => {
-            const t = tabs.find((tab) => tab.id === id);
-            return t && t.exchangeId === clickedExId;
-        });
-
+        // Arbitrage mode: toggle tab in/out of the pair (max 2)
+        const isSelected = arbTabIds.includes(tabId);
         let next: string[];
-        if (slotIndex !== -1) {
-            // Same exchange — replace slot (switch account, not add duplicate exchange)
-            next = [...arbTabIds];
-            next[slotIndex] = tabId;
+        if (isSelected) {
+            next = arbTabIds.filter((id) => id !== tabId);
         } else if (arbTabIds.length < 2) {
-            // Different exchange, have room — add
             next = [...arbTabIds, tabId];
         } else {
-            // Different exchange, both slots full — replace B
+            // Replace the second one
             next = [arbTabIds[0], tabId];
         }
-
         setArbTabIds(next);
         const exchanges = resolveArbExchanges(next);
         onArbitrageModeChange?.(true, exchanges);
-        // Keep first selected tab as active for chart/orderbook
-        switchTab(next[0]);
+        // Keep first selected tab as active
+        if (next.length > 0) {
+            switchTab(next[0]);
+        }
     };
 
     // Is this tab selected for arbitrage?
@@ -374,7 +344,7 @@ const TabBar = ({
                     <label className="flex items-center gap-2 cursor-pointer group select-none">
                         <Checkbox
                             checked={arbitrageMode}
-                            onCheckedChange={(checked) => toggleArbitrageMode(Boolean(checked))}
+                            onCheckedChange={(checked) => setArbitrageMode(Boolean(checked))}
                             className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-accent-yellow data-[state=checked]:border-transparent text-black"
                         />
                         <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">ARBITRAGE</span>

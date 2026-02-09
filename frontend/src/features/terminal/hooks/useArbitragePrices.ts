@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { TickerRow } from '../data/constants';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
@@ -17,21 +16,18 @@ export const useArbitragePrices = (
   exchangeB: string | undefined,
   enabled: boolean,
 ) => {
-  // Memoize common symbols so queryKey stays stable across renders
-  const commonSymbols = useMemo(() => {
+  // Common symbols derived from already-loaded ticker arrays (instant)
+  const commonSymbols = (() => {
     if (!enabled || !tickersA.length || !tickersB.length) return [];
     const setB = new Set(tickersB.map(t => t.pair));
     return tickersA
       .filter(t => setB.has(t.pair))
       .map(t => (typeof t.pair === 'string' ? t.pair : '').replace('/', '-'))
       .filter(Boolean);
-  }, [enabled, tickersA, tickersB]);
-
-  // Stable string key for queryKey (array refs change, but stringified value won't)
-  const symbolsKey = useMemo(() => commonSymbols.join(','), [commonSymbols]);
+  })();
 
   return useQuery<Map<string, ArbitragePrice>>({
-    queryKey: ['arb-prices', exchangeA, exchangeB, symbolsKey],
+    queryKey: ['arb-prices', exchangeA, exchangeB, commonSymbols],
     enabled: enabled && Boolean(exchangeA) && Boolean(exchangeB) && commonSymbols.length > 0,
     queryFn: async () => {
       const map = new Map<string, ArbitragePrice>();
@@ -51,29 +47,16 @@ export const useArbitragePrices = (
         }),
       );
 
-      let failedCount = 0;
       for (const result of results) {
         if (result.status === 'fulfilled') {
           const { symbol, priceA, priceB } = result.value;
-          if (priceA <= 0 || priceB <= 0) {
-            failedCount++;
-            continue;
-          }
+          if (priceA <= 0 || priceB <= 0) continue;
           const spread = priceB - priceA;
           const spreadPct = priceA > 0 ? (spread / priceA) * 100 : 0;
           const pairKey = symbol.replace('-', '/');
           map.set(pairKey, { priceA, priceB, spread, spreadPct });
-        } else {
-          failedCount++;
         }
       }
-
-      // Attach metadata for UI consumption
-      (map as any)._meta = {
-        total: commonSymbols.length,
-        resolved: map.size,
-        failed: failedCount,
-      };
 
       return map;
     },

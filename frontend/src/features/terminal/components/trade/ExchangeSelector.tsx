@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Settings } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { ExchangeAccount } from '../../types/types';
@@ -49,8 +49,7 @@ const ExchangeSelector = ({
         } catch {}
         return exchangeAccounts.filter(e => e.status === 'connected').map(e => e.id);
     });
-    // Use prop directly — single source of truth from parent
-    const arbitrageMode = arbitrageModeProp ?? false;
+    const [arbitrageMode, setArbitrageMode] = useState(arbitrageModeProp ?? false);
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
 
     // Group exchanges into Active, Disabled, Not Connected
@@ -64,16 +63,26 @@ const ExchangeSelector = ({
             const isConnected = ex.status === 'connected';
 
             if (isVisible) {
+                // All visible exchanges go to Active
                 active.push(ex);
             } else if (isConnected) {
+                // Connected but not visible = Disabled
                 disabled.push(ex);
             } else {
+                // Not connected and not visible = Not Connected
                 notConnected.push(ex);
             }
         }
 
         return { activeExchanges: active, disabledExchanges: disabled, notConnectedExchanges: notConnected };
     }, [exchangeAccounts, visibleExchangeIds]);
+
+    // Sync controlled prop
+    useEffect(() => {
+        if (arbitrageModeProp !== undefined) {
+            setArbitrageMode(arbitrageModeProp);
+        }
+    }, [arbitrageModeProp]);
 
     // When arbitrage mode turns on, seed with current active exchange
     useEffect(() => {
@@ -84,15 +93,7 @@ const ExchangeSelector = ({
             setArbitrageExchanges([]);
             onArbitrageModeChange?.(false, []);
         }
-    }, [arbitrageMode, activeExchange, onArbitrageModeChange]);
-
-    const toggleArbitrageMode = useCallback((checked: boolean) => {
-        if (checked) {
-            onArbitrageModeChange?.(true, [activeExchange]);
-        } else {
-            onArbitrageModeChange?.(false, []);
-        }
-    }, [activeExchange, onArbitrageModeChange]);
+    }, [arbitrageMode]);
 
     // Save to localStorage when visibleExchangeIds changes
     useEffect(() => {
@@ -259,7 +260,7 @@ const ExchangeSelector = ({
                         <label className="flex items-center gap-2 cursor-pointer group select-none">
                             <Checkbox
                                 checked={arbitrageMode}
-                                onCheckedChange={checked => toggleArbitrageMode(Boolean(checked))}
+                                onCheckedChange={checked => setArbitrageMode(Boolean(checked))}
                                 className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-accent-yellow data-[state=checked]:border-transparent text-black"
                             />
                             <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">ARBITRAGE</span>

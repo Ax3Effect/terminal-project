@@ -39,11 +39,6 @@ export abstract class BaseExchange {
   ): string;
   abstract unsubscribe(uid: string): void;
 
-  /** Returns a cached ticker synchronously if available from WS, or null */
-  getCachedTicker(_symbol: string): Ticker | null {
-    return null;
-  }
-
   protected abstract mapResolutionToApi(resolution: string): string;
 
   protected async fetchJson<T>(url: string): Promise<T> {

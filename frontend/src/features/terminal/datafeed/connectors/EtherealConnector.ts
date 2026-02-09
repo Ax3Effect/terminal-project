@@ -481,12 +481,6 @@ export class EtherealConnector extends BaseExchange {
 
   // ─── Public API ───────────────────────────────────────────────────
 
-  /** Returns a cached WS ticker synchronously, or null */
-  override getCachedTicker(symbol: string): Ticker | null {
-    const market = this.normalizeSymbol(symbol);
-    return this.cachedTickers.get(market) ?? null;
-  }
-
   /** Returns cached symbols synchronously, or null if cache is empty/stale */
   getCachedSymbols(): SymbolInfo[] | null {
     const now = Date.now();

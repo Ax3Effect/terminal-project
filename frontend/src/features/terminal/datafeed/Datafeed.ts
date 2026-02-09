@@ -385,13 +385,6 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
   getMidPrice: async (exchange: string, symbol: string) => {
     try {
       const connector = getConnector(exchange);
-      // Check WS cache first — instant, no HTTP round-trip
-      const cached = connector.getCachedTicker(symbol);
-      if (cached) {
-        if (cached.midPrice) return cached.midPrice;
-        if (cached.lastPrice) return cached.lastPrice;
-      }
-      // Fallback to HTTP
       const ticker = await connector.getTicker(symbol);
       if (ticker.midPrice) return ticker.midPrice;
       if (ticker.lastPrice) return ticker.lastPrice;
