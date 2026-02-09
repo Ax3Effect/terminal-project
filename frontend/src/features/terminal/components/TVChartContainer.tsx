@@ -76,7 +76,8 @@ const isLongSide = (side: string) => {
 const parseNumber = (value: number | string | null | undefined) => {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const cleaned = value.replace(/,/g, "");
+  const cleaned = value.replace(/,/g, "").trim();
+  if (cleaned === "") return null;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
 };
@@ -479,7 +480,8 @@ export const TVChartContainer = ({
       // --- Orders: LIMIT / TP / SL with cancel X button ---
       for (const order of openOrders) {
         const price = parseNumber(order.price);
-        if (price === null) {
+        const absSize = Math.abs(parseNumber(order.size) ?? 0);
+        if (price === null || price <= 0 || absSize <= 0) {
           const existing = orderLinesRef.current.get(order.id);
           if (existing) {
             removeOrderLine(existing);
@@ -488,7 +490,6 @@ export const TVChartContainer = ({
           }
           continue;
         }
-        const absSize = Math.abs(parseNumber(order.size) ?? 0);
         const nativeSymbol = parseSymbol(order.market);
         const sizeText = `${absSize.toFixed(4)} ${nativeSymbol}`;
         const side = order.side || "";
@@ -508,27 +509,35 @@ export const TVChartContainer = ({
         const existingLine = orderLinesRef.current.get(order.id);
         const line = existingLine ?? chart.createOrderLine({ disableUndo: true });
 
-        line
-          .setPrice(price)
-          .setText(label)
-          .setQuantity(sizeText)
-          .setLineColor(lineColor)
-          .setLineStyle(LineStyle.Dashed)
-          .setLineWidth(1)
-          .setBodyTextColor(lineColor)
-          .setBodyBackgroundColor('#2a2a2a')
-          .setBodyBorderColor(lineColor)
-          .setQuantityTextColor(lineColor)
-          .setQuantityBackgroundColor('#2a2a2a')
-          .setQuantityBorderColor(lineColor)
-          .setCancelButtonBorderColor(lineColor)
-          .setCancelButtonBackgroundColor('#2a2a2a')
-          .setCancelButtonIconColor(lineColor)
-          .setExtendLeft(true)
-          .setLineLength(50)
-          .setEditable(true)
-          .setCancellable(true)
-          .setCancelTooltip('Cancel order');
+        try {
+          line
+            .setPrice(price)
+            .setText(label)
+            .setQuantity(sizeText)
+            .setLineColor(lineColor)
+            .setLineStyle(LineStyle.Dashed)
+            .setLineWidth(1)
+            .setBodyTextColor(lineColor)
+            .setBodyBackgroundColor('#2a2a2a')
+            .setBodyBorderColor(lineColor)
+            .setQuantityTextColor(lineColor)
+            .setQuantityBackgroundColor('#2a2a2a')
+            .setQuantityBorderColor(lineColor)
+            .setCancelButtonBorderColor(lineColor)
+            .setCancelButtonBackgroundColor('#2a2a2a')
+            .setCancelButtonIconColor(lineColor)
+            .setExtendLeft(true)
+            .setLineLength(50)
+            .setEditable(true)
+            .setCancellable(true)
+            .setCancelTooltip('Cancel order');
+        } catch (error) {
+          console.warn("Failed to configure order line", { orderId: order.id, error });
+          removeOrderLine(line);
+          orderLinesRef.current.delete(order.id);
+          orderMetaRef.current.delete(order.id);
+          continue;
+        }
 
         if (isNew) {
           const orderId = order.id;
@@ -549,7 +558,8 @@ export const TVChartContainer = ({
       // --- Positions: PNL display with close X button ---
       for (const position of positions) {
         const entryPrice = parseNumber(position.entryPrice);
-        if (entryPrice === null) {
+        const absSize = Math.abs(parseNumber(position.size) ?? 0);
+        if (entryPrice === null || entryPrice <= 0 || absSize <= 0) {
           const existing = positionLinesRef.current.get(position.id);
           if (existing) {
             removePositionLine(existing);
@@ -558,7 +568,6 @@ export const TVChartContainer = ({
           }
           continue;
         }
-        const absSize = Math.abs(parseNumber(position.size) ?? 0);
         const nativeSymbol = parseSymbol(position.market);
         const sizeText = `${absSize.toFixed(4)} ${nativeSymbol}`;
         const side = position.side || "";
@@ -584,25 +593,33 @@ export const TVChartContainer = ({
         const existingLine = positionLinesRef.current.get(position.id);
         const line = existingLine ?? chart.createPositionLine({ disableUndo: true });
 
-        line
-          .setPrice(entryPrice)
-          .setText(pnlStr)
-          .setQuantity(sizeText)
-          .setLineColor(lineColor)
-          .setLineStyle(LineStyle.Dotted)
-          .setLineWidth(1)
-          .setBodyTextColor(pnlColor)
-          .setBodyBackgroundColor('#2a2a2a')
-          .setBodyBorderColor(lineColor)
-          .setQuantityTextColor('#2a2a2a')
-          .setQuantityBackgroundColor(lineColor)
-          .setQuantityBorderColor(lineColor)
-          .setCloseButtonBackgroundColor('#2a2a2a')
-          .setCloseButtonBorderColor(colors.short.DEFAULT)
-          .setCloseButtonIconColor(colors.short.DEFAULT)
-          .setCloseTooltip('Close position (Market)')
-          .setExtendLeft(true)
-          .setLineLength(65);
+        try {
+          line
+            .setPrice(entryPrice)
+            .setText(pnlStr)
+            .setQuantity(sizeText)
+            .setLineColor(lineColor)
+            .setLineStyle(LineStyle.Dotted)
+            .setLineWidth(1)
+            .setBodyTextColor(pnlColor)
+            .setBodyBackgroundColor('#2a2a2a')
+            .setBodyBorderColor(lineColor)
+            .setQuantityTextColor('#2a2a2a')
+            .setQuantityBackgroundColor(lineColor)
+            .setQuantityBorderColor(lineColor)
+            .setCloseButtonBackgroundColor('#2a2a2a')
+            .setCloseButtonBorderColor(colors.short.DEFAULT)
+            .setCloseButtonIconColor(colors.short.DEFAULT)
+            .setCloseTooltip('Close position (Market)')
+            .setExtendLeft(true)
+            .setLineLength(65);
+        } catch (error) {
+          console.warn("Failed to configure position line", { positionId: position.id, error });
+          removePositionLine(line);
+          positionLinesRef.current.delete(position.id);
+          positionMetaRef.current.delete(position.id);
+          continue;
+        }
 
         if (isNew) {
           const pos = position;
@@ -665,6 +682,15 @@ export const TVChartContainer = ({
 
     // Add / update
     for (const preview of gridPreviewLines) {
+      const price = Number(preview.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        const existing = gridPreviewLinesRef.current.get(preview.id);
+        if (existing) {
+          try { existing.remove(); } catch { /* ignore */ }
+          gridPreviewLinesRef.current.delete(preview.id);
+        }
+        continue;
+      }
       const baseColor = gridColorMap[preview.color] || colors.text.muted;
       const opacity = preview.opacity ?? 1;
       const lineColor = opacity < 1 ? applyOpacity(baseColor, opacity) : baseColor;
@@ -690,22 +716,29 @@ export const TVChartContainer = ({
         quantityLabel = preview.size || '';
       }
 
-      line
-        .setPrice(preview.price)
-        .setText(textLabel)
-        .setQuantity(quantityLabel)
-        .setLineColor(lineColor)
-        .setLineStyle(lineStyle)
-        .setLineWidth(lineWidth)
-        .setBodyTextColor('#ffffff')
-        .setBodyBackgroundColor(lineColor)
-        .setBodyBorderColor(lineColor)
-        .setQuantityTextColor('#ffffff')
-        .setQuantityBackgroundColor(lineColor)
-        .setQuantityBorderColor(lineColor)
-        .setExtendLeft(true)
-        .setEditable(isDraggable)
-        .setCancellable(false);
+      try {
+        line
+          .setPrice(price)
+          .setText(textLabel)
+          .setQuantity(quantityLabel)
+          .setLineColor(lineColor)
+          .setLineStyle(lineStyle)
+          .setLineWidth(lineWidth)
+          .setBodyTextColor('#ffffff')
+          .setBodyBackgroundColor(lineColor)
+          .setBodyBorderColor(lineColor)
+          .setQuantityTextColor('#ffffff')
+          .setQuantityBackgroundColor(lineColor)
+          .setQuantityBorderColor(lineColor)
+          .setExtendLeft(true)
+          .setEditable(isDraggable)
+          .setCancellable(false);
+      } catch (error) {
+        console.warn("Failed to configure grid preview line", { lineId: preview.id, error });
+        try { line.remove(); } catch { /* ignore */ }
+        gridPreviewLinesRef.current.delete(preview.id);
+        continue;
+      }
 
       if (isDraggable && isNew) {
         const lineId = preview.id;
