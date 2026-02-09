@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
 import { useExchangeTickers } from '../hooks/useExchangeTickers';
@@ -48,6 +49,7 @@ const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: str
 };
 
 const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
+    const queryClient = useQueryClient();
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(() => {
         const savedId = localStorage.getItem('cent_active_exchange');
         if (savedId) {
@@ -175,7 +177,9 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         setArbitrageMode(enabled);
         setArbitrageExchanges(exchanges);
         if (!enabled) setFundingMode(false);
-    }, []);
+        // Invalidate stale arb prices so new exchange pair fetches immediately
+        queryClient.invalidateQueries({ queryKey: ['arb-prices'] });
+    }, [queryClient, setArbitrageMode, setFundingMode]);
 
     // Tab mode toggle handler
     const handleTabModeEnable = useCallback(() => {

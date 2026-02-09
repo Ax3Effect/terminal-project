@@ -324,13 +324,35 @@ const MarketSelector = ({
 
             {/* List */}
             <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
-                {/* Loading indicator for arb mode */}
+                {/* Loading / error indicator for arb mode */}
                 {isArb && arbPricesLoading && arbDataMap.size === 0 && (
                     <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span className="text-2xs">Loading prices from both exchanges...</span>
+                        <span className="text-2xs">
+                            {arbitrageExchanges.length < 2
+                                ? 'Select 2 exchanges to compare...'
+                                : 'Loading prices from both exchanges...'}
+                        </span>
                     </div>
                 )}
+                {isArb && !arbPricesLoading && arbDataMap.size === 0 && (
+                    <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
+                        <span className="text-2xs">No common markets found between exchanges</span>
+                    </div>
+                )}
+                {isArb && arbDataMap.size > 0 && (() => {
+                    const meta = (arbitragePrices as any)?._meta;
+                    if (meta && meta.failed > 0) {
+                        return (
+                            <div className="flex items-center justify-center gap-2 py-1 text-muted-foreground border-b border-border">
+                                <span className="text-3xs">
+                                    {meta.resolved}/{meta.total} markets loaded ({meta.failed} unavailable)
+                                </span>
+                            </div>
+                        );
+                    }
+                    return null;
+                })()}
 
                 {/* Show rows only when we have data (or not in arb mode) */}
                 {(!isArb || !arbPricesLoading || arbDataMap.size > 0) && filteredTickers.map((t) => {

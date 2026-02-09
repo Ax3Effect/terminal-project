@@ -482,6 +482,18 @@ export class ExtendedConnector extends BaseExchange {
 
     if (stream) {
       stream.callbacks.delete(subUid);
+
+      // Clean up when no more listeners on this stream
+      if (stream.callbacks.size === 0) {
+        this.streams.delete(streamId);
+        // Close and remove the WebSocket from activeSockets
+        const ws = this.activeSockets.get(streamId);
+        if (ws) {
+          ws.onclose = null; // prevent reconnect logs
+          ws.close();
+          this.activeSockets.delete(streamId);
+        }
+      }
     }
   }
 }
