@@ -43,7 +43,7 @@ const TabBar = ({
     exchangeAccounts,
     allCredentials,
     credentialsLoading,
-    arbitrageMode,
+    arbitrageMode: arbitrageModeProp,
     onArbitrageModeChange,
     fundingMode,
     onFundingModeChange,
@@ -54,7 +54,75 @@ const TabBar = ({
     const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
     const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
 
-    // Keyboard shortcuts: Alt/Cmd + 1-9 switch tabs
+    // --- Arbitrage state (mirrors ExchangeSelector logic) ---
+    const [arbitrageMode, setArbitrageMode] = useState(arbitrageModeProp ?? false);
+    const [arbTabIds, setArbTabIds] = useState<string[]>([]);
+
+    // Sync controlled prop
+    useEffect(() => {
+        if (arbitrageModeProp !== undefined) {
+            setArbitrageMode(arbitrageModeProp);
+        }
+    }, [arbitrageModeProp]);
+
+    const getExchangeAccount = (exchangeId: string) =>
+        exchangeAccounts.find((e) => e.id === exchangeId);
+
+    // Resolve tab ids → ExchangeAccount[]
+    const resolveArbExchanges = (tabIds: string[]): ExchangeAccount[] => {
+        return tabIds
+            .map((id) => {
+                const tab = tabs.find((t) => t.id === id);
+                return tab ? getExchangeAccount(tab.exchangeId) : undefined;
+            })
+            .filter((ex): ex is ExchangeAccount => ex !== undefined);
+    };
+
+    // When arbitrage mode turns on, seed with active tab
+    useEffect(() => {
+        if (arbitrageMode) {
+            setArbTabIds([activeTabId]);
+            const activeTab = tabs.find((t) => t.id === activeTabId);
+            const ex = activeTab ? getExchangeAccount(activeTab.exchangeId) : undefined;
+            onArbitrageModeChange?.(true, ex ? [ex] : []);
+        } else {
+            setArbTabIds([]);
+            onArbitrageModeChange?.(false, []);
+        }
+    }, [arbitrageMode]);
+
+    // Handle tab click — normal switch or arbitrage selection
+    const handleTabClick = (tabId: string) => {
+        if (!arbitrageMode) {
+            switchTab(tabId);
+            return;
+        }
+
+        // Arbitrage mode: toggle tab in/out of the pair (max 2)
+        const isSelected = arbTabIds.includes(tabId);
+        let next: string[];
+        if (isSelected) {
+            next = arbTabIds.filter((id) => id !== tabId);
+        } else if (arbTabIds.length < 2) {
+            next = [...arbTabIds, tabId];
+        } else {
+            // Replace the second one
+            next = [arbTabIds[0], tabId];
+        }
+        setArbTabIds(next);
+        const exchanges = resolveArbExchanges(next);
+        onArbitrageModeChange?.(true, exchanges);
+        // Keep first selected tab as active
+        if (next.length > 0) {
+            switchTab(next[0]);
+        }
+    };
+
+    // Is this tab selected for arbitrage?
+    const isTabArbSelected = (tabId: string) => arbTabIds.includes(tabId);
+    const getArbIndex = (tabId: string) => arbTabIds.indexOf(tabId);
+
+    // Keyboard shortcuts: Alt/Cmd + 1-9 switch tabs (or arb-select)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             const modifierPressed = isMac ? (e.metaKey && !e.altKey) : (e.altKey && !e.metaKey);
@@ -64,14 +132,14 @@ const TabBar = ({
                     const targetIndex = key - 1;
                     if (tabs[targetIndex]) {
                         e.preventDefault();
-                        switchTab(tabs[targetIndex].id);
+                        handleTabClick(tabs[targetIndex].id);
                     }
                 }
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [tabs, switchTab]);
+    }, [tabs, switchTab, arbitrageMode, arbTabIds]);
 
     const handlePopoverOpenChange = (open: boolean) => {
         setPopoverOpen(open);
@@ -84,7 +152,6 @@ const TabBar = ({
     const handleExchangeSelect = (exchangeId: string) => {
         const exchangeCreds = allCredentials.filter((c) => c.exchange_slug === exchangeId);
         if (exchangeCreds.length === 0) {
-            // No credentials — create tab as view-only
             addTab(exchangeId, null);
             setPopoverOpen(false);
             return;
@@ -104,8 +171,11 @@ const TabBar = ({
         ? allCredentials.filter((c) => c.exchange_slug === selectedExchangeId)
         : [];
 
-    const getExchangeAccount = (exchangeId: string) =>
-        exchangeAccounts.find((e) => e.id === exchangeId);
+    // Determine tab highlight: arb-selected or active
+    const isTabHighlighted = (tabId: string) => {
+        if (arbitrageMode) return isTabArbSelected(tabId);
+        return tabId === activeTabId;
+    };
 
     return (
         <div className={`w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative ${elevated ? 'z-[50]' : 'z-[30]'}`}>
@@ -123,22 +193,29 @@ const TabBar = ({
                 </div>
 
                 {tabs.map((tab, index) => {
-                    const isActive = tab.id === activeTabId;
+                    const highlighted = isTabHighlighted(tab.id);
                     const ex = getExchangeAccount(tab.exchangeId);
+                    const arbIdx = arbitrageMode ? getArbIndex(tab.id) : -1;
                     return (
                         <button
                             key={tab.id}
-                            onClick={() => switchTab(tab.id)}
+                            onClick={() => handleTabClick(tab.id)}
                             className={`flex items-center gap-2 px-3 h-full transition-all duration-200 group/tab focus:ring-0 focus:outline-none focus-visible:ring-0 shrink-0 ${
-                                isActive
+                                highlighted
                                     ? 'bg-secondary text-foreground'
                                     : 'bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground'
                             }`}
                         >
+                            {/* Arbitrage A/B badge */}
+                            {arbitrageMode && arbIdx !== -1 && (
+                                <span className="text-3xs font-bold text-accent-yellow">
+                                    {arbIdx === 0 ? 'A' : 'B'}
+                                </span>
+                            )}
                             <img
                                 src={ex?.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
                                 alt={tab.label}
-                                className={`w-4 h-4 object-contain transition-opacity ${isActive ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
+                                className={`w-4 h-4 object-contain transition-opacity ${highlighted ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
                             />
                             <span className="text-2xs font-semibold tracking-wide whitespace-nowrap">
                                 {tab.label}
@@ -147,24 +224,24 @@ const TabBar = ({
                             {index < 9 && (
                                 <kbd
                                     className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${
-                                        isActive
+                                        highlighted
                                             ? 'bg-accent border-border-subtle text-[#9d9d9d]'
                                             : 'border-transparent text-[#3d3d3d] group-hover/tab:border-border-subtle group-hover/tab:text-muted-foreground'
                                     }`}
-                                    style={isActive ? undefined : { backgroundColor: '#2e2e2e38' }}
+                                    style={highlighted ? undefined : { backgroundColor: '#2e2e2e38' }}
                                 >
                                     {index + 1}
                                 </kbd>
                             )}
                             {/* Close X — hidden when only 1 tab */}
-                            {tabs.length > 1 && (
+                            {tabs.length > 1 && !arbitrageMode && (
                                 <span
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         closeTab(tab.id);
                                     }}
                                     className={`ml-0.5 p-0.5 rounded transition-colors ${
-                                        isActive
+                                        highlighted
                                             ? 'text-muted-foreground hover:text-foreground opacity-100'
                                             : 'text-muted-foreground hover:text-foreground opacity-0 group-hover/tab:opacity-100'
                                     }`}
@@ -267,11 +344,7 @@ const TabBar = ({
                     <label className="flex items-center gap-2 cursor-pointer group select-none">
                         <Checkbox
                             checked={arbitrageMode}
-                            onCheckedChange={(checked) => {
-                                const enabled = Boolean(checked);
-                                // In tab mode, just pass through the toggle
-                                onArbitrageModeChange?.(enabled, []);
-                            }}
+                            onCheckedChange={(checked) => setArbitrageMode(Boolean(checked))}
                             className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-accent-yellow data-[state=checked]:border-transparent text-black"
                         />
                         <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">ARBITRAGE</span>

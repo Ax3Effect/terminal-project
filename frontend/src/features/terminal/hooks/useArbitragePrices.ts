@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { TickerRow } from '../data/constants';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 
 export type ArbitragePrice = {
@@ -8,47 +9,52 @@ export type ArbitragePrice = {
   spreadPct: number;
 };
 
-const BATCH_SIZE = 5;
-
 export const useArbitragePrices = (
+  tickersA: TickerRow[],
+  tickersB: TickerRow[],
   exchangeA: string | undefined,
   exchangeB: string | undefined,
-  symbols: string[],
   enabled: boolean,
 ) => {
+  // Common symbols derived from already-loaded ticker arrays (instant)
+  const commonSymbols = (() => {
+    if (!enabled || !tickersA.length || !tickersB.length) return [];
+    const setB = new Set(tickersB.map(t => t.pair));
+    return tickersA
+      .filter(t => setB.has(t.pair))
+      .map(t => (typeof t.pair === 'string' ? t.pair : '').replace('/', '-'))
+      .filter(Boolean);
+  })();
+
   return useQuery<Map<string, ArbitragePrice>>({
-    queryKey: ['arb-prices', exchangeA, exchangeB, symbols],
-    enabled: enabled && Boolean(exchangeA) && Boolean(exchangeB) && symbols.length > 0,
+    queryKey: ['arb-prices', exchangeA, exchangeB, commonSymbols],
+    enabled: enabled && Boolean(exchangeA) && Boolean(exchangeB) && commonSymbols.length > 0,
     queryFn: async () => {
       const map = new Map<string, ArbitragePrice>();
 
-      // Process in small batches to avoid flooding connections
-      // (browser allows ~6 concurrent per origin)
-      for (let i = 0; i < symbols.length; i += BATCH_SIZE) {
-        const batch = symbols.slice(i, i + BATCH_SIZE);
-        const results = await Promise.allSettled(
-          batch.map(async (symbol) => {
-            const [pA, pB] = await Promise.allSettled([
-              ExtendedDatafeed.getMidPrice(exchangeA!, symbol),
-              ExtendedDatafeed.getMidPrice(exchangeB!, symbol),
-            ]);
-            return {
-              symbol,
-              priceA: pA.status === 'fulfilled' ? (pA.value ?? 0) : 0,
-              priceB: pB.status === 'fulfilled' ? (pB.value ?? 0) : 0,
-            };
-          }),
-        );
+      // All symbols in parallel — no batching
+      const results = await Promise.allSettled(
+        commonSymbols.map(async (symbol) => {
+          const [pA, pB] = await Promise.allSettled([
+            ExtendedDatafeed.getMidPrice(exchangeA!, symbol),
+            ExtendedDatafeed.getMidPrice(exchangeB!, symbol),
+          ]);
+          return {
+            symbol,
+            priceA: pA.status === 'fulfilled' ? (pA.value ?? 0) : 0,
+            priceB: pB.status === 'fulfilled' ? (pB.value ?? 0) : 0,
+          };
+        }),
+      );
 
-        for (const result of results) {
-          if (result.status === 'fulfilled') {
-            const { symbol, priceA, priceB } = result.value;
-            if (priceA <= 0 || priceB <= 0) continue;
-            const spread = priceB - priceA;
-            const spreadPct = priceA > 0 ? (spread / priceA) * 100 : 0;
-            const pairKey = symbol.replace('-', '/');
-            map.set(pairKey, { priceA, priceB, spread, spreadPct });
-          }
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          const { symbol, priceA, priceB } = result.value;
+          if (priceA <= 0 || priceB <= 0) continue;
+          const spread = priceB - priceA;
+          const spreadPct = priceA > 0 ? (spread / priceA) * 100 : 0;
+          const pairKey = symbol.replace('-', '/');
+          map.set(pairKey, { priceA, priceB, spread, spreadPct });
         }
       }
 

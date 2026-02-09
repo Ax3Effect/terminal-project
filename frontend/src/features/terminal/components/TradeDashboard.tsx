@@ -56,9 +56,21 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         }
         return exchangeAccounts[0] ?? null;
     });
-    const [arbitrageMode, setArbitrageMode] = useState(false);
+    const [arbitrageMode, setArbitrageModeRaw] = useState(() => {
+        try { return localStorage.getItem('cent_arbitrage_mode') === 'true'; } catch { return false; }
+    });
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
-    const [fundingMode, setFundingMode] = useState(false);
+    const [fundingMode, setFundingModeRaw] = useState(() => {
+        try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
+    });
+    const setArbitrageMode = useCallback((v: boolean) => {
+        setArbitrageModeRaw(v);
+        try { localStorage.setItem('cent_arbitrage_mode', String(v)); } catch {}
+    }, []);
+    const setFundingMode = useCallback((v: boolean) => {
+        setFundingModeRaw(v);
+        try { localStorage.setItem('cent_funding_mode', String(v)); } catch {}
+    }, []);
 
     // --- Tab Mode ---
     const terminalTabs = useTerminalTabs();
@@ -88,18 +100,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const { tickers: arbTickersA } = useExchangeTickers(arbExA ?? 'extended');
     const { tickers: arbTickersB } = useExchangeTickers(arbExB ?? 'extended');
 
-    // Common symbols between arb exchanges
-    const commonSymbols = useMemo(() => {
-        if (!arbitrageMode || !arbExA || !arbExB) return [];
-        const setB = new Set(arbTickersB.map(t => t.pair));
-        return arbTickersA
-            .filter(t => setB.has(t.pair))
-            .map(t => t.pair.replace('/', '-'));
-    }, [arbitrageMode, arbExA, arbExB, arbTickersA, arbTickersB]);
-
-    // Real arb prices
+    // Real arb prices — common symbols from tickers (instant), actual prices via getMidPrice (all parallel)
     const { data: arbPrices, isLoading: arbPricesLoading } = useArbitragePrices(
-        arbExA, arbExB, commonSymbols, arbitrageMode && arbitrageExchanges.length >= 2,
+        arbTickersA, arbTickersB, arbExA, arbExB,
+        arbitrageMode && arbitrageExchanges.length >= 2,
     );
 
     // In arb mode, show the first arb exchange's tickers (so we see all arb-available pairs)

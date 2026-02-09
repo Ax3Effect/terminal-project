@@ -12,12 +12,32 @@ import {
 import { colors } from '../../styles/theme';
 
 const EXTENDED_API = '/api/proxy/extended';
+const ETHEREAL_BACKEND_BASE = `${(import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '')}/api/v1/exchanges/ethereal`;
 
-const ETHEREAL_PRODUCT_IDS: Record<string, string> = {
-  'BTC-USD': '54cd025d-e15f-48e2-9084-0e54f2e452e1',
-  'ETH-USD': '9b3b4a2e-c529-40ae-a0ef-8f3d56e40ef8',
-  'HYPE-USD': 'bc7d5575-3711-4532-a000-312bfacfb767',
-};
+/** Cached product-id map so we only fetch once per session */
+let _etherealProductCache: Record<string, string> | null = null;
+
+async function getEtherealProductId(market: string): Promise<string | null> {
+  if (_etherealProductCache) return _etherealProductCache[market] ?? null;
+  try {
+    const res = await fetch(`${ETHEREAL_BACKEND_BASE}/markets`);
+    const json = await res.json();
+    const map: Record<string, string> = {};
+    if (Array.isArray(json.items)) {
+      for (const item of json.items) {
+        const base = (item.base_asset ?? '').toUpperCase();
+        const quote = (item.quote_asset ?? 'USD').toUpperCase();
+        const canonical = `${base}-${quote}`;
+        const pid = item.raw?.id;
+        if (pid) map[canonical] = pid;
+      }
+    }
+    _etherealProductCache = map;
+    return map[market] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 type RangeDays = 1 | 7 | 30;
 
@@ -109,9 +129,10 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
           fetchExtendedFunding(market, start, now).then((d) => { if (!cancelled) setDataA(d); })
         );
       } else if (exchangeA.id === 'ethereal') {
-        const pid = ETHEREAL_PRODUCT_IDS[market];
-        if (pid) promises.push(
-          fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataA(d); })
+        promises.push(
+          getEtherealProductId(market).then((pid) => {
+            if (pid) return fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataA(d); });
+          })
         );
       }
 
@@ -120,9 +141,10 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
           fetchExtendedFunding(market, start, now).then((d) => { if (!cancelled) setDataB(d); })
         );
       } else if (exchangeB.id === 'ethereal') {
-        const pid = ETHEREAL_PRODUCT_IDS[market];
-        if (pid) promises.push(
-          fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataB(d); })
+        promises.push(
+          getEtherealProductId(market).then((pid) => {
+            if (pid) return fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataB(d); });
+          })
         );
       }
 
