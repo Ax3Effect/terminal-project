@@ -1067,10 +1067,16 @@ const TradeBottomPanel = ({
             },
             { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow ' },
             { header: 'Funding', accessor: 'funding', className: 'text-muted-foreground ' },
-            { header: 'MM', accessor: 'mm', className: 'text-muted-foreground ' },
+            {
+                header: 'MM',
+                accessor: 'mm',
+                className: 'text-muted-foreground ',
+                width: 'minmax(64px, 0.55fr)',
+            },
             {
                 header: 'TP/SL',
                 accessor: 'tpSl',
+                width: 'minmax(90px, 0.75fr)',
                 render: (row: Position) => row.tpSl ? (
                     <Button
                         onClick={() => openTpSlModal(row)}
@@ -1093,26 +1099,27 @@ const TradeBottomPanel = ({
             {
                 header: 'Close By',
                 accessor: 'actions',
+                width: 'minmax(220px, 1.9fr)',
                 render: (row: Position) => (
-                    <div className="flex space-x-1.5">
+                    <div className="flex gap-1">
                         <Button
                             onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Limit
                         </Button>
                         <Button
                             onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Market
                         </Button>
                         <Button
                             onClick={() => setReverseConfirm({ open: true, row })}
                             disabled={closeLoadingId === row.id}
-                            className="h-7 px-2 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             Reverse
                         </Button>
@@ -1303,7 +1310,9 @@ const TradeBottomPanel = ({
     ];
 
     // Generate grid template based on column count
-    const gridTemplate = `repeat(${activeColumns.length}, minmax(100px, 1fr))`;
+    const gridTemplate = activeColumns
+        .map((col: any) => col.width || 'minmax(100px, 1fr)')
+        .join(' ');
 
     // Render table header row
     const renderTableHeader = () => {
