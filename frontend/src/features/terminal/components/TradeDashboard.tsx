@@ -296,7 +296,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         });
     };
 
-    const fallbackExchange: ExchangeAccount = {
+    const fallbackExchange = useMemo<ExchangeAccount>(() => ({
         id: 'extended',
         name: 'Extended',
         status: 'disconnected',
@@ -310,9 +310,9 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         apiKey: null,
         bias: undefined,
         logoFile: '/exchanges/ExtendedTerminalLogoMini.png',
-    };
+    }), []);
 
-    const fallbackTicker: TickerRow = {
+    const fallbackTicker = useMemo<TickerRow>(() => ({
         pair: 'BTC-USD',
         price: '0.00',
         change: 0,
@@ -320,7 +320,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         volume: '0',
         funding: '0.0000%',
         oi: '0',
-    };
+    }), []);
 
     const safeExchange = effectiveExchange ?? exchangeAccounts[0] ?? fallbackExchange;
     const safeTicker =

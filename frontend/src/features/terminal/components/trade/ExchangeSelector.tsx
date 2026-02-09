@@ -75,16 +75,14 @@ const ExchangeSelector = ({
         return { activeExchanges: active, disabledExchanges: disabled, notConnectedExchanges: notConnected };
     }, [exchangeAccounts, visibleExchangeIds]);
 
-    // When arbitrage mode turns on, seed with current active exchange
+    // When arbitrage mode turns on, seed local state only (parent is notified via toggleArbitrageMode)
     useEffect(() => {
         if (arbitrageMode) {
             setArbitrageExchanges([activeExchange]);
-            onArbitrageModeChange?.(true, [activeExchange]);
         } else {
             setArbitrageExchanges([]);
-            onArbitrageModeChange?.(false, []);
         }
-    }, [arbitrageMode, activeExchange, onArbitrageModeChange]);
+    }, [arbitrageMode, activeExchange]);
 
     const toggleArbitrageMode = useCallback((checked: boolean) => {
         if (checked) {
