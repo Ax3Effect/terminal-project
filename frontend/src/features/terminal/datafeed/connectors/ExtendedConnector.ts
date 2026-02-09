@@ -36,6 +36,10 @@ const tickSizeToPrecision = (tick: string | number | undefined): number => {
 export class ExtendedConnector extends BaseExchange {
   private readonly WS_BASE = "wss://api.starknet.extended.exchange";
   private activeSockets: Map<string, WebSocket> = new Map();
+  private symbolsCache: SymbolInfo[] | null = null;
+  private symbolsCacheTime = 0;
+  private symbolsCachePromise: Promise<SymbolInfo[]> | null = null;
+  private static readonly SYMBOLS_CACHE_TTL = 60_000; // 1 minute
 
   protected mapResolutionToApi(resolution: string): string {
     const map: Record<string, string> = {
@@ -54,6 +58,30 @@ export class ExtendedConnector extends BaseExchange {
   }
 
   async getSymbols(): Promise<SymbolInfo[]> {
+    const now = Date.now();
+
+    // Return cached data if fresh
+    if (this.symbolsCache && now - this.symbolsCacheTime < ExtendedConnector.SYMBOLS_CACHE_TTL) {
+      return this.symbolsCache;
+    }
+
+    // Dedupe concurrent requests
+    if (this.symbolsCachePromise) {
+      return this.symbolsCachePromise;
+    }
+
+    this.symbolsCachePromise = this.fetchSymbols();
+    try {
+      const result = await this.symbolsCachePromise;
+      this.symbolsCache = result;
+      this.symbolsCacheTime = now;
+      return result;
+    } finally {
+      this.symbolsCachePromise = null;
+    }
+  }
+
+  private async fetchSymbols(): Promise<SymbolInfo[]> {
     try {
       const response = await this.fetchJson<BackendMarketsResponse>(
         `${EXTENDED_BACKEND_BASE}/markets`,

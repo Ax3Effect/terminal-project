@@ -289,8 +289,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             1
         );
 
-        const lowestAsk = groupedAsks.length > 0 ? groupedAsks[0].price : 0;
-        const highestBid = groupedBids.length > 0 ? groupedBids[0].price : 0;
+        const lowestAsk = orderbookData.asks.length > 0 ? orderbookData.asks[0].price : 0;
+        const highestBid = orderbookData.bids.length > 0 ? orderbookData.bids[0].price : 0;
         const spread = lowestAsk - highestBid;
         const spreadPercent = lowestAsk > 0 ? (spread / lowestAsk) * 100 : 0;
 
@@ -619,7 +619,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                 {asks.length > 0 ? formatPrice(asks[asks.length - 1].price) : '-'}
                             </span>
                             <span className="text-muted-foreground font-normal text-2xs">|</span>
-                            <span className="text-muted-foreground text-2xs">{spreadPercent.toFixed(2)}%</span>
+                            <span className="text-muted-foreground text-2xs">{spreadPercent.toFixed(4)}%</span>
                         </div>
 
                         {/* Bids (Bottom) */}

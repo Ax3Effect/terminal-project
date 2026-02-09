@@ -257,43 +257,14 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       data_status: "streaming",
     });
 
-    // Detect precision from orderbook prices (same approach as the orderbook component)
-    const detectPrecisionFromOrderbook = async (): Promise<number | null> => {
-      try {
-        const ob = await connector.getOrderbook(ticker);
-        const prices = [
-          ...ob.asks.slice(0, 20).map((e) => e.price),
-          ...ob.bids.slice(0, 20).map((e) => e.price),
-        ];
-        if (prices.length === 0) return null;
-        let maxDecimals = 0;
-        for (const p of prices) {
-          const str = String(p);
-          const dotIdx = str.indexOf(".");
-          if (dotIdx >= 0) {
-            const dec = str.length - dotIdx - 1;
-            if (dec > maxDecimals) maxDecimals = dec;
-          }
-        }
-        return maxDecimals;
-      } catch {
-        return null;
-      }
-    };
-
-    void Promise.all([
-      connector.getSymbols().catch(() => [] as SymbolInfo[]),
-      detectPrecisionFromOrderbook(),
-    ])
-      .then(([symbols, obPrecision]) => {
+    // Use cached symbols to get precision from tick_size (no blocking orderbook fetch)
+    connector
+      .getSymbols()
+      .then((symbols) => {
         const found = symbols.find(
           (s) => s.symbol === ticker || s.full_name === symbolName,
         );
-        // Prefer orderbook-detected precision (matches what user sees),
-        // fall back to connector tick_size, then default 2
-        if (obPrecision !== null && obPrecision >= 0) {
-          pricescale = Math.pow(10, obPrecision);
-        } else if (found) {
+        if (found) {
           pricescale = Math.pow(10, found.pricePrecision ?? 2);
         }
         setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
