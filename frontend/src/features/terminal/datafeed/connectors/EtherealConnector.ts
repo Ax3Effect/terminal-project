@@ -4,7 +4,6 @@ import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
 const ETHEREAL_BACKEND_BASE = `${API_BASE}/api/v1/exchanges/ethereal`;
 const ETHEREAL_WS_URL = "wss://ws.ethereal.trade/socket.io/?EIO=4&transport=websocket";
-const ETHEREAL_PRODUCTS_URL = "https://api.ethereal.trade/v1/product";
 
 const SIO_NS = "/v1/stream";
 
@@ -26,6 +25,7 @@ interface BackendMarket {
   base_asset?: string;
   quote_asset?: string;
   tick_size?: string | number;
+  raw?: Record<string, any>;
 }
 
 interface BackendMarketsResponse {
@@ -37,16 +37,6 @@ interface BackendOrderbook {
   bids?: Array<{ price?: string | number; size?: string | number }>;
   asks?: Array<{ price?: string | number; size?: string | number }>;
   timestamp?: string | number;
-}
-
-interface EtherealProduct {
-  id: string;
-  ticker: string;
-  displayTicker: string;
-}
-
-interface EtherealProductsResponse {
-  data?: EtherealProduct[];
 }
 
 interface EtherealStreamState {
@@ -77,7 +67,6 @@ export class EtherealConnector extends BaseExchange {
   private marketToProductId: Map<string, string> = new Map();
   /** Ethereal productId (UUID) → canonical market ("BTC-USD") */
   private productIdToMarket: Map<string, string> = new Map();
-  private productsPromise: Promise<void> | null = null;
 
   /** Tracks which WS subscription types are active per market */
   private activeWsSubs: Map<string, Set<string>> = new Map();
@@ -155,6 +144,13 @@ export class EtherealConnector extends BaseExchange {
           for (const item of items) {
             if (!item?.symbol) continue;
             this.registerMarket(item);
+            // Extract Ethereal product UUID from raw.id
+            const productId = item.raw?.id;
+            if (productId) {
+              const canonical = this.canonicalFromSymbol(item.symbol);
+              this.marketToProductId.set(canonical, productId);
+              this.productIdToMarket.set(productId, canonical);
+            }
           }
         } catch (error) {
           console.error(`[${this.name}] Failed to load market aliases`, error);
@@ -164,30 +160,6 @@ export class EtherealConnector extends BaseExchange {
       });
     }
     await this.marketsPromise;
-  }
-
-  private async ensureProductsLoaded(): Promise<void> {
-    if (this.marketToProductId.size > 0) return;
-    if (!this.productsPromise) {
-      this.productsPromise = (async () => {
-        try {
-          const response = await this.fetchJson<EtherealProductsResponse>(
-            ETHEREAL_PRODUCTS_URL,
-          );
-          for (const product of response.data || []) {
-            if (!product.id || !product.displayTicker) continue;
-            const canonical = this.canonicalFromSymbol(product.displayTicker);
-            this.marketToProductId.set(canonical, product.id);
-            this.productIdToMarket.set(product.id, canonical);
-          }
-        } catch (error) {
-          console.error(`[${this.name}] Failed to load products`, error);
-        }
-      })().finally(() => {
-        this.productsPromise = null;
-      });
-    }
-    await this.productsPromise;
   }
 
   private normalizeSymbol(symbol: string): string {
@@ -520,6 +492,12 @@ export class EtherealConnector extends BaseExchange {
         for (const item of items) {
           if (!item?.symbol) continue;
           this.registerMarket(item);
+          const productId = item.raw?.id;
+          if (productId) {
+            const canonical = this.canonicalFromSymbol(item.symbol);
+            this.marketToProductId.set(canonical, productId);
+            this.productIdToMarket.set(productId, canonical);
+          }
         }
         return items
           .filter((item) => Boolean(item.symbol))
@@ -743,7 +721,7 @@ export class EtherealConnector extends BaseExchange {
     if (!stream) {
       stream = { callbacks: new Map(), data: null };
       this.streams.set(streamId, stream);
-      this.ensureProductsLoaded().then(() => this.addWsSub(market, "BookDepth"));
+      this.ensureMarketsLoaded().then(() => this.addWsSub(market, "BookDepth"));
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream!.data), 0);
     }
@@ -764,7 +742,7 @@ export class EtherealConnector extends BaseExchange {
     if (!stream) {
       stream = { callbacks: new Map(), data: null };
       this.streams.set(streamId, stream);
-      this.ensureProductsLoaded().then(() => this.addWsSub(market, "MarketPrice"));
+      this.ensureMarketsLoaded().then(() => this.addWsSub(market, "MarketPrice"));
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream!.data), 0);
     }

@@ -1,6 +1,9 @@
 import { BaseExchange, type SubscriptionCallback } from "../BaseExchange";
 import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 
+const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
+const EXTENDED_BACKEND_BASE = `${API_BASE}/api/v1/exchanges/extended`;
+
 type OrderbookStreamState = {
   bids: Map<number, number>;
   asks: Map<number, number>;
@@ -9,12 +12,25 @@ type OrderbookStreamState = {
   symbol: string;
 };
 
-const inferPricePrecision = (lastPrice: string | number | undefined | null): number | null => {
-  if (lastPrice === undefined || lastPrice === null) return null;
-  const str = String(lastPrice);
-  const dotIdx = str.indexOf('.');
-  if (dotIdx < 0) return 0;
-  return str.length - dotIdx - 1;
+interface BackendMarket {
+  symbol: string;
+  base_asset?: string;
+  quote_asset?: string;
+  tick_size?: string | number;
+  lot_size?: string | number;
+  raw?: Record<string, any>;
+}
+
+interface BackendMarketsResponse {
+  items?: BackendMarket[];
+}
+
+const tickSizeToPrecision = (tick: string | number | undefined): number => {
+  if (tick === undefined) return 2;
+  const text = String(tick);
+  const dot = text.indexOf(".");
+  if (dot < 0) return 0;
+  return Math.max(0, text.length - dot - 1);
 };
 
 export class ExtendedConnector extends BaseExchange {
@@ -38,21 +54,25 @@ export class ExtendedConnector extends BaseExchange {
   }
 
   async getSymbols(): Promise<SymbolInfo[]> {
-    const url = `${this.config.apiUrl}/info/markets`;
     try {
-      const response = await this.fetchJson<any>(url);
-      if (response.status !== "ok" || !Array.isArray(response.data)) {
-        return [];
-      }
-
-      return response.data.map((m: any) => ({
-        symbol: m.name,
-        full_name: `${this.name}:${m.name}`,
-        description: m.name,
-        pricePrecision: m.assetPrecision ?? inferPricePrecision(m.marketStats?.lastPrice) ?? 2,
-        minMove: 1,
-        volumePrecision: 2,
-      }));
+      const response = await this.fetchJson<BackendMarketsResponse>(
+        `${EXTENDED_BACKEND_BASE}/markets`,
+      );
+      const items = response.items || [];
+      return items
+        .filter((item) => Boolean(item.symbol))
+        .map((item) => {
+          const base = item.base_asset || item.symbol.split("-")[0] || item.symbol;
+          const quote = item.quote_asset || item.symbol.split("-")[1] || "USD";
+          return {
+            symbol: item.symbol,
+            full_name: `${this.name}:${item.symbol}`,
+            description: `${base} / ${quote}`,
+            pricePrecision: tickSizeToPrecision(item.tick_size),
+            minMove: 1,
+            volumePrecision: 2,
+          };
+        });
     } catch (error) {
       console.error(`[${this.name}] Failed to fetch symbols`, error);
       return [];
