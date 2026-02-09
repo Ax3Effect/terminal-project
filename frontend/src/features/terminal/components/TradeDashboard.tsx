@@ -251,23 +251,29 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         }
     }, [activeExchange, isInitialized]);
 
+    const warmupSymbol = useMemo(() => {
+        const pair = typeof activeTicker?.pair === 'string' ? activeTicker.pair : 'BTC-USD';
+        return pair.replace('/', '-').replace('-PERP', '');
+    }, [activeTicker?.pair]);
+
+    const exchangeWarmupKey = useMemo(
+        () => exchangeAccounts.map(ex => ex.id).sort().join('|'),
+        [exchangeAccounts],
+    );
+
     // Warm up connections
     useEffect(() => {
-        if (!activeTicker) return;
         const subs: { exchange: string; uid: string }[] = [];
-        const pair =
-            typeof activeTicker.pair === 'string' ? activeTicker.pair : 'BTC-USD';
-        const symbol = pair.replace('/', '-').replace('-PERP', '');
 
         exchangeAccounts.forEach(ex => {
-            const uid = ExtendedDatafeed.subscribeTicker(ex.id, symbol, () => { });
+            const uid = ExtendedDatafeed.subscribeTicker(ex.id, warmupSymbol, () => { });
             subs.push({ exchange: ex.id, uid });
         });
 
         return () => {
             subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
-    }, [activeTicker, exchangeAccounts]);
+    }, [warmupSymbol, exchangeWarmupKey]);
 
     const handleMarketSelect = (market: string) => {
         if (!market) return;
