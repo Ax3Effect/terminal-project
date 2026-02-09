@@ -535,6 +535,11 @@ export const TVChartContainer = ({
           line.onCancel(function () {
             handleCancelOrderRef.current(orderId);
           });
+          line.onMove(function (this: IOrderLineAdapter) {
+            const newPrice = this.getPrice();
+            const m = orderMetaRef.current.get(orderId);
+            if (m) m.price = newPrice;
+          });
         }
 
         orderLinesRef.current.set(order.id, line);

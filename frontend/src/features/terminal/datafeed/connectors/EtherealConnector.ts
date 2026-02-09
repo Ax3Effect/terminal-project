@@ -3,7 +3,13 @@ import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
 const ETHEREAL_BACKEND_BASE = `${API_BASE}/api/v1/exchanges/ethereal`;
-const POLL_INTERVAL_MS = 500;
+const ETHEREAL_WS_URL = "wss://ws.ethereal.trade/socket.io/?EIO=4&transport=websocket";
+const ETHEREAL_PRODUCTS_URL = "https://api.ethereal.trade/v1/product";
+
+const SIO_NS = "/v1/stream";
+
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_MAX_MS = 30000;
 
 interface UdfResponse {
   s: string;
@@ -33,13 +39,49 @@ interface BackendOrderbook {
   timestamp?: string | number;
 }
 
-type Stream<T> = {
-  callbacks: Map<string, (data: T) => void>;
-  intervalId: ReturnType<typeof setInterval> | null;
+interface EtherealProduct {
+  id: string;
+  ticker: string;
+  displayTicker: string;
+}
+
+interface EtherealProductsResponse {
+  data?: EtherealProduct[];
+}
+
+interface EtherealStreamState {
+  callbacks: Map<string, Function>;
+  data: any;
+}
+
+type OrderbookState = {
+  bids: Map<string, number>;
+  asks: Map<string, number>;
+  isSynced: boolean;
 };
 
 export class EtherealConnector extends BaseExchange {
-  private streams: Map<string, Stream<Orderbook | Ticker>> = new Map();
+  private ws: WebSocket | null = null;
+  private sioConnected = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogMs = 45000; // pingInterval(25s) + pingTimeout(20s)
+
+  private streams: Map<string, EtherealStreamState> = new Map();
+  private obState: Map<string, OrderbookState> = new Map();
+  private cachedOrderbooks: Map<string, Orderbook> = new Map();
+  private cachedTickers: Map<string, Ticker> = new Map();
+
+  /** canonical market ("BTC-USD") → Ethereal productId (UUID) */
+  private marketToProductId: Map<string, string> = new Map();
+  /** Ethereal productId (UUID) → canonical market ("BTC-USD") */
+  private productIdToMarket: Map<string, string> = new Map();
+  private productsPromise: Promise<void> | null = null;
+
+  /** Tracks which WS subscription types are active per market */
+  private activeWsSubs: Map<string, Set<string>> = new Map();
+
   private marketsPromise: Promise<void> | null = null;
   private marketAliasToCanonical: Map<string, string> = new Map();
   private defaultMarket = "BTC-USD";
@@ -47,6 +89,8 @@ export class EtherealConnector extends BaseExchange {
   protected mapResolutionToApi(resolution: string): string {
     return resolution;
   }
+
+  // ─── Symbol helpers ───────────────────────────────────────────────
 
   private cleanupSymbol(symbol: string): string {
     const raw = String(symbol || "").trim().toUpperCase();
@@ -122,6 +166,30 @@ export class EtherealConnector extends BaseExchange {
     await this.marketsPromise;
   }
 
+  private async ensureProductsLoaded(): Promise<void> {
+    if (this.marketToProductId.size > 0) return;
+    if (!this.productsPromise) {
+      this.productsPromise = (async () => {
+        try {
+          const response = await this.fetchJson<EtherealProductsResponse>(
+            ETHEREAL_PRODUCTS_URL,
+          );
+          for (const product of response.data || []) {
+            if (!product.id || !product.displayTicker) continue;
+            const canonical = this.canonicalFromSymbol(product.displayTicker);
+            this.marketToProductId.set(canonical, product.id);
+            this.productIdToMarket.set(product.id, canonical);
+          }
+        } catch (error) {
+          console.error(`[${this.name}] Failed to load products`, error);
+        }
+      })().finally(() => {
+        this.productsPromise = null;
+      });
+    }
+    await this.productsPromise;
+  }
+
   private normalizeSymbol(symbol: string): string {
     const byAlias = this.marketAliasToCanonical.get(this.aliasKey(symbol));
     if (byAlias) return byAlias;
@@ -141,6 +209,303 @@ export class EtherealConnector extends BaseExchange {
     if (dot < 0) return 0;
     return Math.max(0, text.length - dot - 1);
   }
+
+  // ─── Engine.IO / Socket.IO protocol ───────────────────────────────
+  // EIO v4 packets: 0=open, 2=ping, 3=pong, 4=message
+  // SIO packets (after "4"): 0=CONNECT, 2=EVENT
+  // Events: 42["subscribe",{type,productId}]  42["BookDepth",{...}]
+
+  private connectWs(): void {
+    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+      return;
+    }
+
+    console.log(`[${this.name}] Connecting WS (Socket.IO)`);
+    const ws = new WebSocket(ETHEREAL_WS_URL);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      console.log(`[${this.name}] WS transport open`);
+    };
+
+    ws.onmessage = (event) => {
+      const raw = String(event.data);
+      if (!raw) return;
+      this.resetWatchdog();
+      const packetType = raw[0];
+
+      if (packetType === "0") {
+        // Engine.IO OPEN — parse ping config for watchdog
+        this.reconnectAttempts = 0;
+        try {
+          const p = JSON.parse(raw.slice(1));
+          this.watchdogMs = (p.pingInterval || 25000) + (p.pingTimeout || 20000);
+        } catch { /* keep default */ }
+        ws.send(`40${SIO_NS},`); // Connect to SIO namespace
+        return;
+      }
+      if (packetType === "2") { ws.send("3"); return; } // PING→PONG
+      if (packetType === "3") return; // PONG (ignore)
+      if (packetType === "4") {
+        this.handleSioPacket(raw.slice(1));
+        return;
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error(`[${this.name}] WS error`, error);
+    };
+
+    ws.onclose = () => {
+      console.log(`[${this.name}] WS closed`);
+      this.clearWatchdog();
+      this.sioConnected = false;
+      this.ws = null;
+      if (this.activeWsSubs.size > 0) {
+        this.scheduleReconnect();
+      }
+    };
+  }
+
+  /** Reset watchdog — connection is alive. If no message within watchdogMs, force reconnect. */
+  private resetWatchdog(): void {
+    this.clearWatchdog();
+    this.watchdogTimer = setTimeout(() => {
+      console.warn(`[${this.name}] Watchdog timeout — no data for ${this.watchdogMs}ms, reconnecting`);
+      if (this.ws) {
+        this.ws.onclose = null;
+        this.ws.close();
+        this.ws = null;
+      }
+      this.sioConnected = false;
+      if (this.activeWsSubs.size > 0) {
+        this.scheduleReconnect();
+      }
+    }, this.watchdogMs);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  private handleSioPacket(sioData: string): void {
+    if (!sioData) return;
+    const sioType = sioData[0];
+    // Strip namespace prefix: "0/v1/stream,{...}" → "{...}"
+    const afterType = sioData.slice(1);
+    const commaIdx = afterType.indexOf(",");
+    const payload = commaIdx >= 0 ? afterType.slice(commaIdx + 1) : afterType;
+
+    if (sioType === "0") {
+      this.sioConnected = true;
+      console.log(`[${this.name}] Socket.IO connected`);
+      this.resubscribeAll();
+      return;
+    }
+    if (sioType === "2") {
+      try {
+        const arr = JSON.parse(payload);
+        if (Array.isArray(arr) && arr.length >= 2) {
+          this.handleSioEvent(arr[0], arr[1]);
+        }
+      } catch (error) {
+        console.error(`[${this.name}] SIO parse error`, error);
+      }
+    }
+  }
+
+  private handleSioEvent(eventName: string, data: any): void {
+    if (eventName === "BookDepth") {
+      this.handleBookDepth(data);
+    } else if (eventName === "MarketPrice") {
+      this.handleMarketPriceEvent(data);
+    }
+  }
+
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer) return;
+    const delay = Math.min(
+      RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempts),
+      RECONNECT_MAX_MS,
+    );
+    this.reconnectAttempts++;
+    console.log(`[${this.name}] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectWs();
+    }, delay);
+  }
+
+  /** Send a Socket.IO event: 42["eventName", data] */
+  private sioEmit(eventName: string, data: any): void {
+    const payload = `42${SIO_NS},${JSON.stringify([eventName, data])}`;
+    if (this.ws && this.sioConnected) {
+      this.ws.send(payload);
+    } else {
+      this.connectWs();
+    }
+  }
+
+  private resubscribeAll(): void {
+    for (const [market, types] of this.activeWsSubs) {
+      const productId = this.marketToProductId.get(market);
+      if (!productId) continue;
+      for (const type of types) {
+        this.sioEmit("subscribe", { type, productId });
+      }
+    }
+  }
+
+  private addWsSub(market: string, type: string): void {
+    let types = this.activeWsSubs.get(market);
+    if (!types) {
+      types = new Set();
+      this.activeWsSubs.set(market, types);
+    }
+    if (!types.has(type)) {
+      types.add(type);
+      const productId = this.marketToProductId.get(market);
+      if (productId) {
+        this.sioEmit("subscribe", { type, productId });
+      }
+    }
+  }
+
+  private removeWsSub(market: string, type: string): void {
+    const types = this.activeWsSubs.get(market);
+    if (!types) return;
+    types.delete(type);
+    const productId = this.marketToProductId.get(market);
+    if (productId) {
+      this.sioEmit("unsubscribe", { type, productId });
+    }
+    if (types.size === 0) {
+      this.activeWsSubs.delete(market);
+    }
+    if (this.activeWsSubs.size === 0) {
+      this.closeWs();
+    }
+  }
+
+  private closeWs(): void {
+    this.clearWatchdog();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+
+      this.sioConnected = false;
+    }
+  }
+
+  // ─── WS message handling ──────────────────────────────────────────
+
+  private handleBookDepth(data: any): void {
+    const productId = data?.productId || data?.product_id;
+    if (!productId) return;
+    const market = this.productIdToMarket.get(productId);
+    if (!market) return;
+
+    let state = this.obState.get(market);
+    if (!state) {
+      state = { bids: new Map(), asks: new Map(), isSynced: false };
+      this.obState.set(market, state);
+    }
+
+    const parseSide = (entries: any[]): Array<[string, number]> => {
+      if (!Array.isArray(entries)) return [];
+      return entries.map((e) => {
+        if (Array.isArray(e)) return [String(e[0]), Number(e[1])] as [string, number];
+        const px = String(e.px ?? e.price ?? e.p ?? "0");
+        const qty = Number(e.qty ?? e.size ?? e.quantity ?? e.q ?? 0);
+        return [px, qty] as [string, number];
+      });
+    };
+
+    const bidEntries = parseSide(data.bids || data.b || []);
+    const askEntries = parseSide(data.asks || data.a || []);
+
+    if (!state.isSynced) {
+      state.bids.clear();
+      state.asks.clear();
+      for (const [px, qty] of bidEntries) {
+        if (qty > 0) state.bids.set(px, qty);
+      }
+      for (const [px, qty] of askEntries) {
+        if (qty > 0) state.asks.set(px, qty);
+      }
+      state.isSynced = true;
+    } else {
+      for (const [px, qty] of bidEntries) {
+        if (qty <= 0) state.bids.delete(px);
+        else state.bids.set(px, qty);
+      }
+      for (const [px, qty] of askEntries) {
+        if (qty <= 0) state.asks.delete(px);
+        else state.asks.set(px, qty);
+      }
+    }
+
+    const sortedBids = Array.from(state.bids.entries())
+      .map(([px, qty]) => ({ price: Number(px), size: qty }))
+      .sort((a, b) => b.price - a.price);
+
+    const sortedAsks = Array.from(state.asks.entries())
+      .map(([px, qty]) => ({ price: Number(px), size: qty }))
+      .sort((a, b) => a.price - b.price);
+
+    const orderbook: Orderbook = {
+      symbol: market,
+      timestamp: Date.now(),
+      bids: sortedBids,
+      asks: sortedAsks,
+    };
+
+    this.cachedOrderbooks.set(market, orderbook);
+
+    const streamId = `ob:${market}`;
+    const stream = this.streams.get(streamId);
+    if (stream) {
+      stream.data = orderbook;
+      stream.callbacks.forEach((cb) => cb(orderbook));
+    }
+  }
+
+  private handleMarketPriceEvent(data: any): void {
+    const productId = data?.productId || data?.product_id;
+    if (!productId) return;
+    const market = this.productIdToMarket.get(productId);
+    if (!market) return;
+
+    const bidPx = Number(data.bidPx ?? data.bid ?? 0);
+    const askPx = Number(data.askPx ?? data.ask ?? 0);
+    const midPrice = bidPx > 0 && askPx > 0 ? (bidPx + askPx) / 2 : (bidPx || askPx || 0);
+
+    const ticker: Ticker = {
+      symbol: market,
+      lastPrice: midPrice,
+      midPrice: midPrice || undefined,
+    };
+
+    this.cachedTickers.set(market, ticker);
+
+    const streamId = `ticker:${market}`;
+    const stream = this.streams.get(streamId);
+    if (stream) {
+      stream.data = ticker;
+      stream.callbacks.forEach((cb) => cb(ticker));
+    }
+  }
+
+  // ─── Public API ───────────────────────────────────────────────────
 
   async getSymbols(): Promise<SymbolInfo[]> {
     await this.ensureMarketsLoaded();
@@ -223,6 +588,12 @@ export class EtherealConnector extends BaseExchange {
   async getOrderbook(symbol: string): Promise<Orderbook> {
     await this.ensureMarketsLoaded();
     const market = this.normalizeSymbol(symbol);
+
+    // Return cached WS data if available
+    const cached = this.cachedOrderbooks.get(market);
+    if (cached) return cached;
+
+    // Fallback to HTTP
     const url = `${ETHEREAL_BACKEND_BASE}/markets/${encodeURIComponent(market)}/orderbook?depth=30`;
     try {
       const data = await this.fetchJson<BackendOrderbook>(url);
@@ -253,6 +624,12 @@ export class EtherealConnector extends BaseExchange {
   async getTicker(symbol: string): Promise<Ticker> {
     await this.ensureMarketsLoaded();
     const market = this.normalizeSymbol(symbol);
+
+    // Return cached WS ticker if available
+    const cached = this.cachedTickers.get(market);
+    if (cached) return cached;
+
+    // Fallback: derive from orderbook
     const orderbook = await this.getOrderbook(market);
     const bestBid = orderbook.bids[0]?.price ?? 0;
     const bestAsk = orderbook.asks[0]?.price ?? 0;
@@ -265,41 +642,92 @@ export class EtherealConnector extends BaseExchange {
     };
   }
 
-  subscribeCandles(
-    _symbol: string,
-    _resolution: string,
-    _onTick: (data: Bar) => void,
-  ): string {
-    return "ethereal-candle-stub";
+  private resolutionToMs(resolution: string): number {
+    const r = resolution.toUpperCase();
+    if (r === "1D" || r === "D") return 86400000;
+    if (r === "1W" || r === "W") return 604800000;
+    if (r === "1M" || r === "M") return 2592000000;
+    const num = parseInt(r, 10);
+    if (Number.isNaN(num) || num <= 0) return 60000;
+    return num * 60000;
   }
 
-  private subscribeWithPolling<T extends Orderbook | Ticker>(
-    streamId: string,
-    uid: string,
-    poll: () => Promise<T>,
-    onUpdate: (data: T) => void,
+  private barStart(time: number, intervalMs: number): number {
+    return Math.floor(time / intervalMs) * intervalMs;
+  }
+
+  subscribeCandles(
+    symbol: string,
+    resolution: string,
+    onTick: (data: Bar) => void,
   ): string {
-    let stream = this.streams.get(streamId) as Stream<T> | undefined;
+    const market = this.normalizeSymbol(symbol);
+    const uid = Math.random().toString(36).slice(2);
+    const streamId = `candle:${market}:${resolution}`;
+    const intervalMs = this.resolutionToMs(resolution);
+
+    let stream = this.streams.get(streamId);
     if (!stream) {
-      stream = { callbacks: new Map(), intervalId: null };
-      this.streams.set(streamId, stream as Stream<Orderbook | Ticker>);
+      stream = { callbacks: new Map(), data: null };
+      this.streams.set(streamId, stream);
 
-      const runPoll = async () => {
-        try {
-          const data = await poll();
-          stream?.callbacks.forEach((cb) => cb(data));
-        } catch (error) {
-          console.error(`[${this.name}] Polling error for ${streamId}`, error);
+      let currentBar: Bar | null = null;
+
+      // Seed with the latest historical bar
+      const now = Math.floor(Date.now() / 1000);
+      this.getBars(market, resolution, now - 300, now).then((bars) => {
+        if (bars.length > 0) {
+          currentBar = { ...bars[bars.length - 1] };
+          const s = this.streams.get(streamId);
+          if (s) { s.data = currentBar; s.callbacks.forEach((cb) => cb(currentBar!)); }
         }
-      };
+      });
 
-      void runPoll();
-      stream.intervalId = setInterval(() => {
-        void runPoll();
-      }, POLL_INTERVAL_MS);
+      // Use orderbook WS mid-price to update the current bar in real-time
+      const obSubId = this.subscribeOrderbook(market, (ob) => {
+        const bestBid = ob.bids[0]?.price ?? 0;
+        const bestAsk = ob.asks[0]?.price ?? 0;
+        const price = bestBid > 0 && bestAsk > 0 ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk);
+        if (!price || price <= 0) return;
+        const barTime = this.barStart(Date.now(), intervalMs);
+
+        if (!currentBar || barTime > currentBar.time) {
+          // New candle period
+          currentBar = { time: barTime, open: price, high: price, low: price, close: price };
+        } else {
+          currentBar.close = price;
+          if (price > currentBar.high) currentBar.high = price;
+          if (price < currentBar.low) currentBar.low = price;
+        }
+
+        const s = this.streams.get(streamId);
+        if (s) { s.data = currentBar; s.callbacks.forEach((cb) => cb(currentBar!)); }
+      });
+
+      // Poll for confirmed bars at each interval boundary
+      const pollTimer = setInterval(() => {
+        const nowSec = Math.floor(Date.now() / 1000);
+        this.getBars(market, resolution, nowSec - Math.ceil(intervalMs / 1000) * 2, nowSec).then((bars) => {
+          if (bars.length > 0) {
+            const latest = bars[bars.length - 1];
+            const barTime = this.barStart(Date.now(), intervalMs);
+            // Emit confirmed bars (previous period)
+            if (latest.time < barTime) {
+              const s = this.streams.get(streamId);
+              if (s) s.callbacks.forEach((cb) => cb(latest));
+            }
+          }
+        });
+      }, intervalMs);
+
+      // Store cleanup refs on the stream
+      (stream as any)._obSubId = obSubId;
+      (stream as any)._pollTimer = pollTimer;
+    } else if (stream.data) {
+      setTimeout(() => onTick(stream!.data), 0);
     }
 
-    stream.callbacks.set(uid, onUpdate);
+    stream.callbacks.set(uid, onTick);
     return `${streamId}::${uid}`;
   }
 
@@ -310,7 +738,18 @@ export class EtherealConnector extends BaseExchange {
     const market = this.normalizeSymbol(symbol);
     const uid = Math.random().toString(36).slice(2);
     const streamId = `ob:${market}`;
-    return this.subscribeWithPolling(streamId, uid, () => this.getOrderbook(market), onUpdate);
+
+    let stream = this.streams.get(streamId);
+    if (!stream) {
+      stream = { callbacks: new Map(), data: null };
+      this.streams.set(streamId, stream);
+      this.ensureProductsLoaded().then(() => this.addWsSub(market, "BookDepth"));
+    } else if (stream.data) {
+      setTimeout(() => onUpdate(stream!.data), 0);
+    }
+
+    stream.callbacks.set(uid, onUpdate);
+    return `${streamId}::${uid}`;
   }
 
   subscribeTicker(
@@ -320,7 +759,18 @@ export class EtherealConnector extends BaseExchange {
     const market = this.normalizeSymbol(symbol);
     const uid = Math.random().toString(36).slice(2);
     const streamId = `ticker:${market}`;
-    return this.subscribeWithPolling(streamId, uid, () => this.getTicker(market), onUpdate);
+
+    let stream = this.streams.get(streamId);
+    if (!stream) {
+      stream = { callbacks: new Map(), data: null };
+      this.streams.set(streamId, stream);
+      this.ensureProductsLoaded().then(() => this.addWsSub(market, "MarketPrice"));
+    } else if (stream.data) {
+      setTimeout(() => onUpdate(stream!.data), 0);
+    }
+
+    stream.callbacks.set(uid, onUpdate);
+    return `${streamId}::${uid}`;
   }
 
   unsubscribe(uid: string): void {
@@ -329,11 +779,28 @@ export class EtherealConnector extends BaseExchange {
     const stream = this.streams.get(streamId);
     if (!stream) return;
     stream.callbacks.delete(callbackId);
+
     if (stream.callbacks.size === 0) {
-      if (stream.intervalId) {
-        clearInterval(stream.intervalId);
-      }
       this.streams.delete(streamId);
+
+      // Determine the market and WS type from the streamId
+      const colonIdx = streamId.indexOf(":");
+      const prefix = streamId.slice(0, colonIdx);
+      const market = streamId.slice(colonIdx + 1);
+
+      if (prefix === "ob") {
+        this.removeWsSub(market, "BookDepth");
+        this.obState.delete(market);
+        this.cachedOrderbooks.delete(market);
+      } else if (prefix === "ticker") {
+        this.removeWsSub(market, "MarketPrice");
+        this.cachedTickers.delete(market);
+      } else if (prefix === "candle") {
+        const obSubId = (stream as any)?._obSubId;
+        const pollTimer = (stream as any)?._pollTimer;
+        if (obSubId) this.unsubscribe(obSubId);
+        if (pollTimer) clearInterval(pollTimer);
+      }
     }
   }
 }
