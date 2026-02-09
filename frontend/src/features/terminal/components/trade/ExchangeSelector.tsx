@@ -23,6 +23,7 @@ interface ExchangeSelectorProps {
     fundingMode?: boolean;
     onFundingModeChange?: (enabled: boolean) => void;
     elevated?: boolean;
+    onTabModeChange?: (enabled: boolean) => void;
 }
 
 const STORAGE_KEY = 'terminal:visibleExchangeIds';
@@ -36,6 +37,7 @@ const ExchangeSelector = ({
     fundingMode: fundingModeProp,
     onFundingModeChange,
     elevated,
+    onTabModeChange,
 }: ExchangeSelectorProps) => {
     const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(() => {
         try {
@@ -343,6 +345,27 @@ const ExchangeSelector = ({
                                                     </div>
                                                 </DropdownMenuCheckboxItem>
                                             ))}
+                                        </DropdownMenuGroup>
+                                    </>
+                                )}
+
+                                {/* Tab Mode */}
+                                {onTabModeChange && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuLabel className="text-2xs text-muted-foreground uppercase">Mode</DropdownMenuLabel>
+                                            <DropdownMenuCheckboxItem
+                                                checked={false}
+                                                onCheckedChange={() => onTabModeChange(true)}
+                                                onSelect={(e) => e.preventDefault()}
+                                                className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
+                                            >
+                                                <div className="flex flex-col gap-0.5">
+                                                    <span>Tab Mode</span>
+                                                    <span className="text-3xs text-muted-foreground">Multiple exchanges in tabs</span>
+                                                </div>
+                                            </DropdownMenuCheckboxItem>
                                         </DropdownMenuGroup>
                                     </>
                                 )}

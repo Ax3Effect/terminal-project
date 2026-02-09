@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import MarketSelector from './MarketSelector';
 import ExchangeSelector from './ExchangeSelector';
+import TabBar from './TabBar';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker, Orderbook } from '../../datafeed/types';
-import type { ExchangeAccount } from '../../types/types';
+import type { ExchangeAccount, TerminalTab, ExchangeCredential } from '../../types/types';
 import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
 // Map symbol to CryptoLogos.cc slug
@@ -73,6 +74,17 @@ interface TradeHeaderProps {
     arbitragePrices?: Map<string, ArbitragePrice>;
     arbitrageFunding?: Map<string, { rateA: number; rateB: number; diff: number; arb: number }>;
     arbPricesLoading?: boolean;
+    // Tab mode props
+    tabMode?: boolean;
+    onTabModeEnable?: () => void;
+    onTabModeDisable?: () => void;
+    tabs?: TerminalTab[];
+    activeTabId?: string;
+    switchTab?: (tabId: string) => void;
+    closeTab?: (tabId: string) => void;
+    addTab?: (exchangeId: string, credentialId: string | null) => void;
+    allCredentials?: ExchangeCredential[];
+    credentialsLoading?: boolean;
 }
 
 const TradeHeader = ({
@@ -91,6 +103,16 @@ const TradeHeader = ({
     arbitragePrices,
     arbitrageFunding,
     arbPricesLoading,
+    tabMode,
+    onTabModeEnable,
+    onTabModeDisable,
+    tabs,
+    activeTabId,
+    switchTab,
+    closeTab,
+    addTab,
+    allCredentials,
+    credentialsLoading,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -235,16 +257,40 @@ const TradeHeader = ({
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            <ExchangeSelector
-                activeExchange={activeExchange}
-                setActiveExchange={setActiveExchange}
-                exchangeAccounts={exchangeAccounts}
-                arbitrageMode={arbitrageMode}
-                onArbitrageModeChange={onArbitrageModeChange}
-                fundingMode={fundingMode}
-                onFundingModeChange={onFundingModeChange}
-                elevated={tickerDropdownOpen}
-            />
+            {tabMode && tabs && activeTabId && switchTab && closeTab && addTab ? (
+                <TabBar
+                    tabs={tabs}
+                    activeTabId={activeTabId}
+                    switchTab={switchTab}
+                    closeTab={closeTab}
+                    addTab={addTab}
+                    exchangeAccounts={exchangeAccounts}
+                    allCredentials={allCredentials ?? []}
+                    credentialsLoading={credentialsLoading ?? false}
+                    arbitrageMode={arbitrageMode}
+                    onArbitrageModeChange={onArbitrageModeChange}
+                    fundingMode={fundingMode}
+                    onFundingModeChange={onFundingModeChange}
+                    onTabModeChange={(enabled) => {
+                        if (!enabled && onTabModeDisable) onTabModeDisable();
+                    }}
+                    elevated={tickerDropdownOpen}
+                />
+            ) : (
+                <ExchangeSelector
+                    activeExchange={activeExchange}
+                    setActiveExchange={setActiveExchange}
+                    exchangeAccounts={exchangeAccounts}
+                    arbitrageMode={arbitrageMode}
+                    onArbitrageModeChange={onArbitrageModeChange}
+                    fundingMode={fundingMode}
+                    onFundingModeChange={onFundingModeChange}
+                    elevated={tickerDropdownOpen}
+                    onTabModeChange={(enabled) => {
+                        if (enabled && onTabModeEnable) onTabModeEnable();
+                    }}
+                />
+            )}
 
             {/* --- Info Header --- */}
             <div className="w-full bg-card border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">

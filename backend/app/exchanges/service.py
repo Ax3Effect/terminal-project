@@ -17,6 +17,9 @@ from app.exchanges.types import (
 )
 from app.models import ExchangeCredential
 
+# Global connector cache for connection reuse
+_CONNECTOR_CACHE: dict[str, ExchangeConnector] = {}
+
 
 class ExchangeService:
     def list_exchanges(self) -> list[str]:
@@ -24,12 +27,13 @@ class ExchangeService:
 
     @asynccontextmanager
     async def connector(self, name: str) -> AsyncIterator[ExchangeConnector]:
-        connector = get_connector_from_settings(name)
-        await connector.connect()
-        try:
-            yield connector
-        finally:
-            await connector.close()
+        """Get a connector with connection pooling - reuses existing connections."""
+        if name not in _CONNECTOR_CACHE:
+            connector = get_connector_from_settings(name)
+            await connector.connect()
+            _CONNECTOR_CACHE[name] = connector
+        yield _CONNECTOR_CACHE[name]
+        # Don't close - keep connection alive for reuse
 
     def _build_credentials(
         self, exchange_slug: str, credential: ExchangeCredential

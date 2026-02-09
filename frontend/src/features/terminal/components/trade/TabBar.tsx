@@ -1,0 +1,312 @@
+import { useState, useEffect } from 'react';
+import { Plus, X, Settings } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuCheckboxItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import type { ExchangeAccount } from '../../types/types';
+import type { TerminalTab, ExchangeCredential } from '../../types/types';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+
+interface TabBarProps {
+    tabs: TerminalTab[];
+    activeTabId: string;
+    switchTab: (tabId: string) => void;
+    closeTab: (tabId: string) => void;
+    addTab: (exchangeId: string, credentialId: string | null) => void;
+    exchangeAccounts: ExchangeAccount[];
+    allCredentials: ExchangeCredential[];
+    credentialsLoading: boolean;
+    // Right-side controls (same as ExchangeSelector)
+    arbitrageMode?: boolean;
+    onArbitrageModeChange?: (enabled: boolean, selectedExchanges: ExchangeAccount[]) => void;
+    fundingMode?: boolean;
+    onFundingModeChange?: (enabled: boolean) => void;
+    // Tab mode toggle
+    onTabModeChange: (enabled: boolean) => void;
+    elevated?: boolean;
+}
+
+const TabBar = ({
+    tabs,
+    activeTabId,
+    switchTab,
+    closeTab,
+    addTab,
+    exchangeAccounts,
+    allCredentials,
+    credentialsLoading,
+    arbitrageMode,
+    onArbitrageModeChange,
+    fundingMode,
+    onFundingModeChange,
+    onTabModeChange,
+    elevated,
+}: TabBarProps) => {
+    const [popoverOpen, setPopoverOpen] = useState(false);
+    const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
+    const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
+
+    // Keyboard shortcuts: Alt/Cmd + 1-9 switch tabs
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            const modifierPressed = isMac ? (e.metaKey && !e.altKey) : (e.altKey && !e.metaKey);
+            if (modifierPressed && !e.ctrlKey && !e.shiftKey) {
+                const key = parseInt(e.key);
+                if (!isNaN(key) && key > 0 && key <= 9) {
+                    const targetIndex = key - 1;
+                    if (tabs[targetIndex]) {
+                        e.preventDefault();
+                        switchTab(tabs[targetIndex].id);
+                    }
+                }
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [tabs, switchTab]);
+
+    const handlePopoverOpenChange = (open: boolean) => {
+        setPopoverOpen(open);
+        if (open) {
+            setPopoverStep('exchange');
+            setSelectedExchangeId(null);
+        }
+    };
+
+    const handleExchangeSelect = (exchangeId: string) => {
+        const exchangeCreds = allCredentials.filter((c) => c.exchange_slug === exchangeId);
+        if (exchangeCreds.length === 0) {
+            // No credentials — create tab as view-only
+            addTab(exchangeId, null);
+            setPopoverOpen(false);
+            return;
+        }
+        setSelectedExchangeId(exchangeId);
+        setPopoverStep('credential');
+    };
+
+    const handleCredentialSelect = (credentialId: string | null) => {
+        if (selectedExchangeId) {
+            addTab(selectedExchangeId, credentialId);
+        }
+        setPopoverOpen(false);
+    };
+
+    const exchangeCredsForSelected = selectedExchangeId
+        ? allCredentials.filter((c) => c.exchange_slug === selectedExchangeId)
+        : [];
+
+    const getExchangeAccount = (exchangeId: string) =>
+        exchangeAccounts.find((e) => e.id === exchangeId);
+
+    return (
+        <div className={`w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative ${elevated ? 'z-[50]' : 'z-[30]'}`}>
+            {/* Tabs + New Tab button */}
+            <div className="flex items-center h-full overflow-x-auto no-scrollbar">
+                {/* Keyboard Shortcut Prefix */}
+                <div className="flex items-center h-full px-3 shrink-0">
+                    <kbd
+                        className="px-1.5 py-0.5 border border-border-subtle rounded text-2xs font-medium cursor-help"
+                        style={{ backgroundColor: '#2e2e2e38', color: '#3d3d3d' }}
+                        title={`Switch tabs\n${isMac ? '⌘' : 'Alt'} + number to switch`}
+                    >
+                        {isMac ? '⌘' : 'Alt+'}
+                    </kbd>
+                </div>
+
+                {tabs.map((tab, index) => {
+                    const isActive = tab.id === activeTabId;
+                    const ex = getExchangeAccount(tab.exchangeId);
+                    return (
+                        <button
+                            key={tab.id}
+                            onClick={() => switchTab(tab.id)}
+                            className={`flex items-center gap-2 px-3 h-full transition-all duration-200 group/tab focus:ring-0 focus:outline-none focus-visible:ring-0 shrink-0 ${
+                                isActive
+                                    ? 'bg-secondary text-foreground'
+                                    : 'bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            <img
+                                src={ex?.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
+                                alt={tab.label}
+                                className={`w-4 h-4 object-contain transition-opacity ${isActive ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
+                            />
+                            <span className="text-2xs font-semibold tracking-wide whitespace-nowrap">
+                                {tab.label}
+                            </span>
+                            {/* Keyboard number badge */}
+                            {index < 9 && (
+                                <kbd
+                                    className={`min-w-[18px] h-[18px] flex items-center justify-center border rounded text-3xs font-medium tabular-nums transition-all ${
+                                        isActive
+                                            ? 'bg-accent border-border-subtle text-[#9d9d9d]'
+                                            : 'border-transparent text-[#3d3d3d] group-hover/tab:border-border-subtle group-hover/tab:text-muted-foreground'
+                                    }`}
+                                    style={isActive ? undefined : { backgroundColor: '#2e2e2e38' }}
+                                >
+                                    {index + 1}
+                                </kbd>
+                            )}
+                            {/* Close X — hidden when only 1 tab */}
+                            {tabs.length > 1 && (
+                                <span
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        closeTab(tab.id);
+                                    }}
+                                    className={`ml-0.5 p-0.5 rounded transition-colors ${
+                                        isActive
+                                            ? 'text-muted-foreground hover:text-foreground opacity-100'
+                                            : 'text-muted-foreground hover:text-foreground opacity-0 group-hover/tab:opacity-100'
+                                    }`}
+                                >
+                                    <X className="w-3 h-3" />
+                                </span>
+                            )}
+                        </button>
+                    );
+                })}
+
+                {/* + New Tab */}
+                <Popover open={popoverOpen} onOpenChange={handlePopoverOpenChange}>
+                    <PopoverTrigger asChild>
+                        <button className="flex items-center gap-1.5 px-3 h-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0 focus:ring-0 focus:outline-none focus-visible:ring-0">
+                            <Plus className="w-3.5 h-3.5" />
+                            <span className="text-2xs font-medium whitespace-nowrap">New Tab</span>
+                        </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-[240px] p-0 border-border">
+                        {popoverStep === 'exchange' ? (
+                            <div className="py-2">
+                                <div className="px-3 pb-2">
+                                    <span className="text-2xs font-semibold text-muted-foreground uppercase">Select Exchange</span>
+                                </div>
+                                {exchangeAccounts.map((ex) => (
+                                    <button
+                                        key={ex.id}
+                                        onClick={() => handleExchangeSelect(ex.id)}
+                                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-accent transition-colors"
+                                    >
+                                        <img
+                                            src={ex.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
+                                            alt={ex.name}
+                                            className="w-4 h-4 object-contain"
+                                        />
+                                        <span className="font-medium">{ex.name}</span>
+                                        {ex.status === 'connected' && (
+                                            <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)] ml-auto" />
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="py-2">
+                                <button
+                                    onClick={() => setPopoverStep('exchange')}
+                                    className="flex items-center gap-1.5 px-3 pb-2 text-2xs text-muted-foreground hover:text-foreground transition-colors"
+                                >
+                                    ← Back
+                                </button>
+                                <div className="px-3 pb-2">
+                                    <span className="text-2xs font-semibold text-muted-foreground uppercase">Select Credential</span>
+                                </div>
+                                {credentialsLoading ? (
+                                    <div className="px-3 py-2 text-2xs text-muted-foreground">Loading...</div>
+                                ) : (
+                                    <>
+                                        {exchangeCredsForSelected.map((cred) => (
+                                            <button
+                                                key={cred.id}
+                                                onClick={() => handleCredentialSelect(cred.id)}
+                                                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-accent transition-colors"
+                                            >
+                                                <span className="font-medium">{cred.label || cred.api_key_hint || 'API Key'}</span>
+                                            </button>
+                                        ))}
+                                        <button
+                                            onClick={() => handleCredentialSelect(null)}
+                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+                                        >
+                                            <span className="font-medium">View only (no key)</span>
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                    </PopoverContent>
+                </Popover>
+            </div>
+
+            {/* Right side: FUNDING + ARBITRAGE + Settings */}
+            <div className="flex items-center h-full">
+                {/* Funding toggle - only when arbitrage is on */}
+                {arbitrageMode && (
+                    <div className="flex items-center h-full border-l border-border px-3">
+                        <label className="flex items-center gap-2 cursor-pointer group select-none">
+                            <Checkbox
+                                checked={fundingMode}
+                                onCheckedChange={(checked) => onFundingModeChange?.(Boolean(checked))}
+                                className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                            />
+                            <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">FUNDING</span>
+                        </label>
+                    </div>
+                )}
+
+                {/* Arbitrage Mode Toggle */}
+                <div className="flex items-center h-full border-l border-border px-3">
+                    <label className="flex items-center gap-2 cursor-pointer group select-none">
+                        <Checkbox
+                            checked={arbitrageMode}
+                            onCheckedChange={(checked) => {
+                                const enabled = Boolean(checked);
+                                // In tab mode, just pass through the toggle
+                                onArbitrageModeChange?.(enabled, []);
+                            }}
+                            className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-accent-yellow data-[state=checked]:border-transparent text-black"
+                        />
+                        <span className="text-2xs font-semibold whitespace-nowrap text-muted-foreground group-hover:text-foreground">ARBITRAGE</span>
+                    </label>
+                </div>
+
+                {/* Settings Gear */}
+                <div className="flex items-center h-full border-l border-border px-2">
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button className="p-1.5 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground data-[state=open]:text-foreground focus:ring-0 focus:outline-none focus-visible:ring-0">
+                                <Settings className="w-4 h-4" />
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-[220px] border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0">
+                            <DropdownMenuGroup>
+                                <DropdownMenuLabel className="text-2xs text-primary uppercase">Mode</DropdownMenuLabel>
+                                <DropdownMenuCheckboxItem
+                                    checked={true}
+                                    onCheckedChange={() => onTabModeChange(false)}
+                                    onSelect={(e) => e.preventDefault()}
+                                    className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
+                                >
+                                    <div className="flex flex-col gap-0.5">
+                                        <span>Tab Mode</span>
+                                        <span className="text-3xs text-muted-foreground">Multiple exchanges in tabs</span>
+                                    </div>
+                                </DropdownMenuCheckboxItem>
+                            </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default TabBar;

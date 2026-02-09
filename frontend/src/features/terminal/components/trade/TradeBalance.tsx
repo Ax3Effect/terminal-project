@@ -9,6 +9,7 @@ interface TradeBalanceProps {
     selectedCredentialId?: string | null;
     onCredentialChange?: (credentialId: string | null) => void;
     streamConnected?: boolean;
+    tabMode?: boolean;
 }
 
 interface ExchangeCredential {
@@ -64,6 +65,7 @@ const TradeBalance = ({
     selectedCredentialId,
     onCredentialChange,
     streamConnected = false,
+    tabMode = false,
 }: TradeBalanceProps) => {
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [internalCredentialId, setInternalCredentialId] = useState<string | null>(null);
@@ -221,52 +223,61 @@ const TradeBalance = ({
             {/* Header Row with Selector */}
             <div className="flex justify-between items-center mb-4">
                 <span className="text-2xs font-medium text-muted-foreground">Account</span>
-                <div className="relative">
-                    <button
-                        onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                        className="h-7 flex items-center gap-1.5 bg-accent hover:bg-accentAlt border border-border rounded-lg px-2 py-1 transition-colors group"
-                    >
-                        <span className="text-2xs font-medium text-white group-hover:text-primary transition-colors">
+                {tabMode ? (
+                    /* Read-only label when tab mode is active */
+                    <div className="h-7 flex items-center gap-1.5 bg-accent border border-border rounded-lg px-2 py-1">
+                        <span className="text-2xs font-medium text-white">
                             {accountPrefix}:{selectedLabel}
                         </span>
-                        <ChevronsUpDown className="w-2.5 h-2.5 text-muted-foreground group-hover:text-foreground" />
-                    </button>
+                    </div>
+                ) : (
+                    <div className="relative">
+                        <button
+                            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                            className="h-7 flex items-center gap-1.5 bg-accent hover:bg-accentAlt border border-border rounded-lg px-2 py-1 transition-colors group"
+                        >
+                            <span className="text-2xs font-medium text-white group-hover:text-primary transition-colors">
+                                {accountPrefix}:{selectedLabel}
+                            </span>
+                            <ChevronsUpDown className="w-2.5 h-2.5 text-muted-foreground group-hover:text-foreground" />
+                        </button>
 
-                    {/* Dropdown */}
-                    {isDropdownOpen && (
-                        <>
-                            <div
-                                className="fixed inset-0 z-40"
-                                onClick={() => setIsDropdownOpen(false)}
-                            />
-                            <div className="absolute right-0 top-full mt-1 w-48 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 animate-in fade-in slide-in-from-top-2 duration-150">
-                                {exchangeCredentials.length === 0 && (
-                                    <div className="px-3 py-2 text-2xs text-muted-foreground">
-                                        No API keys connected
-                                    </div>
-                                )}
-                                {exchangeCredentials.map(credential => (
-                                    <button
-                                        key={credential.id}
-                                        onClick={() => {
-                                            setCredentialId(credential.id);
-                                            setIsDropdownOpen(false);
-                                        }}
-                                        className={`w-full flex items-center justify-between px-3 py-2 text-2xs hover:bg-accent transition-colors ${credentialId === credential.id ? 'text-primary' : 'text-foreground'}`}
-                                    >
-                                        <div className="flex flex-col items-start">
-                                            <span className="font-medium">{accountPrefix}:{credential.label || credential.api_key_hint || 'API Key'}</span>
-                                            <span className="text-3xs text-muted-foreground capitalize">trading</span>
+                        {/* Dropdown */}
+                        {isDropdownOpen && (
+                            <>
+                                <div
+                                    className="fixed inset-0 z-40"
+                                    onClick={() => setIsDropdownOpen(false)}
+                                />
+                                <div className="absolute right-0 top-full mt-1 w-48 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 animate-in fade-in slide-in-from-top-2 duration-150">
+                                    {exchangeCredentials.length === 0 && (
+                                        <div className="px-3 py-2 text-2xs text-muted-foreground">
+                                            No API keys connected
                                         </div>
-                                        {credentialId === credential.id && (
-                                            <Check className="w-3.5 h-3.5 text-primary" />
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                        </>
-                    )}
-                </div>
+                                    )}
+                                    {exchangeCredentials.map(credential => (
+                                        <button
+                                            key={credential.id}
+                                            onClick={() => {
+                                                setCredentialId(credential.id);
+                                                setIsDropdownOpen(false);
+                                            }}
+                                            className={`w-full flex items-center justify-between px-3 py-2 text-2xs hover:bg-accent transition-colors ${credentialId === credential.id ? 'text-primary' : 'text-foreground'}`}
+                                        >
+                                            <div className="flex flex-col items-start">
+                                                <span className="font-medium">{accountPrefix}:{credential.label || credential.api_key_hint || 'API Key'}</span>
+                                                <span className="text-3xs text-muted-foreground capitalize">trading</span>
+                                            </div>
+                                            {credentialId === credential.id && (
+                                                <Check className="w-3.5 h-3.5 text-primary" />
+                                            )}
+                                        </button>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
             </div>
 
             {statusMessage && (

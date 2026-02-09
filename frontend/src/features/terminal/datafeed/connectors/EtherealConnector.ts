@@ -75,6 +75,14 @@ export class EtherealConnector extends BaseExchange {
   private marketAliasToCanonical: Map<string, string> = new Map();
   private defaultMarket = "BTC-USD";
 
+  // Store market data for precision lookup
+  private marketData: Map<string, BackendMarket> = new Map();
+
+  // Symbol cache for fast resolveSymbol
+  private symbolsCache: SymbolInfo[] | null = null;
+  private symbolsCacheTime = 0;
+  private static readonly SYMBOLS_CACHE_TTL = 60_000;
+
   protected mapResolutionToApi(resolution: string): string {
     return resolution;
   }
@@ -144,10 +152,12 @@ export class EtherealConnector extends BaseExchange {
           for (const item of items) {
             if (!item?.symbol) continue;
             this.registerMarket(item);
+            // Store full market data for precision lookup
+            const canonical = this.canonicalFromSymbol(item.symbol);
+            this.marketData.set(canonical, item);
             // Extract Ethereal product UUID from raw.id
             const productId = item.raw?.id;
             if (productId) {
-              const canonical = this.canonicalFromSymbol(item.symbol);
               this.marketToProductId.set(canonical, productId);
               this.productIdToMarket.set(productId, canonical);
             }
@@ -172,14 +182,6 @@ export class EtherealConnector extends BaseExchange {
     const normalized = this.normalizeSymbol(symbol);
     const [base, quote] = normalized.split("-", 2);
     return `${base}${quote || "USD"}-Perp`;
-  }
-
-  private toPrecisionFromTick(tick: string | number | undefined): number {
-    if (tick === undefined) return 2;
-    const text = String(tick);
-    const dot = text.indexOf(".");
-    if (dot < 0) return 0;
-    return Math.max(0, text.length - dot - 1);
   }
 
   // ─── Engine.IO / Socket.IO protocol ───────────────────────────────
@@ -479,48 +481,60 @@ export class EtherealConnector extends BaseExchange {
 
   // ─── Public API ───────────────────────────────────────────────────
 
+  /** Returns cached symbols synchronously, or null if cache is empty/stale */
+  getCachedSymbols(): SymbolInfo[] | null {
+    const now = Date.now();
+    if (this.symbolsCache && now - this.symbolsCacheTime < EtherealConnector.SYMBOLS_CACHE_TTL) {
+      return this.symbolsCache;
+    }
+    return null;
+  }
+
+  private tickSizeToPrecision(tick: string | number | undefined): number {
+    if (tick === undefined) return 2;
+    const text = String(tick);
+    const dot = text.indexOf(".");
+    if (dot < 0) return 0;
+    return Math.max(0, text.length - dot - 1);
+  }
+
   async getSymbols(): Promise<SymbolInfo[]> {
-    await this.ensureMarketsLoaded();
-    try {
-      const response = await this.fetchJson<BackendMarketsResponse>(
-        `${ETHEREAL_BACKEND_BASE}/markets`,
-      );
-      const items = response.items || [];
-      if (items.length > 0) {
-        this.marketAliasToCanonical.clear();
-        this.defaultMarket = this.canonicalFromSymbol(items[0].symbol);
-        for (const item of items) {
-          if (!item?.symbol) continue;
-          this.registerMarket(item);
-          const productId = item.raw?.id;
-          if (productId) {
-            const canonical = this.canonicalFromSymbol(item.symbol);
-            this.marketToProductId.set(canonical, productId);
-            this.productIdToMarket.set(productId, canonical);
-          }
-        }
-        return items
-          .filter((item) => Boolean(item.symbol))
-          .map((item) => {
-            const symbol = this.normalizeSymbol(item.symbol);
-            const base = item.base_asset || symbol.split("-")[0] || symbol;
-            const quote = item.quote_asset || symbol.split("-")[1] || "USD";
-            const pricePrecision = this.toPrecisionFromTick(item.tick_size);
-            return {
-              symbol,
-              full_name: `${this.name}:${symbol}`,
-              description: `${base} / ${quote}`,
-              pricePrecision,
-              minMove: 1,
-              volumePrecision: 4,
-            };
-          });
-      }
-    } catch (error) {
-      console.error(`[${this.name}] Failed to fetch symbols`, error);
+    // Return cached if fresh
+    const now = Date.now();
+    if (this.symbolsCache && now - this.symbolsCacheTime < EtherealConnector.SYMBOLS_CACHE_TTL) {
+      return this.symbolsCache;
     }
 
-    return [
+    await this.ensureMarketsLoaded();
+
+    // Build symbols from already loaded market data (no extra request!)
+    if (this.marketData.size > 0) {
+      const symbols: SymbolInfo[] = [];
+
+      for (const [canonical, market] of this.marketData) {
+        const parts = canonical.split("-");
+        const base = market.base_asset || parts[0] || canonical;
+        const quote = market.quote_asset || parts[1] || "USD";
+
+        symbols.push({
+          symbol: canonical,
+          full_name: `${this.name}:${canonical}`,
+          description: `${base} / ${quote}`,
+          pricePrecision: this.tickSizeToPrecision(market.tick_size),
+          minMove: 1,
+          volumePrecision: 4,
+        });
+      }
+
+      if (symbols.length > 0) {
+        this.symbolsCache = symbols;
+        this.symbolsCacheTime = now;
+        return symbols;
+      }
+    }
+
+    // Fallback
+    const fallback = [
       {
         symbol: "BTC-USD",
         full_name: `${this.name}:BTC-USD`,
@@ -530,6 +544,9 @@ export class EtherealConnector extends BaseExchange {
         volumePrecision: 4,
       },
     ];
+    this.symbolsCache = fallback;
+    this.symbolsCacheTime = now;
+    return fallback;
   }
 
   async getBars(

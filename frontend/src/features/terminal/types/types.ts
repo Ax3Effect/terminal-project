@@ -66,3 +66,17 @@ export interface InviteCode {
   status: 'active' | 'used';
   generatedAt: string;
 }
+
+export interface TerminalTab {
+  id: string;
+  exchangeId: string;
+  credentialId: string | null;
+  label: string;
+}
+
+export interface ExchangeCredential {
+  id: string;
+  exchange_slug: string;
+  label: string | null;
+  api_key_hint: string | null;
+}

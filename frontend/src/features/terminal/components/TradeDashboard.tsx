@@ -14,6 +14,7 @@ import FundingChart from './trade/FundingChart';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
+import { useTerminalTabs } from '../hooks/useTerminalTabs';
 
 interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
@@ -47,14 +48,38 @@ const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: str
 };
 
 const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
-    const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(
-        exchangeAccounts[0] ?? null,
-    );
+    const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(() => {
+        const savedId = localStorage.getItem('cent_active_exchange');
+        if (savedId) {
+            const found = exchangeAccounts.find(e => e.id === savedId);
+            if (found) return found;
+        }
+        return exchangeAccounts[0] ?? null;
+    });
     const [arbitrageMode, setArbitrageMode] = useState(false);
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
     const [fundingMode, setFundingMode] = useState(false);
 
-    const safeExchangeForHook = activeExchange ?? exchangeAccounts[0] ?? { id: 'extended' };
+    // --- Tab Mode ---
+    const terminalTabs = useTerminalTabs();
+    const {
+        tabMode, enableTabMode, disableTabMode,
+        tabs, activeTabId,
+        activeExchangeId: tabExchangeId, activeCredentialId: tabCredentialId,
+        addTab, closeTab, switchTab,
+        setTabTicker, getTabTicker,
+        allCredentials, credentialsLoading,
+    } = terminalTabs;
+
+    // Derive effective exchange from tab when tabMode is on
+    const tabDerivedExchange = useMemo(() => {
+        if (!tabMode || !tabExchangeId) return null;
+        return exchangeAccounts.find((e) => e.id === tabExchangeId) ?? null;
+    }, [tabMode, tabExchangeId, exchangeAccounts]);
+
+    const effectiveExchange = tabMode ? tabDerivedExchange : activeExchange;
+
+    const safeExchangeForHook = effectiveExchange ?? exchangeAccounts[0] ?? { id: 'extended' };
     const { tickers } = useExchangeTickers(safeExchangeForHook.id);
 
     // Arb exchange tickers (for computing common symbols)
@@ -115,6 +140,17 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         setBestPrices({ bid, ask });
     }, []);
 
+    // Wrapped setActiveTicker that also saves per-tab ticker
+    const handleSetActiveTicker = useCallback((ticker: TickerRow | null | ((prev: TickerRow | null) => TickerRow | null)) => {
+        setActiveTicker((prev) => {
+            const next = typeof ticker === 'function' ? ticker(prev) : ticker;
+            if (tabMode && next?.pair) {
+                setTabTicker(next.pair);
+            }
+            return next;
+        });
+    }, [tabMode, setTabTicker]);
+
     useEffect(() => {
         if (!tickers.length) return;
         setActiveTicker((prev) => {
@@ -136,6 +172,38 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         setArbitrageExchanges(exchanges);
         if (!enabled) setFundingMode(false);
     }, []);
+
+    // Tab mode toggle handler
+    const handleTabModeEnable = useCallback(() => {
+        const currentExId = activeExchange?.id ?? exchangeAccounts[0]?.id ?? 'extended';
+        enableTabMode(currentExId, selectedCredentialId);
+    }, [activeExchange, exchangeAccounts, selectedCredentialId, enableTabMode]);
+
+    const handleTabModeDisable = useCallback(() => {
+        // When disabling, sync current tab's exchange back to classic mode
+        if (tabDerivedExchange) {
+            setActiveExchange(tabDerivedExchange);
+        }
+        disableTabMode();
+    }, [tabDerivedExchange, disableTabMode]);
+
+    // When tab switches, restore per-tab ticker
+    const prevActiveTabIdRef = useRef(activeTabId);
+    useEffect(() => {
+        if (!tabMode) return;
+        if (prevActiveTabIdRef.current === activeTabId) return;
+        prevActiveTabIdRef.current = activeTabId;
+
+        const savedPair = getTabTicker(activeTabId);
+        if (!savedPair) return;
+
+        // Try to find matching ticker in current ticker list
+        setActiveTicker((prev) => {
+            if (!prev) return prev;
+            const match = tickers.find((t) => t.pair === savedPair);
+            return match ?? prev;
+        });
+    }, [tabMode, activeTabId, getTabTicker, tickers]);
     const handleGridLineMove = useCallback((id: string, price: number) => {
         // Route to appropriate handler based on line id prefix
         if (id.startsWith('scaled-')) {
@@ -154,17 +222,11 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         localStorage.setItem('cent_resize_hint_dismissed', 'true');
     }, []);
 
-    // Persist Active Exchange
+    // Mark as initialized (localStorage is read synchronously in useState)
     useEffect(() => {
-        if (!exchangeAccounts.length) return;
-        const savedId = localStorage.getItem('cent_active_exchange');
-        if (savedId) {
-            const found = exchangeAccounts.find(e => e.id === savedId);
-            if (found) setActiveExchange(found);
-        } else if (exchangeAccounts[0]) {
-            setActiveExchange(exchangeAccounts[0]);
+        if (exchangeAccounts.length) {
+            setIsInitialized(true);
         }
-        setIsInitialized(true);
     }, [exchangeAccounts]);
 
     useEffect(() => {
@@ -252,12 +314,15 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         oi: '0',
     };
 
-    const safeExchange = activeExchange ?? exchangeAccounts[0] ?? fallbackExchange;
+    const safeExchange = effectiveExchange ?? exchangeAccounts[0] ?? fallbackExchange;
     const safeTicker =
         normalizeTicker(activeTicker) ??
         normalizeTicker(tickers[0]) ??
         fallbackTicker;
-    const tradingStream = useTradingStream(selectedCredentialId);
+
+    // When tabMode, use credential from tab; otherwise let TradeBalance manage via selectedCredentialId
+    const effectiveCredId = tabMode ? tabCredentialId : selectedCredentialId;
+    const tradingStream = useTradingStream(effectiveCredId);
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-background">
@@ -291,7 +356,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     activeExchange={safeExchange}
                                     setActiveExchange={setActiveExchange}
                                     activeTicker={safeTicker}
-                                    setActiveTicker={setActiveTicker}
+                                    setActiveTicker={handleSetActiveTicker}
                                     tickers={displayTickers}
                                     exchangeAccounts={exchangeAccounts}
                                     streamConnected={tradingStream.isConnected}
@@ -303,11 +368,21 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     arbitragePrices={arbPrices}
                                     arbitrageFunding={arbFundingMap}
                                     arbPricesLoading={arbPricesLoading && arbitrageMode}
+                                    tabMode={tabMode}
+                                    onTabModeEnable={handleTabModeEnable}
+                                    onTabModeDisable={handleTabModeDisable}
+                                    tabs={tabs}
+                                    activeTabId={activeTabId}
+                                    switchTab={switchTab}
+                                    closeTab={closeTab}
+                                    addTab={addTab}
+                                    allCredentials={allCredentials}
+                                    credentialsLoading={credentialsLoading}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
                                     activeTicker={safeTicker}
-                                    credentialId={selectedCredentialId}
+                                    credentialId={effectiveCredId}
                                     gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
                                     onGridLineMove={handleGridLineMove}
                                     arbitrageMode={arbitrageMode}
@@ -365,7 +440,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                         <div className="h-full">
                             <TradeBottomPanel
                                 activeExchange={safeExchange}
-                                credentialId={selectedCredentialId}
+                                credentialId={effectiveCredId}
                                 activeTicker={safeTicker}
                                 onSelectMarket={handleMarketSelect}
                                 streamConnected={tradingStream.isConnected}
@@ -387,7 +462,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     <TradeOrderForm
                         activeTicker={safeTicker}
                         activeExchange={safeExchange}
-                        selectedCredentialId={selectedCredentialId}
+                        selectedCredentialId={effectiveCredId}
                         orderbookPrice={orderbookPrice}
                         bestBid={bestPrices.bid}
                         bestAsk={bestPrices.ask}
@@ -400,9 +475,10 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                 <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
                     <TradeBalance
                         activeExchange={safeExchange}
-                        selectedCredentialId={selectedCredentialId}
-                        onCredentialChange={setSelectedCredentialId}
+                        selectedCredentialId={effectiveCredId}
+                        onCredentialChange={tabMode ? undefined : setSelectedCredentialId}
                         streamConnected={tradingStream.isConnected}
+                        tabMode={tabMode}
                     />
                 </div>
             </div>
