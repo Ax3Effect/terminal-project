@@ -84,13 +84,14 @@ export class LighterConnector extends BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]> {
     const url = "https://mainnet.zklighter.elliot.ai/api/v1/candlesticks";
     const resApi = this.mapResolutionToApi(resolution);
 
     const startTs = from * 1000;
     const endTs = to * 1000;
-    const countBack = 2000;
+    const countBack = limit ?? 2000;
     const marketId = this.resolveMarketId(symbol);
 
     const query = `market_id=${marketId}&resolution=${resApi}&start_timestamp=${startTs}&end_timestamp=${endTs}&count_back=${countBack}`;

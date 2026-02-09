@@ -178,6 +178,9 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     }, [activeExchange.id, symbol]);
 
     useEffect(() => {
+        // Only poll trades when TRADES tab is active
+        if (activeTab !== 'trades') return;
+
         const exchange = activeExchange.id;
         let active = true;
 
@@ -220,7 +223,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             active = false;
             clearInterval(interval);
         };
-    }, [activeExchange.id, symbol]);
+    }, [activeExchange.id, symbol, activeTab]);
 
 
     // Process Data for Display

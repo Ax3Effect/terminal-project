@@ -22,19 +22,27 @@ _MARKET_STATS_CACHE_TTL = timedelta(seconds=15)
 _MARKETS_CACHE: dict[Tuple[str, ...] | None, tuple[datetime, dict[str, Any]]] = {}
 _MARKET_STATS_CACHE: dict[str, tuple[datetime, dict[str, Any]]] = {}
 
+# Global module instance for connection reuse
+_GLOBAL_MODULE: MarketsInformationModule | None = None
+
 
 def _get_endpoint_config() -> EndpointConfig:
     env = settings.EXTENDED_EXCHANGE_ENV or "testnet"
     return TESTNET_CONFIG if env == "testnet" else MAINNET_CONFIG
 
 
+def _get_module() -> MarketsInformationModule:
+    """Get or create a global module instance for connection pooling."""
+    global _GLOBAL_MODULE
+    if _GLOBAL_MODULE is None:
+        _GLOBAL_MODULE = MarketsInformationModule(_get_endpoint_config())
+    return _GLOBAL_MODULE
+
+
 @asynccontextmanager
 async def _markets_module() -> MarketsInformationModule:
-    module = MarketsInformationModule(_get_endpoint_config())
-    try:
-        yield module
-    finally:
-        await module.close_session()
+    """Legacy context manager - now just returns the global module."""
+    yield _get_module()
 
 
 def _raise_upstream_error(exc: Exception) -> None:

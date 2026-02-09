@@ -19,6 +19,7 @@ export abstract class BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]>;
   abstract getOrderbook(symbol: string): Promise<Orderbook>;
   abstract getTicker(symbol: string): Promise<Ticker>;

@@ -537,13 +537,15 @@ export class EtherealConnector extends BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]> {
     await this.ensureMarketsLoaded();
     const mapped = this.toTradingViewSymbol(symbol);
     const res = this.mapResolutionToApi(resolution);
+    const countBack = limit ?? 300;
     const url =
       `https://tradingview.ethereal.trade/v1/last-price/history` +
-      `?symbol=${encodeURIComponent(mapped)}&resolution=${res}&from=${from}&to=${to}&countback=300`;
+      `?symbol=${encodeURIComponent(mapped)}&resolution=${res}&from=${from}&to=${to}&countback=${countBack}`;
 
     try {
       const data = await this.fetchJson<UdfResponse>(url);

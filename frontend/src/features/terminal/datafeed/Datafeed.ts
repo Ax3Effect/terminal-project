@@ -34,11 +34,13 @@ class EmptyConnector extends BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]> {
     void symbol;
     void resolution;
     void from;
     void to;
+    void limit;
     return [];
   }
   async getOrderbook(symbol: string): Promise<Orderbook> {
@@ -132,6 +134,11 @@ const initConnectors = () => {
     }
     connectors.set(acc.name, connector);
     connectors.set(acc.id, connector);
+  });
+
+  // Prefetch symbols for all connectors to warm up cache
+  connectors.forEach((connector) => {
+    connector.getSymbols().catch(() => {});
   });
 };
 
@@ -257,22 +264,37 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       data_status: "streaming",
     });
 
-    // Use cached symbols to get precision from tick_size (no blocking orderbook fetch)
-    connector
-      .getSymbols()
-      .then((symbols) => {
-        const found = symbols.find(
-          (s) => s.symbol === ticker || s.full_name === symbolName,
-        );
-        if (found) {
-          pricescale = Math.pow(10, found.pricePrecision ?? 2);
-        }
-        setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
-      })
-      .catch((error) => {
-        console.warn(`[Datafeed] Symbol lookup failed`, error);
-        setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
-      });
+    // Try to use cached symbols synchronously for instant resolution
+    const extendedConnector = connector as ExtendedConnector;
+    const cachedSymbols = extendedConnector.getCachedSymbols?.();
+
+    if (cachedSymbols) {
+      // Cache hit - resolve immediately without waiting
+      const found = cachedSymbols.find(
+        (s) => s.symbol === ticker || s.full_name === symbolName,
+      );
+      if (found) {
+        pricescale = Math.pow(10, found.pricePrecision ?? 2);
+      }
+      setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
+    } else {
+      // Cache miss - fetch and wait (will populate cache for next time)
+      connector
+        .getSymbols()
+        .then((symbols) => {
+          const found = symbols.find(
+            (s) => s.symbol === ticker || s.full_name === symbolName,
+          );
+          if (found) {
+            pricescale = Math.pow(10, found.pricePrecision ?? 2);
+          }
+          setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
+        })
+        .catch((error) => {
+          console.warn(`[Datafeed] Symbol lookup failed`, error);
+          setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
+        });
+    }
     void onResolveErrorCallback;
   },
 
@@ -283,7 +305,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     onHistoryCallback: HistoryCallback,
     onErrorCallback: DatafeedErrorCallback,
   ) => {
-    const { from, to } = periodParams;
+    const { from, to, countBack } = periodParams;
     const exchange = symbolInfo.exchange || "Extended";
 
     const connector = getConnector(exchange);
@@ -291,8 +313,12 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       ? symbolInfo.name.split(":")[1]
       : symbolInfo.name;
 
+    // Use countBack from TradingView - it knows exactly how many bars it needs
+    // Don't artificially limit or TV will make additional requests and wait for them
+    const limit = countBack || undefined;
+
     void connector
-      .getBars(cleanSymbol, resolution, from, to)
+      .getBars(cleanSymbol, resolution, from, to, limit)
       .then((bars) => {
         if (bars.length === 0) {
           onHistoryCallback([], { noData: true });

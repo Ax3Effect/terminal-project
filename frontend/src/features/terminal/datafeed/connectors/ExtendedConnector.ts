@@ -57,6 +57,15 @@ export class ExtendedConnector extends BaseExchange {
     return map[resolution] || "PT1H";
   }
 
+  /** Returns cached symbols synchronously, or null if cache is empty/stale */
+  getCachedSymbols(): SymbolInfo[] | null {
+    const now = Date.now();
+    if (this.symbolsCache && now - this.symbolsCacheTime < ExtendedConnector.SYMBOLS_CACHE_TTL) {
+      return this.symbolsCache;
+    }
+    return null;
+  }
+
   async getSymbols(): Promise<SymbolInfo[]> {
     const now = Date.now();
 
@@ -112,12 +121,14 @@ export class ExtendedConnector extends BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]> {
     const interval = this.mapResolutionToApi(resolution);
     const startTime = from * 1000;
     const endTime = to * 1000;
+    const barsLimit = limit ?? 1000;
 
-    const url = `${this.config.apiUrl}/info/candles/${symbol}/trades?interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=1000`;
+    const url = `${this.config.apiUrl}/info/candles/${symbol}/trades?interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=${barsLimit}`;
 
     try {
       const data = await this.fetchJson<any>(url);

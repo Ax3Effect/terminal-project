@@ -45,17 +45,19 @@ export class BinanceConnector extends BaseExchange {
     resolution: string,
     from: number,
     to: number,
+    limit?: number,
   ): Promise<Bar[]> {
     const interval = this.mapResolutionToApi(resolution);
     const startTime = from * 1000;
     const endTime = to * 1000;
+    const barsLimit = limit ?? 1000;
 
     const binanceSymbol = symbol
       .replace("-", "")
       .replace(":", "")
       .replace(this.name, "");
 
-    const url = `${this.config.apiUrl}/klines?symbol=${binanceSymbol}&interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=1000`;
+    const url = `${this.config.apiUrl}/klines?symbol=${binanceSymbol}&interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=${barsLimit}`;
 
     try {
       const data = await this.fetchJson<any[]>(url);
