@@ -6,6 +6,7 @@ import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker, Orderbook } from '../../datafeed/types';
 import type { ExchangeAccount } from '../../types/types';
+import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
 // Map symbol to CryptoLogos.cc slug
 const COIN_SLUGS: Record<string, string> = {
@@ -69,6 +70,9 @@ interface TradeHeaderProps {
     fundingMode?: boolean;
     onFundingModeChange?: (enabled: boolean) => void;
     arbitrageExchanges?: ExchangeAccount[];
+    arbitragePrices?: Map<string, ArbitragePrice>;
+    arbitrageFunding?: Map<string, { rateA: number; rateB: number; diff: number; arb: number }>;
+    arbPricesLoading?: boolean;
 }
 
 const TradeHeader = ({
@@ -84,6 +88,9 @@ const TradeHeader = ({
     fundingMode,
     onFundingModeChange,
     arbitrageExchanges,
+    arbitragePrices,
+    arbitrageFunding,
+    arbPricesLoading,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -283,6 +290,9 @@ const TradeHeader = ({
                                 arbitrageMode={arbitrageMode}
                                 fundingMode={fundingMode}
                                 arbitrageExchanges={arbitrageExchanges}
+                                arbitragePrices={arbitragePrices}
+                                arbitrageFunding={arbitrageFunding}
+                                arbPricesLoading={arbPricesLoading}
                             />
                         )}
                     </div>

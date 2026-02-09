@@ -234,7 +234,6 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     const connector = getConnector(exchange);
 
     let pricescale = 100;
-    if (ticker.includes("BTC") || ticker.includes("ETH")) pricescale = 100;
 
     const buildSymbolInfo = (
       scale: number,
@@ -258,14 +257,44 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       data_status: "streaming",
     });
 
-    void connector
-      .getSymbols()
-      .then((symbols) => {
+    // Detect precision from orderbook prices (same approach as the orderbook component)
+    const detectPrecisionFromOrderbook = async (): Promise<number | null> => {
+      try {
+        const ob = await connector.getOrderbook(ticker);
+        const prices = [
+          ...ob.asks.slice(0, 20).map((e) => e.price),
+          ...ob.bids.slice(0, 20).map((e) => e.price),
+        ];
+        if (prices.length === 0) return null;
+        let maxDecimals = 0;
+        for (const p of prices) {
+          const str = String(p);
+          const dotIdx = str.indexOf(".");
+          if (dotIdx >= 0) {
+            const dec = str.length - dotIdx - 1;
+            if (dec > maxDecimals) maxDecimals = dec;
+          }
+        }
+        return maxDecimals;
+      } catch {
+        return null;
+      }
+    };
+
+    void Promise.all([
+      connector.getSymbols().catch(() => [] as SymbolInfo[]),
+      detectPrecisionFromOrderbook(),
+    ])
+      .then(([symbols, obPrecision]) => {
         const found = symbols.find(
           (s) => s.symbol === ticker || s.full_name === symbolName,
         );
-        if (found) {
-          pricescale = Math.pow(10, found.pricePrecision || 2);
+        // Prefer orderbook-detected precision (matches what user sees),
+        // fall back to connector tick_size, then default 2
+        if (obPrecision !== null && obPrecision >= 0) {
+          pricescale = Math.pow(10, obPrecision);
+        } else if (found) {
+          pricescale = Math.pow(10, found.pricePrecision ?? 2);
         }
         setTimeout(() => onSymbolResolvedCallback(buildSymbolInfo(pricescale)), 0);
       })

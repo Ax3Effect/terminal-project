@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
-import { useExtendedTickers } from '../hooks/useExtendedTickers';
+import { useExchangeTickers } from '../hooks/useExchangeTickers';
+import { useArbitragePrices } from '../hooks/useArbitragePrices';
+import { useFundingData } from '@/features/funding/hooks/useFundingData';
 import TradeHeader from './trade/TradeHeader';
 import TradeChart from './trade/TradeChart';
 import TradeBottomPanel from './trade/TradeBottomPanel';
@@ -29,11 +31,80 @@ const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null
     };
 };
 
+/** Look up funding rate for an exchange id from the rates record, handling aliases */
+const FUNDING_SLUG_MAP: Record<string, string[]> = {
+    extended: ['extended', 'Extended'],
+    'variational-omni': ['variational', 'variational-omni', 'Variational'],
+    ethereal: ['ethereal', 'Ethereal'],
+    hype: ['hype', 'Hype', 'hyperliquid'],
+};
+const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: string): number | null => {
+    const slugs = FUNDING_SLUG_MAP[exchangeId] ?? [exchangeId];
+    for (const slug of slugs) {
+        if (rates[slug]) return rates[slug].r1h;
+    }
+    return null;
+};
+
 const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(
         exchangeAccounts[0] ?? null,
     );
-    const { tickers } = useExtendedTickers();
+    const [arbitrageMode, setArbitrageMode] = useState(false);
+    const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
+    const [fundingMode, setFundingMode] = useState(false);
+
+    const safeExchangeForHook = activeExchange ?? exchangeAccounts[0] ?? { id: 'extended' };
+    const { tickers } = useExchangeTickers(safeExchangeForHook.id);
+
+    // Arb exchange tickers (for computing common symbols)
+    const arbExA = arbitrageExchanges[0]?.id;
+    const arbExB = arbitrageExchanges[1]?.id;
+    const { tickers: arbTickersA } = useExchangeTickers(arbExA ?? 'extended');
+    const { tickers: arbTickersB } = useExchangeTickers(arbExB ?? 'extended');
+
+    // Common symbols between arb exchanges
+    const commonSymbols = useMemo(() => {
+        if (!arbitrageMode || !arbExA || !arbExB) return [];
+        const setB = new Set(arbTickersB.map(t => t.pair));
+        return arbTickersA
+            .filter(t => setB.has(t.pair))
+            .map(t => t.pair.replace('/', '-'));
+    }, [arbitrageMode, arbExA, arbExB, arbTickersA, arbTickersB]);
+
+    // Real arb prices
+    const { data: arbPrices, isLoading: arbPricesLoading } = useArbitragePrices(
+        arbExA, arbExB, commonSymbols, arbitrageMode && arbitrageExchanges.length >= 2,
+    );
+
+    // In arb mode, show the first arb exchange's tickers (so we see all arb-available pairs)
+    const displayTickers = (arbitrageMode && arbitrageExchanges.length >= 2 && arbTickersA.length > 0)
+        ? arbTickersA
+        : tickers;
+
+    // Real funding diffs for arb mode
+    const { rows: fundingRows } = useFundingData();
+    const arbFundingMap = useMemo(() => {
+        if (!arbitrageMode || arbitrageExchanges.length < 2) return new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
+        const exA = arbitrageExchanges[0].id;
+        const exB = arbitrageExchanges[1].id;
+        const map = new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
+        for (const row of fundingRows) {
+            const rateA = findFundingRate(row.rates, exA);
+            const rateB = findFundingRate(row.rates, exB);
+            if (rateA === null && rateB === null) continue;
+            const a = rateA ?? 0;
+            const b = rateB ?? 0;
+            const diff = a - b;
+            const arb = Math.abs(diff) * 24 * 365;
+            // Map from asset to pair format — funding rows use canonical asset like "BTC"
+            // We need to match with pair format "BTC/USD"
+            const pairKey = `${row.asset.toUpperCase()}/USD`;
+            map.set(pairKey, { rateA: a, rateB: b, diff, arb });
+        }
+        return map;
+    }, [arbitrageMode, arbitrageExchanges, fundingRows]);
+
     const [activeTicker, setActiveTicker] = useState<TickerRow | null>(null);
     const [orderbookPrice, setOrderbookPrice] = useState<{ price: number; ts: number } | null>(null);
     const [bestPrices, setBestPrices] = useState<{ bid: number | null; ask: number | null }>({ bid: null, ask: null });
@@ -60,14 +131,11 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     const handleScaledPreviewLines = useCallback((lines: typeof scaledPreviewLines) => setScaledPreviewLines(lines), []);
     const scaledLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
     const gridLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
-    const [arbitrageMode, setArbitrageMode] = useState(false);
-    const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
     const handleArbitrageModeChange = useCallback((enabled: boolean, exchanges: ExchangeAccount[]) => {
         setArbitrageMode(enabled);
         setArbitrageExchanges(exchanges);
         if (!enabled) setFundingMode(false);
     }, []);
-    const [fundingMode, setFundingMode] = useState(false);
     const handleGridLineMove = useCallback((id: string, price: number) => {
         // Route to appropriate handler based on line id prefix
         if (id.startsWith('scaled-')) {
@@ -224,7 +292,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     setActiveExchange={setActiveExchange}
                                     activeTicker={safeTicker}
                                     setActiveTicker={setActiveTicker}
-                                    tickers={tickers}
+                                    tickers={displayTickers}
                                     exchangeAccounts={exchangeAccounts}
                                     streamConnected={tradingStream.isConnected}
                                     arbitrageMode={arbitrageMode}
@@ -232,6 +300,9 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     fundingMode={fundingMode}
                                     onFundingModeChange={setFundingMode}
                                     arbitrageExchanges={arbitrageExchanges}
+                                    arbitragePrices={arbPrices}
+                                    arbitrageFunding={arbFundingMap}
+                                    arbPricesLoading={arbPricesLoading && arbitrageMode}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}

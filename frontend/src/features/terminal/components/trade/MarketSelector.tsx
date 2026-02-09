@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react';
-import { Search } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Search, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
+import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
 const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
 
@@ -18,6 +19,9 @@ interface MarketSelectorProps {
     arbitrageMode?: boolean;
     fundingMode?: boolean;
     arbitrageExchanges?: ExchangeAccount[];
+    arbitragePrices?: Map<string, ArbitragePrice>;
+    arbitrageFunding?: Map<string, { rateA: number; rateB: number; diff: number; arb: number }>;
+    arbPricesLoading?: boolean;
 }
 
 const parseMetric = (value: string | undefined): number => {
@@ -45,18 +49,6 @@ const getPair = (ticker: TickerRow): string => {
     return 'BTC-USD';
 };
 
-// Seeded random for deterministic mock data per symbol
-const seededRandom = (seed: string): number => {
-    let hash = 0;
-    for (let i = 0; i < seed.length; i++) {
-        const char = seed.charCodeAt(i);
-        hash = ((hash << 5) - hash) + char;
-        hash |= 0;
-    }
-    const x = Math.sin(hash) * 10000;
-    return x - Math.floor(x);
-};
-
 interface ArbitrageData {
     priceA: number;
     priceB: number;
@@ -68,26 +60,6 @@ interface ArbitrageData {
     labelB: string;
 }
 
-const generateArbitrageData = (ticker: TickerRow, exchanges: ExchangeAccount[]): ArbitrageData => {
-    const basePrice = parseFloat((ticker.price || '0').replace(/[$,]/g, ''));
-    const pair = getPair(ticker);
-    const rand = seededRandom(pair);
-    const rand2 = seededRandom(pair + '_b');
-    const priceA = basePrice;
-    const priceB = basePrice * (1 + (rand * 0.004 - 0.002)); // ±0.2%
-    const spread = priceB - priceA;
-    const spreadPct = basePrice > 0 ? (spread / priceA) * 100 : 0;
-
-    const fundDiff = (rand2 * 0.008 - 0.004); // ±0.4% difference
-    const fundArb = Math.abs(fundDiff) * 24 * 365; // annualized
-
-    const isMulti = exchanges.length >= 3;
-    const labelA = isMulti ? 'Min' : (exchanges[0]?.name || 'Exchange A');
-    const labelB = isMulti ? 'Max' : (exchanges[1]?.name || 'Exchange B');
-
-    return { priceA, priceB, spread, spreadPct, fundDiff, fundArb, labelA, labelB };
-};
-
 const MarketSelector = ({
     tickers,
     activeTicker,
@@ -96,6 +68,9 @@ const MarketSelector = ({
     arbitrageMode,
     fundingMode,
     arbitrageExchanges = [],
+    arbitragePrices,
+    arbitrageFunding,
+    arbPricesLoading,
 }: MarketSelectorProps) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategory, setActiveCategory] = useState<Category>('all');
@@ -105,6 +80,16 @@ const MarketSelector = ({
 
     const isArb = arbitrageMode && arbitrageExchanges.length >= 2;
     const isArbFunding = isArb && fundingMode;
+
+    // Reset sort column when switching between arb / normal modes
+    useEffect(() => {
+        if (arbitrageMode) {
+            setSortBy('spreadPct');
+        } else {
+            setSortBy('oi');
+        }
+        setSortDir('desc');
+    }, [arbitrageMode]);
 
     const cycleFundingPeriod = () => {
         setFundingPeriod(prev => {
@@ -131,18 +116,34 @@ const MarketSelector = ({
         }
     };
 
-    // Pre-compute arbitrage data for all tickers (stable per render)
+    // Build arbDataMap from real data props
     const arbDataMap = useMemo(() => {
-        if (!isArb) return new Map<string, ArbitrageData>();
+        if (!isArb || !arbitragePrices) return new Map<string, ArbitrageData>();
         const map = new Map<string, ArbitrageData>();
-        for (const t of tickers) {
-            map.set(getPair(t), generateArbitrageData(t, arbitrageExchanges));
+        for (const [symbol, prices] of arbitragePrices) {
+            const funding = arbitrageFunding?.get(symbol);
+            const fundDiffRaw = funding?.diff ?? 0;
+            map.set(symbol, {
+                priceA: prices.priceA,
+                priceB: prices.priceB,
+                spread: prices.spread,
+                spreadPct: prices.spreadPct,
+                fundDiff: fundDiffRaw,
+                fundArb: funding?.arb ?? Math.abs(fundDiffRaw) * 24 * 365,
+                labelA: arbitrageExchanges[0]?.name || 'Exchange A',
+                labelB: arbitrageExchanges[1]?.name || 'Exchange B',
+            });
         }
         return map;
-    }, [tickers, isArb, arbitrageExchanges]);
+    }, [isArb, arbitragePrices, arbitrageFunding, arbitrageExchanges]);
 
     const filteredTickers = useMemo(() => {
         let data = [...tickers];
+
+        // In arb mode with loaded data, filter to only common pairs
+        if (isArb && arbDataMap.size > 0) {
+            data = data.filter(t => arbDataMap.has(getPair(t)));
+        }
 
         // Search filter
         if (searchQuery) {
@@ -223,8 +224,9 @@ const MarketSelector = ({
                     bVal = Math.abs(arbDataMap.get(bPair)?.spread ?? 0);
                     break;
                 case 'spreadPct':
-                    aVal = Math.abs(arbDataMap.get(aPair)?.spreadPct ?? 0);
-                    bVal = Math.abs(arbDataMap.get(bPair)?.spreadPct ?? 0);
+                    // Sort by signed value so direction is visible
+                    aVal = arbDataMap.get(aPair)?.spreadPct ?? 0;
+                    bVal = arbDataMap.get(bPair)?.spreadPct ?? 0;
                     break;
                 case 'fundDiff':
                     aVal = Math.abs(arbDataMap.get(aPair)?.fundDiff ?? 0);
@@ -237,12 +239,11 @@ const MarketSelector = ({
             }
             return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
         });
-    }, [sortBy, sortDir, searchQuery, tickers, activeCategory, arbDataMap]);
+    }, [sortBy, sortDir, searchQuery, tickers, activeCategory, arbDataMap, isArb]);
 
-    // Column label helpers
-    const firstArb = arbDataMap.values().next().value;
-    const labelA = firstArb?.labelA || 'Price A';
-    const labelB = firstArb?.labelB || 'Price B';
+    // Column labels from exchange names
+    const labelA = arbitrageExchanges[0]?.name || 'Price A';
+    const labelB = arbitrageExchanges[1]?.name || 'Price B';
 
     // Grid class based on mode
     const gridCols = isArbFunding ? 'grid-cols-7' : isArb ? 'grid-cols-6' : 'grid-cols-7';
@@ -323,12 +324,25 @@ const MarketSelector = ({
 
             {/* List */}
             <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
-                {filteredTickers.map((t) => {
+                {/* Loading indicator for arb mode */}
+                {isArb && arbPricesLoading && arbDataMap.size === 0 && (
+                    <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span className="text-2xs">Loading prices from both exchanges...</span>
+                    </div>
+                )}
+
+                {/* Show rows only when we have data (or not in arb mode) */}
+                {(!isArb || !arbPricesLoading || arbDataMap.size > 0) && filteredTickers.map((t) => {
                     const pair = getPair(t);
                     const activePairStr = getPair(activeTicker);
                     const arbData = arbDataMap.get(pair);
 
-                    if (isArbFunding && arbData) {
+                    if (isArbFunding) {
+                        const displayFundDiff = (arbData?.fundDiff ?? 0) * fundingMultiplier(fundingPeriod);
+                        const displayFundArb = fundingPeriod === '1y'
+                            ? (arbData?.fundArb ?? 0)
+                            : Math.abs(arbData?.fundDiff ?? 0) * fundingMultiplier(fundingPeriod);
                         return (
                             <div
                                 key={pair}
@@ -346,25 +360,25 @@ const MarketSelector = ({
                                     )}
                                 </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">
-                                    {arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    {arbData ? arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                                 </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">
-                                    {arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    {arbData ? arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                                 </div>
-                                <div className={`text-right text-2xs tabular-nums ${arbData.spreadPct >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {arbData.spreadPct >= 0 ? '+' : ''}{arbData.spreadPct.toFixed(4)}%
+                                <div className={`text-right text-2xs tabular-nums ${(arbData?.spreadPct ?? 0) >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData ? `${arbData.spreadPct >= 0 ? '+' : ''}${arbData.spreadPct.toFixed(4)}%` : '-'}
                                 </div>
-                                <div className={`text-right text-2xs tabular-nums ${arbData.fundDiff >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {arbData.fundDiff >= 0 ? '+' : ''}{arbData.fundDiff.toFixed(4)}%
+                                <div className={`text-right text-2xs tabular-nums ${displayFundDiff >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData ? `${displayFundDiff >= 0 ? '+' : ''}${displayFundDiff.toFixed(4)}%` : '-'}
                                 </div>
                                 <div className="text-right text-2xs text-accent-yellow tabular-nums">
-                                    {arbData.fundArb.toFixed(2)}%
+                                    {arbData ? `${displayFundArb.toFixed(2)}%` : '-'}
                                 </div>
                             </div>
                         );
                     }
 
-                    if (isArb && arbData) {
+                    if (isArb) {
                         return (
                             <div
                                 key={pair}
@@ -382,16 +396,16 @@ const MarketSelector = ({
                                     )}
                                 </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">
-                                    {arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    {arbData ? arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                                 </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">
-                                    {arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    {arbData ? arbData.priceB.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                                 </div>
-                                <div className={`text-right text-2xs tabular-nums ${arbData.spread >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {arbData.spread >= 0 ? '+' : ''}{arbData.spread.toFixed(2)}
+                                <div className={`text-right text-2xs tabular-nums ${(arbData?.spread ?? 0) >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData ? `${arbData.spread >= 0 ? '+' : ''}${arbData.spread.toFixed(2)}` : '-'}
                                 </div>
-                                <div className={`text-right text-2xs tabular-nums ${arbData.spreadPct >= 0 ? 'text-long' : 'text-short'}`}>
-                                    {arbData.spreadPct >= 0 ? '+' : ''}{arbData.spreadPct.toFixed(4)}%
+                                <div className={`text-right text-2xs tabular-nums ${(arbData?.spreadPct ?? 0) >= 0 ? 'text-long' : 'text-short'}`}>
+                                    {arbData ? `${arbData.spreadPct >= 0 ? '+' : ''}${arbData.spreadPct.toFixed(4)}%` : '-'}
                                 </div>
                             </div>
                         );
