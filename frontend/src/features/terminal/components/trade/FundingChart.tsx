@@ -14,11 +14,16 @@ import { colors } from '../../styles/theme';
 const EXTENDED_API = '/api/proxy/extended';
 const ETHEREAL_BACKEND_BASE = `${(import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '')}/api/v1/exchanges/ethereal`;
 
-/** Cached product-id map so we only fetch once per session */
+/** Cached product-id map with TTL (5 minutes) */
 let _etherealProductCache: Record<string, string> | null = null;
+let _etherealProductCacheTime = 0;
+const PRODUCT_CACHE_TTL = 5 * 60 * 1000;
 
 async function getEtherealProductId(market: string): Promise<string | null> {
-  if (_etherealProductCache) return _etherealProductCache[market] ?? null;
+  const now = Date.now();
+  if (_etherealProductCache && now - _etherealProductCacheTime < PRODUCT_CACHE_TTL) {
+    return _etherealProductCache[market] ?? null;
+  }
   try {
     const res = await fetch(`${ETHEREAL_BACKEND_BASE}/markets`);
     const json = await res.json();
@@ -33,6 +38,7 @@ async function getEtherealProductId(market: string): Promise<string | null> {
       }
     }
     _etherealProductCache = map;
+    _etherealProductCacheTime = Date.now();
     return map[market] ?? null;
   } catch {
     return null;
