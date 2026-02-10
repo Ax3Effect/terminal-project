@@ -5,6 +5,39 @@ import { OpenAPI } from '@/client';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
 
+const OB_PREFS_KEY = 'terminal:orderbook-prefs';
+
+interface ObPrefs {
+    activeTab: 'book' | 'trades';
+    viewMode: 'split' | 'bids' | 'asks';
+    denomination: 'BTC' | 'USD';
+    showSizeBg: boolean;
+    showTotalBg: boolean;
+    updateInterval: number;
+}
+
+const defaultPrefs: ObPrefs = {
+    activeTab: 'book',
+    viewMode: 'split',
+    denomination: 'USD',
+    showSizeBg: false,
+    showTotalBg: true,
+    updateInterval: 0,
+};
+
+const loadObPrefs = (): ObPrefs => {
+    try {
+        const raw = localStorage.getItem(OB_PREFS_KEY);
+        return raw ? { ...defaultPrefs, ...JSON.parse(raw) } : defaultPrefs;
+    } catch {
+        return defaultPrefs;
+    }
+};
+
+const saveObPrefs = (prefs: ObPrefs) => {
+    localStorage.setItem(OB_PREFS_KEY, JSON.stringify(prefs));
+};
+
 interface TradeOrderbookProps {
     activeExchange: ExchangeAccount;
     activeTicker: { pair?: string | null };
@@ -43,17 +76,23 @@ const fetchWithAuth = async <T,>(path: string): Promise<T> => {
 };
 
 const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices }: TradeOrderbookProps) => {
-    const [activeTab, setActiveTab] = useState<'book' | 'trades'>('book');
-    const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>('split');
+    const [prefs] = useState(loadObPrefs);
+    const [activeTab, setActiveTab] = useState<'book' | 'trades'>(prefs.activeTab);
+    const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>(prefs.viewMode);
     const [precision, setPrecision] = useState<string | null>(null);
     const [isPrecisionOpen, setIsPrecisionOpen] = useState(false);
-    const [denomination, setDenomination] = useState<'BTC' | 'USD'>('BTC');
+    const [denomination, setDenomination] = useState<'BTC' | 'USD'>(prefs.denomination);
     const [hoveredSide, setHoveredSide] = useState<'ask' | 'bid' | null>(null);
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-    const [showSizeBg, setShowSizeBg] = useState(false);
-    const [showTotalBg, setShowTotalBg] = useState(true);
-    const [updateInterval, setUpdateInterval] = useState(0);
+    const [showSizeBg, setShowSizeBg] = useState(prefs.showSizeBg);
+    const [showTotalBg, setShowTotalBg] = useState(prefs.showTotalBg);
+    const [updateInterval, setUpdateInterval] = useState(prefs.updateInterval);
     const [isGearOpen, setIsGearOpen] = useState(false);
+
+    // Persist preferences on change
+    useEffect(() => {
+        saveObPrefs({ activeTab, viewMode, denomination, showSizeBg, showTotalBg, updateInterval });
+    }, [activeTab, viewMode, denomination, showSizeBg, showTotalBg, updateInterval]);
     const updateIntervalRef = useRef(0);
     const asksContainerRef = useRef<HTMLDivElement>(null);
     const bidsContainerRef = useRef<HTMLDivElement>(null);

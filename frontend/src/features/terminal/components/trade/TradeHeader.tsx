@@ -9,54 +9,6 @@ import type { Ticker, Orderbook } from '../../datafeed/types';
 import type { ExchangeAccount, TerminalTab, ExchangeCredential } from '../../types/types';
 import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
-// Map symbol to CryptoLogos.cc slug
-const COIN_SLUGS: Record<string, string> = {
-    'BTC': 'bitcoin-btc',
-    'ETH': 'ethereum-eth',
-    'SOL': 'solana-sol',
-    'SUI': 'sui-sui',
-    'AVAX': 'avalanche-avax',
-    'DOGE': 'dogecoin-doge',
-    'XRP': 'xrp-xrp',
-    'ADA': 'cardano-ada',
-    'DOT': 'polkadot-new-dot',
-    'LINK': 'chainlink-link',
-    'UNI': 'uniswap-uni',
-    'MATIC': 'polygon-matic',
-    'ARB': 'arbitrum-arb',
-    'OP': 'optimism-ethereum-op',
-    'ATOM': 'cosmos-atom',
-    'APT': 'aptos-apt',
-    'NEAR': 'near-protocol-near',
-    'FTM': 'fantom-ftm',
-    'INJ': 'injective-inj',
-    'TIA': 'celestia-tia',
-    'SEI': 'sei-sei',
-    'PEPE': 'pepe-pepe',
-    'WIF': 'dogwifhat-wif',
-    'BONK': 'bonk-bonk',
-    'JUP': 'jupiter-ag-jup',
-    'ONDO': 'ondo-ondo',
-    'RENDER': 'render-token-rndr',
-    'FET': 'fetch-ai-fet',
-    'AAVE': 'aave-aave',
-    'MKR': 'maker-mkr',
-    'LDO': 'lido-dao-ldo',
-    'CRV': 'curve-dao-token-crv',
-    'RUNE': 'thorchain-rune',
-    'JTO': 'jito-jto',
-    'PYTH': 'pyth-network-pyth',
-    'STX': 'stacks-stx',
-    'IMX': 'immutable-x-imx',
-    'BLUR': 'blur-blur',
-    'W': 'wormhole-w',
-    'ENA': 'ethena-ena',
-    'PENDLE': 'pendle-pendle',
-};
-
-const getCoinSlug = (symbol: string): string => {
-    return COIN_SLUGS[symbol.toUpperCase()] || `${symbol.toLowerCase()}-${symbol.toLowerCase()}`;
-};
 
 interface TradeHeaderProps {
     activeExchange: ExchangeAccount;
@@ -132,7 +84,6 @@ const TradeHeader = ({
             : 'BTC-USD';
     const activeSymbol = activePair.replace('/', '-').replace('-PERP', '') || 'BTC-USD';
     const displayPair = activePair.replace('-PERP', '');
-    const baseAsset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
 
     // --- Funding Countdown (Mock: countdown to next hour) ---
     useEffect(() => {
@@ -296,7 +247,7 @@ const TradeHeader = ({
             <div className="w-full bg-card border border-none rounded-xl h-[64px] flex items-center px-0 relative z-[45]">
 
                 {/* --- 1. Navigation Section (Left) --- */}
-                <div className="flex items-center h-full border-r border-border group/ticker hover:bg-accent transition-colors">
+                <div className="flex items-center h-full border-r border-border">
 
                     {/* Ticker Selector */}
                     <div className="relative flex items-center h-full">
@@ -304,14 +255,8 @@ const TradeHeader = ({
                             onClick={() => {
                                 setTickerDropdownOpen(!tickerDropdownOpen);
                             }}
-                            className="flex items-center gap-3 h-full px-4 transition-colors"
+                            className="flex items-center gap-3 h-full px-4 transition-colors hover:bg-accent group/ticker"
                         >
-                            {/* Crypto Icon */}
-                            <img
-                                src={`https://cryptologos.cc/logos/${getCoinSlug(baseAsset)}-logo.svg`}
-                                alt={baseAsset}
-                                className="w-7 h-7"
-                            />
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-2">
                                     <span className="text-xl font-bold text-foreground tracking-tight group-hover/ticker:text-primary transition-colors">
@@ -328,6 +273,7 @@ const TradeHeader = ({
                             <MarketSelector
                                 tickers={tickers}
                                 activeTicker={activeTicker}
+                                exchangeId={activeExchange.id}
                                 onSelect={(t) => {
                                     setActiveTicker(t);
                                     setTickerDropdownOpen(false);

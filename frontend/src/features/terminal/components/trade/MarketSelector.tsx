@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
-import { Search, Loader2 } from 'lucide-react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import { Search, Loader2, Star } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
@@ -7,15 +7,31 @@ import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
 const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
 
-type Category = 'all' | 'gainers' | 'losers' | 'rwa';
+type Category = 'all' | 'favorites' | 'gainers' | 'losers' | 'rwa';
 type SortColumn = 'pair' | 'price' | 'change' | 'volume' | 'funding' | 'oi'
     | 'priceA' | 'priceB' | 'spread' | 'spreadPct' | 'fundDiff' | 'fundArb';
+
+const FAVORITES_KEY = 'terminal:favorites';
+
+const loadFavorites = (): Set<string> => {
+    try {
+        const raw = localStorage.getItem(FAVORITES_KEY);
+        return raw ? new Set(JSON.parse(raw)) : new Set();
+    } catch {
+        return new Set();
+    }
+};
+
+const saveFavorites = (favs: Set<string>) => {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favs]));
+};
 
 interface MarketSelectorProps {
     tickers: TickerRow[];
     activeTicker: TickerRow;
     onSelect: (ticker: TickerRow) => void;
     onClose: () => void;
+    exchangeId: string;
     arbitrageMode?: boolean;
     fundingMode?: boolean;
     arbitrageExchanges?: ExchangeAccount[];
@@ -37,6 +53,7 @@ const parseMetric = (value: string | undefined): number => {
 
 const CATEGORIES: { key: Category; label: string }[] = [
     { key: 'all', label: 'All' },
+    { key: 'favorites', label: 'Favorites' },
     { key: 'gainers', label: 'Top Gainers' },
     { key: 'losers', label: 'Top Losers' },
     { key: 'rwa', label: 'RWA' },
@@ -65,6 +82,7 @@ const MarketSelector = ({
     activeTicker,
     onSelect,
     onClose: _onClose,
+    exchangeId,
     arbitrageMode,
     fundingMode,
     arbitrageExchanges = [],
@@ -77,6 +95,20 @@ const MarketSelector = ({
     const [sortBy, setSortBy] = useState<SortColumn>(arbitrageMode ? 'spreadPct' : 'oi');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
     const [fundingPeriod, setFundingPeriod] = useState<'1h' | '8h' | '1d' | '1y'>('1h');
+    const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
+
+    const isFavorite = useCallback((pair: string) => favorites.has(`${exchangeId}:${pair}`), [favorites, exchangeId]);
+
+    const toggleFavorite = useCallback((e: React.MouseEvent, pair: string) => {
+        e.stopPropagation();
+        const key = `${exchangeId}:${pair}`;
+        setFavorites(prev => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            saveFavorites(next);
+            return next;
+        });
+    }, [exchangeId]);
 
     const isArb = arbitrageMode && arbitrageExchanges.length >= 2;
     const isArbFunding = isArb && fundingMode;
@@ -153,6 +185,9 @@ const MarketSelector = ({
 
         // Category filter
         switch (activeCategory) {
+            case 'favorites':
+                data = data.filter(t => isFavorite(getPair(t)));
+                break;
             case 'gainers':
                 data = data.filter(t => t.change > 0);
                 break;
@@ -185,7 +220,14 @@ const MarketSelector = ({
         }
 
         // User sort
-        return data.sort((a, b) => {
+        data.sort((a, b) => {
+            // Pin favorites to top in "all" category
+            if (activeCategory === 'all') {
+                const aFav = isFavorite(getPair(a)) ? 1 : 0;
+                const bFav = isFavorite(getPair(b)) ? 1 : 0;
+                if (aFav !== bFav) return bFav - aFav;
+            }
+
             let aVal: number | string = 0, bVal: number | string = 0;
             const aPair = getPair(a);
             const bPair = getPair(b);
@@ -239,7 +281,9 @@ const MarketSelector = ({
             }
             return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
         });
-    }, [sortBy, sortDir, searchQuery, tickers, activeCategory, arbDataMap, isArb]);
+
+        return data;
+    }, [sortBy, sortDir, searchQuery, tickers, activeCategory, arbDataMap, isArb, isFavorite]);
 
     // Column labels from exchange names
     const labelA = arbitrageExchanges[0]?.name || 'Price A';
@@ -372,6 +416,10 @@ const MarketSelector = ({
                                 className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
                             >
                                 <div className="col-span-2 flex items-center gap-2">
+                                    <Star
+                                        className={`w-3 h-3 shrink-0 cursor-pointer transition-colors ${isFavorite(pair) ? 'fill-yellow-400 text-yellow-400' : 'text-muted-foreground/40 hover:text-yellow-400'}`}
+                                        onClick={(e) => toggleFavorite(e, pair)}
+                                    />
                                     <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
                                         {pair.replace('-PERP', '')}
                                     </span>
@@ -408,6 +456,10 @@ const MarketSelector = ({
                                 className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
                             >
                                 <div className="col-span-2 flex items-center gap-2">
+                                    <Star
+                                        className={`w-3 h-3 shrink-0 cursor-pointer transition-colors ${isFavorite(pair) ? 'fill-yellow-400 text-yellow-400' : 'text-muted-foreground/40 hover:text-yellow-400'}`}
+                                        onClick={(e) => toggleFavorite(e, pair)}
+                                    />
                                     <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
                                         {pair.replace('-PERP', '')}
                                     </span>
@@ -444,6 +496,10 @@ const MarketSelector = ({
                             className={`grid ${gridCols} px-4 py-2.5 hover:bg-accent cursor-pointer border-bg-hover transition-colors items-center group`}
                         >
                             <div className="col-span-2 flex items-center gap-2">
+                                <Star
+                                    className={`w-3 h-3 shrink-0 cursor-pointer transition-colors ${isFavorite(pair) ? 'fill-yellow-400 text-yellow-400' : 'text-muted-foreground/40 hover:text-yellow-400'}`}
+                                    onClick={(e) => toggleFavorite(e, pair)}
+                                />
                                 <span className={`text-2xs font-medium ${pair === activePairStr ? 'text-primary' : 'text-foreground group-hover:text-foreground'}`}>
                                     {pair.replace('-PERP', '')}
                                 </span>
