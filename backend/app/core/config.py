@@ -44,8 +44,11 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def all_cors_origins(self) -> list[str]:
+        # CORS origin matching is exact (scheme + host + port) and doesn't include a trailing slash.
+        # Strip trailing slashes to avoid easy prod misconfig (e.g. https://dev.example.com/).
+        frontend_origin = self.FRONTEND_HOST.rstrip("/")
         return [str(origin).rstrip("/") for origin in self.BACKEND_CORS_ORIGINS] + [
-            self.FRONTEND_HOST
+            frontend_origin
         ]
 
     PROJECT_NAME: str
