@@ -1,16 +1,9 @@
 import { BaseExchange, type SubscriptionCallback } from "../BaseExchange";
+import { BackendMarketDataSocket } from "../BackendMarketDataSocket";
 import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
 const EXTENDED_BACKEND_BASE = `${API_BASE}/api/v1/exchanges/extended`;
-
-type OrderbookStreamState = {
-  bids: Map<number, number>;
-  asks: Map<number, number>;
-  lastSeq: number;
-  isSynced: boolean;
-  symbol: string;
-};
 
 interface BackendMarket {
   symbol: string;
@@ -34,8 +27,7 @@ const tickSizeToPrecision = (tick: string | number | undefined): number => {
 };
 
 export class ExtendedConnector extends BaseExchange {
-  private readonly WS_BASE = "wss://api.starknet.extended.exchange";
-  private activeSockets: Map<string, WebSocket> = new Map();
+  private marketDataSocket = new BackendMarketDataSocket("extended", 30);
   private symbolsCache: SymbolInfo[] | null = null;
   private symbolsCacheTime = 0;
   private symbolsCachePromise: Promise<SymbolInfo[]> | null = null;
@@ -55,6 +47,20 @@ export class ExtendedConnector extends BaseExchange {
       "1M": "P30D",
     };
     return map[resolution] || "PT1H";
+  }
+
+  private resolutionToMs(resolution: string): number {
+    const value = String(resolution || "").toUpperCase();
+    if (value === "1D" || value === "D") return 86_400_000;
+    if (value === "1W" || value === "W") return 604_800_000;
+    if (value === "1M" || value === "M") return 2_592_000_000;
+    const minutes = Number.parseInt(value, 10);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 60_000;
+    return minutes * 60_000;
+  }
+
+  private barStart(timeMs: number, intervalMs: number): number {
+    return Math.floor(timeMs / intervalMs) * intervalMs;
   }
 
   /** Returns cached symbols synchronously, or null if cache is empty/stale */
@@ -223,46 +229,13 @@ export class ExtendedConnector extends BaseExchange {
     }
   }
 
-  private connect(
-    path: string,
-    onMessage: (msg: any) => void,
-    explicitUid?: string,
-  ): string {
-    const uid = explicitUid || Math.random().toString(36).slice(2);
-    const url = `${this.WS_BASE}${path}`;
-
-    console.log(`[${this.name}] Connecting WS: ${url}`);
-    const ws = new WebSocket(url);
-
-    ws.onmessage = (event) => {
-      if (event.data === "ping") {
-        ws.send("pong");
-        return;
-      }
-
-      try {
-        const data = JSON.parse(event.data);
-        onMessage(data);
-      } catch (error) {
-        console.error(`[${this.name}] WS parse error`, error);
-      }
-    };
-
-    ws.onopen = () => console.log(`[${this.name}] WS Connected: ${path}`);
-    ws.onerror = (error) => console.error(`[${this.name}] WS Error: ${path}`, error);
-    ws.onclose = () => console.log(`[${this.name}] WS Closed: ${path}`);
-
-    this.activeSockets.set(uid, ws);
-    return uid;
-  }
-
   private streams: Map<
     string,
     {
       callbacks: Map<string, Function>;
-      ws: WebSocket | null;
       data: any;
       state?: any;
+      proxyUid?: string;
     }
   > = new Map();
 
@@ -277,35 +250,59 @@ export class ExtendedConnector extends BaseExchange {
   ): string {
     const uid = Math.random().toString(36).slice(2);
     const streamId = this.getStreamId("candles", symbol, resolution);
+    const intervalMs = this.resolutionToMs(resolution);
 
     let stream = this.streams.get(streamId);
 
     if (!stream) {
-      const interval = this.mapResolutionToApi(resolution);
-      const path = `/stream.extended.exchange/v1/candles/${symbol}/trades?interval=${interval}`;
-
       stream = {
         callbacks: new Map(),
-        ws: null,
         data: null,
       };
       this.streams.set(streamId, stream);
 
-      this.connect(path, (msg: any) => {
-        if (msg.data && Array.isArray(msg.data)) {
-          msg.data.forEach((c: any) => {
-            const bar: Bar = {
-              time: c.T,
-              open: parseFloat(c.o),
-              high: parseFloat(c.h),
-              low: parseFloat(c.l),
-              close: parseFloat(c.c),
-              volume: parseFloat(c.v),
-            };
-            stream?.callbacks.forEach((cb) => cb(bar));
-          });
-        }
+      let currentBar: Bar | null = null;
+
+      const now = Math.floor(Date.now() / 1000);
+      this.getBars(symbol, resolution, now - 300, now).then((bars) => {
+        if (bars.length === 0) return;
+        currentBar = { ...bars[bars.length - 1] };
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef || !currentBar) return;
+        streamRef.data = currentBar;
+        streamRef.callbacks.forEach((cb) => cb(currentBar as Bar));
       });
+
+      const obSubId = this.subscribeOrderbook(symbol, (orderbook) => {
+        const bestBid = orderbook.bids?.[0]?.price ?? 0;
+        const bestAsk = orderbook.asks?.[0]?.price ?? 0;
+        const price =
+          bestBid > 0 && bestAsk > 0 ? (bestBid + bestAsk) / 2 : bestBid || bestAsk || 0;
+        if (price <= 0) return;
+
+        const barTime = this.barStart(Date.now(), intervalMs);
+        if (!currentBar || barTime > currentBar.time) {
+          currentBar = {
+            time: barTime,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volume: currentBar?.volume ?? 0,
+          };
+        } else {
+          currentBar.close = price;
+          if (price > currentBar.high) currentBar.high = price;
+          if (price < currentBar.low) currentBar.low = price;
+        }
+
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef || !currentBar) return;
+        streamRef.data = currentBar;
+        streamRef.callbacks.forEach((cb) => cb(currentBar as Bar));
+      });
+
+      stream.state = { obSubId };
     }
 
     stream.callbacks.set(uid, onTick);
@@ -322,101 +319,18 @@ export class ExtendedConnector extends BaseExchange {
     let stream = this.streams.get(streamId);
 
     if (!stream) {
-      const state = {
-        bids: new Map<number, number>(),
-        asks: new Map<number, number>(),
-        lastSeq: 0,
-        isSynced: false,
-        symbol,
-      };
-
       stream = {
         callbacks: new Map(),
-        ws: null,
         data: null,
-        state,
       };
       this.streams.set(streamId, stream);
 
-      const path = `/stream.extended.exchange/v1/orderbooks/${symbol}`;
-
-      const processMsg = (msg: any) => {
-        const streamRef = stream;
-        if (!streamRef?.state) return;
-        const s = streamRef.state as OrderbookStreamState;
-        const { type, seq, ts, data } = msg;
-
-        const emit = () => {
-          const bidEntries = Array.from(s.bids.entries()) as Array<[number, number]>;
-          const sortedBids = bidEntries
-            .sort((a, b) => b[0] - a[0])
-            .map(([price, size]) => ({ price, size }));
-
-          const askEntries = Array.from(s.asks.entries()) as Array<[number, number]>;
-          const sortedAsks = askEntries
-            .sort((a, b) => a[0] - b[0])
-            .map(([price, size]) => ({ price, size }));
-
-          const result: Orderbook = {
-            symbol,
-            timestamp: ts,
-            bids: sortedBids,
-            asks: sortedAsks,
-          };
-
-          streamRef.data = result;
-          streamRef.callbacks.forEach((cb) => cb(result));
-        };
-
-        const applyUpdate = (content: any, isDelta: boolean) => {
-          if (content?.b) {
-            content.b.forEach((x: any) => {
-              const price = Number(x.p);
-              const val = Number(x.q);
-              let newSize = val;
-              if (isDelta) {
-                const current = s.bids.get(price) || 0;
-                newSize = current + val;
-              }
-              if (newSize <= 0.00000001) s.bids.delete(price);
-              else s.bids.set(price, newSize);
-            });
-          }
-          if (content?.a) {
-            content.a.forEach((x: any) => {
-              const price = Number(x.p);
-              const val = Number(x.q);
-              let newSize = val;
-              if (isDelta) {
-                const current = s.asks.get(price) || 0;
-                newSize = current + val;
-              }
-              if (newSize <= 0.00000001) s.asks.delete(price);
-              else s.asks.set(price, newSize);
-            });
-          }
-        };
-
-        if (type === "SNAPSHOT") {
-          s.bids.clear();
-          s.asks.clear();
-          applyUpdate(data, false);
-          s.isSynced = true;
-          s.lastSeq = seq;
-          emit();
-        } else if (type === "DELTA") {
-          if (!s.isSynced) return;
-          if (seq !== s.lastSeq + 1) {
-            console.warn(`[${this.name}] Seq gap ${s.lastSeq}->${seq}`);
-            return;
-          }
-          applyUpdate(data, true);
-          s.lastSeq = seq;
-          emit();
-        }
-      };
-
-      this.connect(path, processMsg, streamId);
+      stream.proxyUid = this.marketDataSocket.subscribeOrderbook(symbol, (orderbook) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        streamRef.data = orderbook;
+        streamRef.callbacks.forEach((cb) => cb(orderbook));
+      }, 30);
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream?.data), 0);
     }
@@ -434,40 +348,22 @@ export class ExtendedConnector extends BaseExchange {
     if (!stream) {
       stream = {
         callbacks: new Map(),
-        ws: null,
         data: null,
       };
       this.streams.set(streamId, stream);
 
-      let currentTicker: Ticker = {
-        symbol,
-        lastPrice: 0,
-        high24h: 0,
-        low24h: 0,
-        volume24h: 0,
-        midPrice: 0,
-      };
-
       this.getTicker(symbol).then((snapshot) => {
-        currentTicker = { ...currentTicker, ...snapshot };
-        stream?.callbacks.forEach((cb) => cb(currentTicker));
-        stream!.data = currentTicker;
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        streamRef.data = snapshot;
+        streamRef.callbacks.forEach((cb) => cb(snapshot));
       });
-
-      const path = `/stream.extended.exchange/v1/publicTrades/${symbol}`;
-
-      this.connect(
-        path,
-        (msg: any) => {
-          if (msg.data && Array.isArray(msg.data) && msg.data.length > 0) {
-            const lastTrade = msg.data[msg.data.length - 1];
-            currentTicker.lastPrice = Number(lastTrade.p);
-            stream!.data = currentTicker;
-            stream?.callbacks.forEach((cb) => cb(currentTicker));
-          }
-        },
-        streamId,
-      );
+      stream.proxyUid = this.marketDataSocket.subscribeTicker(symbol, (ticker) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        streamRef.data = ticker;
+        streamRef.callbacks.forEach((cb) => cb(ticker));
+      });
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream?.data), 0);
     }
@@ -486,12 +382,11 @@ export class ExtendedConnector extends BaseExchange {
       // Clean up when no more listeners on this stream
       if (stream.callbacks.size === 0) {
         this.streams.delete(streamId);
-        // Close and remove the WebSocket from activeSockets
-        const ws = this.activeSockets.get(streamId);
-        if (ws) {
-          ws.onclose = null; // prevent reconnect logs
-          ws.close();
-          this.activeSockets.delete(streamId);
+        if (stream.state?.obSubId) {
+          this.unsubscribe(String(stream.state.obSubId));
+        }
+        if (stream.proxyUid) {
+          this.marketDataSocket.unsubscribe(stream.proxyUid);
         }
       }
     }

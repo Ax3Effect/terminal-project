@@ -1,4 +1,5 @@
 import { BaseExchange } from "../BaseExchange";
+import { BackendMarketDataSocket } from "../BackendMarketDataSocket";
 import type { Bar, Orderbook, SymbolInfo, Ticker } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
@@ -42,6 +43,7 @@ interface BackendOrderbook {
 interface EtherealStreamState {
   callbacks: Map<string, Function>;
   data: any;
+  proxyUid?: string;
 }
 
 type OrderbookState = {
@@ -59,6 +61,7 @@ export class EtherealConnector extends BaseExchange {
   private watchdogMs = 45000; // pingInterval(25s) + pingTimeout(20s)
 
   private streams: Map<string, EtherealStreamState> = new Map();
+  private marketDataSocket = new BackendMarketDataSocket("ethereal", 30);
   private obState: Map<string, OrderbookState> = new Map();
   private cachedOrderbooks: Map<string, Orderbook> = new Map();
   private cachedTickers: Map<string, Ticker> = new Map();
@@ -329,21 +332,6 @@ export class EtherealConnector extends BaseExchange {
       const productId = this.marketToProductId.get(market);
       if (!productId) continue;
       for (const type of types) {
-        this.sioEmit("subscribe", { type, productId });
-      }
-    }
-  }
-
-  private addWsSub(market: string, type: string): void {
-    let types = this.activeWsSubs.get(market);
-    if (!types) {
-      types = new Set();
-      this.activeWsSubs.set(market, types);
-    }
-    if (!types.has(type)) {
-      types.add(type);
-      const productId = this.marketToProductId.get(market);
-      if (productId) {
         this.sioEmit("subscribe", { type, productId });
       }
     }
@@ -746,7 +734,20 @@ export class EtherealConnector extends BaseExchange {
     if (!stream) {
       stream = { callbacks: new Map(), data: null };
       this.streams.set(streamId, stream);
-      this.ensureMarketsLoaded().then(() => this.addWsSub(market, "BookDepth"));
+      stream.proxyUid = this.marketDataSocket.subscribeOrderbook(market, (orderbook) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        this.cachedOrderbooks.set(market, orderbook);
+        streamRef.data = orderbook;
+        streamRef.callbacks.forEach((cb) => cb(orderbook));
+      }, 30);
+      this.getOrderbook(market).then((snapshot) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        this.cachedOrderbooks.set(market, snapshot);
+        streamRef.data = snapshot;
+        streamRef.callbacks.forEach((cb) => cb(snapshot));
+      });
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream!.data), 0);
     }
@@ -767,7 +768,20 @@ export class EtherealConnector extends BaseExchange {
     if (!stream) {
       stream = { callbacks: new Map(), data: null };
       this.streams.set(streamId, stream);
-      this.ensureMarketsLoaded().then(() => this.addWsSub(market, "MarketPrice"));
+      stream.proxyUid = this.marketDataSocket.subscribeTicker(market, (ticker) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        this.cachedTickers.set(market, ticker);
+        streamRef.data = ticker;
+        streamRef.callbacks.forEach((cb) => cb(ticker));
+      });
+      this.getTicker(market).then((snapshot) => {
+        const streamRef = this.streams.get(streamId);
+        if (!streamRef) return;
+        this.cachedTickers.set(market, snapshot);
+        streamRef.data = snapshot;
+        streamRef.callbacks.forEach((cb) => cb(snapshot));
+      });
     } else if (stream.data) {
       setTimeout(() => onUpdate(stream!.data), 0);
     }
@@ -792,11 +806,19 @@ export class EtherealConnector extends BaseExchange {
       const market = streamId.slice(colonIdx + 1);
 
       if (prefix === "ob") {
-        this.removeWsSub(market, "BookDepth");
+        if (stream.proxyUid) {
+          this.marketDataSocket.unsubscribe(stream.proxyUid);
+        } else {
+          this.removeWsSub(market, "BookDepth");
+        }
         this.obState.delete(market);
         this.cachedOrderbooks.delete(market);
       } else if (prefix === "ticker") {
-        this.removeWsSub(market, "MarketPrice");
+        if (stream.proxyUid) {
+          this.marketDataSocket.unsubscribe(stream.proxyUid);
+        } else {
+          this.removeWsSub(market, "MarketPrice");
+        }
         this.cachedTickers.delete(market);
       } else if (prefix === "candle") {
         const obSubId = (stream as any)?._obSubId;

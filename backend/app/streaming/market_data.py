@@ -1,0 +1,577 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+import websockets
+from fastapi import WebSocket
+
+from app.exchanges.service import ExchangeService
+
+logger = logging.getLogger("app.streaming.market_data")
+
+ALLOWED_CHANNELS = {"ticker", "top_of_book", "orderbook"}
+EXCHANGE_ALIASES: dict[str, str] = {
+    "extended": "extended",
+    "ethereal": "ethereal",
+    "variational": "variational-omni",
+    "variational-omni": "variational-omni",
+}
+DEFAULT_DEPTH = 20
+MIN_DEPTH = 1
+MAX_DEPTH = 100
+POLL_INTERVAL_BY_CHANNEL = {"ticker": 1.0, "top_of_book": 0.8, "orderbook": 0.8}
+EXTENDED_WS_BASE = "wss://api.starknet.extended.exchange"
+EXTENDED_STALL_SNAPSHOT_SEC = 3.0
+
+
+def _normalize_exchange(exchange: str) -> str:
+    key = exchange.strip().lower()
+    return EXCHANGE_ALIASES.get(key, key)
+
+
+def _normalize_symbol(symbol: str) -> str:
+    raw = symbol.strip().upper()
+    if ":" in raw:
+        raw = raw.split(":", 1)[1]
+    raw = raw.replace("/", "-").replace("_", "-")
+    raw = re.sub(r"-?PERP$", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"-{2,}", "-", raw)
+    return raw.strip("-")
+
+
+def _to_float(value: Decimal | None) -> float | None:
+    if value is None:
+        return None
+    return float(value)
+
+
+@dataclass(frozen=True, slots=True)
+class MarketTopic:
+    exchange: str
+    symbol: str
+    channel: str
+    depth: int = DEFAULT_DEPTH
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "exchange": self.exchange,
+            "symbol": self.symbol,
+            "channel": self.channel,
+        }
+        if self.channel in {"top_of_book", "orderbook"}:
+            payload["depth"] = self.depth
+        return payload
+
+
+@dataclass
+class TopicState:
+    subscribers: set[WebSocket] = field(default_factory=set)
+    task: asyncio.Task[None] | None = None
+    latest_payload: dict[str, Any] | None = None
+    seq: int = 0
+
+
+def build_market_topic(
+    *,
+    exchange: str,
+    symbol: str,
+    channel: str,
+    depth: int = DEFAULT_DEPTH,
+) -> MarketTopic:
+    normalized_exchange = _normalize_exchange(exchange)
+    if not normalized_exchange:
+        raise ValueError("Exchange is required")
+
+    normalized_symbol = _normalize_symbol(symbol)
+    if not normalized_symbol:
+        raise ValueError("Symbol is required")
+
+    normalized_channel = channel.strip().lower()
+    if normalized_channel not in ALLOWED_CHANNELS:
+        raise ValueError(f"Unsupported channel: {channel}")
+
+    normalized_depth = max(MIN_DEPTH, min(MAX_DEPTH, depth))
+    if normalized_channel == "ticker":
+        normalized_depth = DEFAULT_DEPTH
+
+    return MarketTopic(
+        exchange=normalized_exchange,
+        symbol=normalized_symbol,
+        channel=normalized_channel,
+        depth=normalized_depth,
+    )
+
+
+class MarketDataBroker:
+    def __init__(self, exchange_service: ExchangeService | None = None) -> None:
+        self._exchange_service = exchange_service or ExchangeService()
+        self._lock = asyncio.Lock()
+        self._topics: dict[MarketTopic, TopicState] = {}
+        self._ws_topics: dict[WebSocket, set[MarketTopic]] = {}
+
+    async def subscribe(
+        self, websocket: WebSocket, topics: list[MarketTopic]
+    ) -> list[dict[str, Any]]:
+        snapshots: list[dict[str, Any]] = []
+        topics_to_start: list[MarketTopic] = []
+
+        async with self._lock:
+            ws_topics = self._ws_topics.setdefault(websocket, set())
+            for topic in topics:
+                state = self._topics.get(topic)
+                if state is None:
+                    state = TopicState()
+                    self._topics[topic] = state
+                    topics_to_start.append(topic)
+                ws_topics.add(topic)
+                state.subscribers.add(websocket)
+                if state.latest_payload is not None:
+                    snapshots.append(state.latest_payload)
+
+            for topic in topics_to_start:
+                state = self._topics.get(topic)
+                if state is None:
+                    continue
+                if state.task is not None and not state.task.done():
+                    continue
+                state.task = asyncio.create_task(
+                    self._run_topic(topic),
+                    name=f"market-data:{topic.exchange}:{topic.symbol}:{topic.channel}",
+                )
+
+        return snapshots
+
+    async def unsubscribe(
+        self, websocket: WebSocket, topics: list[MarketTopic] | None = None
+    ) -> None:
+        async with self._lock:
+            ws_topics = self._ws_topics.get(websocket)
+            if not ws_topics:
+                return
+
+            topics_to_remove = set(ws_topics if topics is None else topics)
+
+            for topic in topics_to_remove:
+                if topic not in ws_topics:
+                    continue
+                ws_topics.discard(topic)
+                state = self._topics.get(topic)
+                if state is None:
+                    continue
+                state.subscribers.discard(websocket)
+                if not state.subscribers:
+                    if state.task is not None and not state.task.done():
+                        state.task.cancel()
+                    self._topics.pop(topic, None)
+
+            if not ws_topics:
+                self._ws_topics.pop(websocket, None)
+
+    async def _run_topic(self, topic: MarketTopic) -> None:
+        task = asyncio.current_task()
+        try:
+            if topic.exchange == "extended" and topic.channel in {
+                "orderbook",
+                "top_of_book",
+            }:
+                await self._run_extended_orderbook_topic(topic)
+                return
+
+            while True:
+                async with self._lock:
+                    state = self._topics.get(topic)
+                    if state is None or not state.subscribers:
+                        return
+
+                try:
+                    data = await self._fetch_topic_data(topic)
+                    payload = await self._build_payload(topic, data)
+                    await self._broadcast(topic, payload)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception(
+                        "Market data stream error for %s:%s:%s",
+                        topic.exchange,
+                        topic.symbol,
+                        topic.channel,
+                    )
+                    await self._broadcast(
+                        topic,
+                        {
+                            "type": "market_data_error",
+                            "exchange": topic.exchange,
+                            "symbol": topic.symbol,
+                            "channel": topic.channel,
+                            "message": str(exc),
+                            "ts": time.time(),
+                        },
+                    )
+                    await asyncio.sleep(1.5)
+                    continue
+
+                await asyncio.sleep(POLL_INTERVAL_BY_CHANNEL.get(topic.channel, 1.0))
+        finally:
+            async with self._lock:
+                state = self._topics.get(topic)
+                if state is not None and state.task is task:
+                    state.task = None
+
+    async def _run_extended_orderbook_topic(self, topic: MarketTopic) -> None:
+        reconnect_delay = 0.5
+        while True:
+            async with self._lock:
+                state = self._topics.get(topic)
+                if state is None or not state.subscribers:
+                    return
+
+            try:
+                await self._run_extended_orderbook_session(topic)
+                reconnect_delay = 0.5
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Extended orderbook stream error for %s:%s",
+                    topic.symbol,
+                    topic.channel,
+                )
+                await self._broadcast_snapshot_fallback(topic)
+
+            await asyncio.sleep(reconnect_delay)
+            reconnect_delay = min(reconnect_delay * 2, 5.0)
+
+    async def _run_extended_orderbook_session(self, topic: MarketTopic) -> None:
+        ws_url = (
+            f"{EXTENDED_WS_BASE}/stream.extended.exchange/v1/orderbooks/{topic.symbol}"
+        )
+        bids: dict[float, float] = {}
+        asks: dict[float, float] = {}
+        last_seq: int | None = None
+
+        async with websockets.connect(
+            ws_url,
+            max_size=2**22,
+            ping_interval=20,
+            ping_timeout=20,
+        ) as websocket:
+            while True:
+                async with self._lock:
+                    state = self._topics.get(topic)
+                    if state is None or not state.subscribers:
+                        return
+
+                try:
+                    raw = await asyncio.wait_for(
+                        websocket.recv(), timeout=EXTENDED_STALL_SNAPSHOT_SEC
+                    )
+                except asyncio.TimeoutError:
+                    await self._broadcast_snapshot_fallback(topic)
+                    continue
+
+                if raw == "ping":
+                    await websocket.send("pong")
+                    continue
+
+                try:
+                    event = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+
+                event_type = str(event.get("type") or "").upper()
+                seq_raw = event.get("seq")
+                seq = int(seq_raw) if isinstance(seq_raw, int | float | str) else None
+                data = event.get("data")
+                if not isinstance(data, dict):
+                    continue
+
+                if event_type == "SNAPSHOT":
+                    bids.clear()
+                    asks.clear()
+                    self._apply_extended_orderbook_levels(
+                        levels=data.get("b"),
+                        side_levels=bids,
+                        is_delta=False,
+                    )
+                    self._apply_extended_orderbook_levels(
+                        levels=data.get("a"),
+                        side_levels=asks,
+                        is_delta=False,
+                    )
+                    last_seq = seq
+                elif event_type == "DELTA":
+                    if last_seq is not None and seq is not None and seq != last_seq + 1:
+                        raise RuntimeError(
+                            f"Extended orderbook seq gap: {last_seq} -> {seq}"
+                        )
+                    self._apply_extended_orderbook_levels(
+                        levels=data.get("b"),
+                        side_levels=bids,
+                        is_delta=True,
+                    )
+                    self._apply_extended_orderbook_levels(
+                        levels=data.get("a"),
+                        side_levels=asks,
+                        is_delta=True,
+                    )
+                    last_seq = seq if seq is not None else last_seq
+                else:
+                    continue
+
+                market_ts = self._normalize_market_ts(event.get("ts"))
+                payload_data = self._serialize_orderbook_from_levels(
+                    topic=topic,
+                    bids=bids,
+                    asks=asks,
+                    market_timestamp=market_ts,
+                )
+                payload = await self._build_payload(topic, payload_data)
+                await self._broadcast(topic, payload)
+
+    async def _broadcast_snapshot_fallback(self, topic: MarketTopic) -> None:
+        try:
+            data = await self._fetch_topic_data(topic)
+            payload = await self._build_payload(topic, data)
+            await self._broadcast(topic, payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Extended snapshot fallback failed for %s:%s",
+                topic.symbol,
+                topic.channel,
+            )
+
+    @staticmethod
+    def _apply_extended_orderbook_levels(
+        *,
+        levels: Any,
+        side_levels: dict[float, float],
+        is_delta: bool,
+    ) -> None:
+        if not isinstance(levels, list):
+            return
+
+        for entry in levels:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                price = float(entry.get("p", 0))
+                qty = float(entry.get("q", 0))
+            except (TypeError, ValueError):
+                continue
+
+            if is_delta:
+                qty = side_levels.get(price, 0.0) + qty
+
+            if qty <= 1e-8:
+                side_levels.pop(price, None)
+            else:
+                side_levels[price] = qty
+
+    @staticmethod
+    def _normalize_market_ts(value: Any) -> float | None:
+        if value is None:
+            return None
+        try:
+            ts = float(value)
+        except (TypeError, ValueError):
+            return None
+        if ts > 1e12:
+            return ts / 1000
+        if ts > 1e10:
+            return ts / 1000
+        return ts
+
+    def _serialize_orderbook_from_levels(
+        self,
+        *,
+        topic: MarketTopic,
+        bids: dict[float, float],
+        asks: dict[float, float],
+        market_timestamp: float | None,
+    ) -> dict[str, Any]:
+        sorted_bids = sorted(bids.items(), key=lambda item: item[0], reverse=True)[
+            : topic.depth
+        ]
+        sorted_asks = sorted(asks.items(), key=lambda item: item[0])[: topic.depth]
+
+        best_bid = sorted_bids[0] if sorted_bids else None
+        best_ask = sorted_asks[0] if sorted_asks else None
+        spread = None
+        spread_pct = None
+        if best_bid and best_ask:
+            spread = best_ask[0] - best_bid[0]
+            if best_ask[0] != 0:
+                spread_pct = spread / best_ask[0] * 100
+
+        if topic.channel == "top_of_book":
+            return {
+                "bid": (
+                    {"price": best_bid[0], "size": best_bid[1]} if best_bid else None
+                ),
+                "ask": (
+                    {"price": best_ask[0], "size": best_ask[1]} if best_ask else None
+                ),
+                "spread": spread,
+                "spread_pct": spread_pct,
+                "market_timestamp": market_timestamp,
+            }
+
+        return {
+            "bids": [
+                {
+                    "price": price,
+                    "size": size,
+                }
+                for price, size in sorted_bids
+            ],
+            "asks": [
+                {
+                    "price": price,
+                    "size": size,
+                }
+                for price, size in sorted_asks
+            ],
+            "bid": {"price": best_bid[0], "size": best_bid[1]} if best_bid else None,
+            "ask": {"price": best_ask[0], "size": best_ask[1]} if best_ask else None,
+            "spread": spread,
+            "spread_pct": spread_pct,
+            "market_timestamp": market_timestamp,
+        }
+
+    async def _fetch_topic_data(self, topic: MarketTopic) -> dict[str, Any]:
+        async with self._exchange_service.connector(topic.exchange) as connector:
+            if topic.channel == "ticker":
+                ticker = await connector.get_ticker(topic.symbol)
+                return {
+                    "last_price": _to_float(ticker.last_price),
+                    "bid": _to_float(ticker.bid),
+                    "ask": _to_float(ticker.ask),
+                    "volume_24h": _to_float(ticker.volume_24h),
+                    "market_timestamp": (
+                        ticker.timestamp.timestamp() if ticker.timestamp else None
+                    ),
+                }
+
+            orderbook = await connector.get_orderbook(topic.symbol, depth=topic.depth)
+            best_bid = orderbook.bids[0] if orderbook.bids else None
+            best_ask = orderbook.asks[0] if orderbook.asks else None
+            spread = None
+            spread_pct = None
+            if best_bid and best_ask:
+                spread = float(best_ask.price - best_bid.price)
+                if best_ask.price != 0:
+                    spread_pct = spread / float(best_ask.price) * 100
+
+            if topic.channel == "top_of_book":
+                return {
+                    "bid": (
+                        {
+                            "price": _to_float(best_bid.price),
+                            "size": _to_float(best_bid.size),
+                        }
+                        if best_bid
+                        else None
+                    ),
+                    "ask": (
+                        {
+                            "price": _to_float(best_ask.price),
+                            "size": _to_float(best_ask.size),
+                        }
+                        if best_ask
+                        else None
+                    ),
+                    "spread": spread,
+                    "spread_pct": spread_pct,
+                    "market_timestamp": (
+                        orderbook.timestamp.timestamp() if orderbook.timestamp else None
+                    ),
+                }
+
+            return {
+                "bids": [
+                    {
+                        "price": _to_float(level.price),
+                        "size": _to_float(level.size),
+                    }
+                    for level in orderbook.bids
+                ],
+                "asks": [
+                    {
+                        "price": _to_float(level.price),
+                        "size": _to_float(level.size),
+                    }
+                    for level in orderbook.asks
+                ],
+                "bid": (
+                    {
+                        "price": _to_float(best_bid.price),
+                        "size": _to_float(best_bid.size),
+                    }
+                    if best_bid
+                    else None
+                ),
+                "ask": (
+                    {
+                        "price": _to_float(best_ask.price),
+                        "size": _to_float(best_ask.size),
+                    }
+                    if best_ask
+                    else None
+                ),
+                "spread": spread,
+                "spread_pct": spread_pct,
+                "market_timestamp": (
+                    orderbook.timestamp.timestamp() if orderbook.timestamp else None
+                ),
+            }
+
+    async def _build_payload(
+        self, topic: MarketTopic, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        async with self._lock:
+            state = self._topics.get(topic)
+            if state is None:
+                raise RuntimeError("Topic is no longer active")
+            state.seq += 1
+            payload = {
+                "type": "market_data",
+                "exchange": topic.exchange,
+                "symbol": topic.symbol,
+                "channel": topic.channel,
+                "seq": state.seq,
+                "ts": time.time(),
+                "data": data,
+            }
+            if topic.channel in {"top_of_book", "orderbook"}:
+                payload["depth"] = topic.depth
+            state.latest_payload = payload
+            return payload
+
+    async def _broadcast(self, topic: MarketTopic, payload: dict[str, Any]) -> None:
+        async with self._lock:
+            state = self._topics.get(topic)
+            if state is None:
+                return
+            subscribers = list(state.subscribers)
+
+        disconnected: list[WebSocket] = []
+        for websocket in subscribers:
+            try:
+                await websocket.send_json(payload)
+            except Exception:
+                disconnected.append(websocket)
+
+        for websocket in disconnected:
+            await self.unsubscribe(websocket, None)
+
+
+market_data_stream = MarketDataBroker()
