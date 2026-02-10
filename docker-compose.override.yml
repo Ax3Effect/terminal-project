@@ -220,3 +220,7 @@ networks:
   traefik-public:
     # For local dev, don't expect an external Traefik network
     external: false
+  # In production (Dokploy), this is an external network created/managed by Dokploy.
+  # Locally we create it as a normal network so `docker compose up` doesn't require pre-creating it.
+  dokploy-network:
+    external: false
