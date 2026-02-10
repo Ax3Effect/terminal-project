@@ -36,6 +36,7 @@ docker compose logs -f --tail=200
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:8000
 - Backend docs: http://localhost:8000/docs
+- Funding API (proxied through backend): http://localhost:8000/api/v1/funding
 - Adminer: http://localhost:8080
 - Mailcatcher UI: http://localhost:1080
 - Traefik dashboard: http://localhost:8090

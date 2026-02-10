@@ -76,6 +76,8 @@ class Settings(BaseSettings):
     MM_BOT_TOKEN: str | None = None
     MM_BOT_WORKER_ID: str | None = None
     MM_BOT_DEBUG: bool = False
+    FUNDING_SERVICE_URL: str = "http://funding-api:8001"
+    FUNDING_SERVICE_TIMEOUT_SECONDS: float = 10.0
     TRADING_STREAM_URL: str = "ws://backend:8000/api/v1/internal/trading-stream"
     TRADING_SNAPSHOT_INTERVAL_SECONDS: float = 10.0
     TRADING_SNAPSHOT_CONCURRENCY: int = 5

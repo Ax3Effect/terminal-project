@@ -42,6 +42,46 @@ services:
       - traefik.http.routers.${STACK_NAME?Variable not set}-adminer-https.tls.certresolver=le
       - traefik.http.services.${STACK_NAME?Variable not set}-adminer.loadbalancer.server.port=8080
 
+  funding-db:
+    image: timescale/timescaledb:latest-pg16
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U funding -d funding"]
+      interval: 5s
+      retries: 5
+      timeout: 5s
+      start_period: 10s
+    volumes:
+      - funding-db-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=funding
+      - POSTGRES_USER=funding
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD?Variable not set}
+
+  funding-api:
+    image: '${DOCKER_IMAGE_FUNDING-funding-service}:${TAG-latest}'
+    restart: always
+    build:
+      context: ./funding-service
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001
+    depends_on:
+      funding-db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://funding:${POSTGRES_PASSWORD?Variable not set}@funding-db:5432/funding
+      - LOG_LEVEL=${LOG_LEVEL-INFO}
+
+  funding-collector:
+    image: '${DOCKER_IMAGE_FUNDING-funding-service}:${TAG-latest}'
+    restart: always
+    command: python -m app.collectors.scheduler
+    depends_on:
+      funding-db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://funding:${POSTGRES_PASSWORD?Variable not set}@funding-db:5432/funding
+      - LOG_LEVEL=${LOG_LEVEL-INFO}
+
   prestart:
     image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
     build:
@@ -53,6 +93,8 @@ services:
       db:
         condition: service_healthy
         restart: true
+      funding-api:
+        condition: service_started
     command: bash scripts/prestart.sh
     env_file:
       - .env
@@ -74,6 +116,7 @@ services:
       - POSTGRES_USER=${POSTGRES_USER?Variable not set}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD?Variable not set}
       - SENTRY_DSN=${SENTRY_DSN}
+      - FUNDING_SERVICE_URL=http://funding-api:8001
 
   backend:
     image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
@@ -87,6 +130,8 @@ services:
         restart: true
       prestart:
         condition: service_completed_successfully
+      funding-api:
+        condition: service_started
     env_file:
       - .env
     environment:
@@ -107,6 +152,7 @@ services:
       - POSTGRES_USER=${POSTGRES_USER?Variable not set}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD?Variable not set}
       - SENTRY_DSN=${SENTRY_DSN}
+      - FUNDING_SERVICE_URL=http://funding-api:8001
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/utils/health-check/"]
@@ -191,6 +237,7 @@ services:
       - traefik.http.routers.${STACK_NAME?Variable not set}-frontend-http.middlewares=https-redirect
 volumes:
   app-db-data:
+  funding-db-data:
 
 networks:
   traefik-public:

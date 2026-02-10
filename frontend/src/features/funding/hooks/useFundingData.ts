@@ -25,7 +25,7 @@ export const useFundingData = () => {
     const ratesQuery = useQuery<LatestRatesResponse>({
         queryKey: ['funding', 'rates', 'latest'],
         queryFn: async () => {
-            const res = await fetch(`${FUNDING_API_URL}/api/v1/rates/latest`);
+            const res = await fetch(`${FUNDING_API_URL}/api/v1/funding/rates/latest`);
             if (!res.ok) throw new Error(`Rates fetch failed: ${res.status}`);
             return res.json();
         },
@@ -36,7 +36,7 @@ export const useFundingData = () => {
     const exchangesQuery = useQuery<ExchangeInfo[]>({
         queryKey: ['funding', 'exchanges'],
         queryFn: async () => {
-            const res = await fetch(`${FUNDING_API_URL}/api/v1/exchanges`);
+            const res = await fetch(`${FUNDING_API_URL}/api/v1/funding/exchanges`);
             if (!res.ok) throw new Error(`Exchanges fetch failed: ${res.status}`);
             return res.json();
         },
@@ -46,7 +46,7 @@ export const useFundingData = () => {
     const avgAprQuery = useQuery<AvgAprResponse>({
         queryKey: ['funding', 'rates', 'avg-apr'],
         queryFn: async () => {
-            const res = await fetch(`${FUNDING_API_URL}/api/v1/rates/avg-apr`);
+            const res = await fetch(`${FUNDING_API_URL}/api/v1/funding/rates/avg-apr`);
             if (!res.ok) throw new Error(`Avg APR fetch failed: ${res.status}`);
             return res.json();
         },

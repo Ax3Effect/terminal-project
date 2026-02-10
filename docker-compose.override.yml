@@ -55,6 +55,31 @@ services:
     ports:
       - "8080:8080"
 
+  funding-db:
+    restart: "no"
+
+  funding-api:
+    restart: "no"
+    command: uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+    develop:
+      watch:
+        - path: ./funding-service
+          action: sync
+          target: /app
+          ignore:
+            - ./funding-service/.venv
+
+  funding-collector:
+    restart: "no"
+    command: python -m app.collectors.scheduler
+    develop:
+      watch:
+        - path: ./funding-service
+          action: sync
+          target: /app
+          ignore:
+            - ./funding-service/.venv
+
   backend:
     restart: "no"
     ports:
