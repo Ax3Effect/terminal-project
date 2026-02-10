@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core import security
@@ -178,9 +179,43 @@ def _get_or_create_privy_user(session: Session, payload: dict[str, Any]) -> User
         is_active=True,
     )
     session.add(user)
-    session.commit()
-    session.refresh(user)
-    return user
+    try:
+        session.commit()
+        session.refresh(user)
+        return user
+    except IntegrityError as exc:
+        # This can happen if multiple requests race to create the same Privy user.
+        # Treat it as "get existing" rather than failing the request.
+        session.rollback()
+
+        # Only auto-recover unique violations; for other integrity errors re-raise.
+        pgcode = getattr(getattr(exc, "orig", None), "pgcode", None)
+        if pgcode not in (None, "23505"):
+            raise
+
+        existing = session.exec(
+            select(User).where(User.external_id == external_id)
+        ).first()
+        if not existing:
+            existing = session.exec(
+                select(User).where(User.email == derived_email)
+            ).first()
+        if not existing:
+            raise
+
+        update_fields: dict[str, Any] = {}
+        if existing.auth_provider != "privy":
+            update_fields["auth_provider"] = "privy"
+        if existing.external_id != external_id:
+            update_fields["external_id"] = external_id
+        if full_name and existing.full_name != full_name:
+            update_fields["full_name"] = full_name
+        if update_fields:
+            existing.sqlmodel_update(update_fields)
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
+        return existing
 
 
 def get_current_privy_user(session: SessionDep, token: TokenDep) -> User:
