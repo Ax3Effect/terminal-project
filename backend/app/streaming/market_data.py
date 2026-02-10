@@ -26,7 +26,12 @@ EXCHANGE_ALIASES: dict[str, str] = {
 DEFAULT_DEPTH = 20
 MIN_DEPTH = 1
 MAX_DEPTH = 100
-POLL_INTERVAL_BY_CHANNEL = {"ticker": 1.0, "top_of_book": 0.8, "orderbook": 0.8}
+POLL_INTERVAL_BY_CHANNEL = {
+    "ticker": 1.0,
+    "top_of_book": 0.8,
+    "orderbook": 0.8,
+}
+ETHEREAL_BOOK_POLL_INTERVAL_SECONDS = 0.4
 EXTENDED_WS_BASE = "wss://api.starknet.extended.exchange"
 EXTENDED_STALL_SNAPSHOT_SEC = 3.0
 
@@ -217,12 +222,18 @@ class MarketDataBroker:
                     await asyncio.sleep(1.5)
                     continue
 
-                await asyncio.sleep(POLL_INTERVAL_BY_CHANNEL.get(topic.channel, 1.0))
+                await asyncio.sleep(self._poll_interval(topic))
         finally:
             async with self._lock:
                 state = self._topics.get(topic)
                 if state is not None and state.task is task:
                     state.task = None
+
+    @staticmethod
+    def _poll_interval(topic: MarketTopic) -> float:
+        if topic.exchange == "ethereal" and topic.channel in {"top_of_book", "orderbook"}:
+            return ETHEREAL_BOOK_POLL_INTERVAL_SECONDS
+        return POLL_INTERVAL_BY_CHANNEL.get(topic.channel, 1.0)
 
     async def _run_extended_orderbook_topic(self, topic: MarketTopic) -> None:
         reconnect_delay = 0.5

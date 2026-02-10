@@ -5,8 +5,12 @@ import pytest
 from app.api.routes.market_data import _build_topics_from_message
 from app.streaming.market_data import (
     DEFAULT_DEPTH,
+    ETHEREAL_BOOK_POLL_INTERVAL_SECONDS,
     MAX_DEPTH,
     MIN_DEPTH,
+    MarketDataBroker,
+    MarketTopic,
+    POLL_INTERVAL_BY_CHANNEL,
     build_market_topic,
 )
 
@@ -82,3 +86,25 @@ def test_route_topic_parser_deduplicates_topics() -> None:
         require_target=True,
     )
     assert len(topics) == 1
+
+
+def test_poll_interval_ethereal_orderbook_is_faster() -> None:
+    topic = MarketTopic(
+        exchange="ethereal",
+        symbol="ETH-USD",
+        channel="orderbook",
+        depth=DEFAULT_DEPTH,
+    )
+    interval = MarketDataBroker._poll_interval(topic)
+    assert interval == ETHEREAL_BOOK_POLL_INTERVAL_SECONDS
+
+
+def test_poll_interval_non_ethereal_orderbook_uses_default() -> None:
+    topic = MarketTopic(
+        exchange="variational-omni",
+        symbol="ETH-USD",
+        channel="orderbook",
+        depth=DEFAULT_DEPTH,
+    )
+    interval = MarketDataBroker._poll_interval(topic)
+    assert interval == POLL_INTERVAL_BY_CHANNEL["orderbook"]
