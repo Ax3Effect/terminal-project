@@ -103,6 +103,11 @@ services:
   backend:
     image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
     restart: always
+    # Dokploy attaches publicly exposed services to `dokploy-network` so Traefik can route to them.
+    # We also attach to the Compose default network so `db`, `funding-api`, etc. resolve reliably.
+    networks:
+      - default
+      - dokploy-network
     depends_on:
       db:
         condition: service_healthy
@@ -171,6 +176,9 @@ services:
   frontend:
     image: '${DOCKER_IMAGE_FRONTEND?Variable not set}:${TAG-latest}'
     restart: always
+    networks:
+      - default
+      - dokploy-network
     build:
       context: ./frontend
       args:
@@ -180,3 +188,8 @@ services:
 volumes:
   app-db-data:
   funding-db-data:
+
+networks:
+  # Used by Dokploy's Traefik for routing (Domains tab / recommended setup).
+  dokploy-network:
+    external: true
