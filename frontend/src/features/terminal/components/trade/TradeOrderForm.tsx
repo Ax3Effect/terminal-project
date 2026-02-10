@@ -368,10 +368,6 @@ const TradeOrderForm = ({
             setSubmitError('Connect an API key to place orders.');
             return;
         }
-        if (activeExchange.id !== 'extended') {
-            setSubmitError('Order placement is only supported on Extended for now.');
-            return;
-        }
         if (orderType === 'PRO') {
             setSubmitError('Stop orders are not supported yet.');
             return;
