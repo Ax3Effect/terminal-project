@@ -104,6 +104,24 @@ export function useTerminalTabs() {
         setTabMode(false);
     }, [setTabMode]);
 
+    const setActiveTabCredentialId = useCallback(
+        (credentialId: string | null) => {
+            if (!activeTabId) return;
+            setTabs((prev) => {
+                const cred = allCredentials.find((c) => c.id === credentialId);
+                const credLabel = cred?.label || cred?.api_key_hint || null;
+                return prev.map((t) => {
+                    if (t.id !== activeTabId) return t;
+                    const exchangeName =
+                        t.exchangeId.charAt(0).toUpperCase() + t.exchangeId.slice(1);
+                    const label = credLabel ? `${exchangeName} · ${credLabel}` : exchangeName;
+                    return { ...t, credentialId, label };
+                });
+            });
+        },
+        [activeTabId, allCredentials, setTabs],
+    );
+
     const addTab = useCallback(
         (exchangeId: string, credentialId: string | null) => {
             const exchangeName = exchangeId.charAt(0).toUpperCase() + exchangeId.slice(1);
@@ -190,6 +208,7 @@ export function useTerminalTabs() {
         activeTab,
         activeExchangeId,
         activeCredentialId,
+        setActiveTabCredentialId,
         addTab,
         closeTab,
         switchTab,

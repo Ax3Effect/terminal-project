@@ -81,6 +81,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         tabMode, enableTabMode, disableTabMode,
         tabs, activeTabId,
         activeExchangeId: tabExchangeId, activeCredentialId: tabCredentialId,
+        setActiveTabCredentialId,
         addTab, closeTab, switchTab, reorderTabs,
         setTabTicker, getTabTicker,
         allCredentials, credentialsLoading,
@@ -257,6 +258,17 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         return pair.replace('/', '-').replace('-PERP', '');
     }, [activeTicker?.pair]);
 
+    useEffect(() => {
+        const debugEthereal =
+            typeof window !== 'undefined' &&
+            window.localStorage.getItem('cent_debug_ethereal') === '1';
+        if (!debugEthereal) return;
+        const effectiveCred = (tabMode ? tabCredentialId : selectedCredentialId) ?? null;
+        console.log(
+            `[TradeDashboard] tabMode=${tabMode} exchange=${safeExchangeForHook.id} effectiveCred=${effectiveCred ?? 'null'}`,
+        );
+    }, [tabMode, tabCredentialId, selectedCredentialId, safeExchangeForHook.id]);
+
     const exchangeWarmupKey = useMemo(
         () => exchangeAccounts.map(ex => ex.id).sort().join('|'),
         [exchangeAccounts],
@@ -337,7 +349,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
 
     // When tabMode, use credential from tab; otherwise let TradeBalance manage via selectedCredentialId
     const effectiveCredId = tabMode ? tabCredentialId : selectedCredentialId;
-    const tradingStream = useTradingStream(effectiveCredId);
+    const tradingStream = useTradingStream(effectiveCredId, safeExchange.id);
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-background">
@@ -507,7 +519,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                     <TradeBalance
                         activeExchange={safeExchange}
                         selectedCredentialId={effectiveCredId}
-                        onCredentialChange={tabMode ? undefined : setSelectedCredentialId}
+                        onCredentialChange={tabMode ? setActiveTabCredentialId : setSelectedCredentialId}
                         streamConnected={tradingStream.isConnected}
                         tabMode={tabMode}
                     />

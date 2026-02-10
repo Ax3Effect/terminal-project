@@ -64,8 +64,28 @@ async def get_account_snapshot_for_credential(
         raise HTTPException(status_code=403, detail="Not enough permissions")
     try:
         return await get_account_snapshot(str(credential.id))
-    except MmBotError:
-        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {
+                "ok": False,
+                "reason": "mm_bot_timeout",
+                "is_temporary": True,
+            }
+        if exc.status_code == 401:
+            return {
+                "ok": False,
+                "reason": "mm_bot_unauthorized",
+                "is_temporary": False,
+            }
+        detail = getattr(exc, "detail", None)
+        if detail and len(detail) > 200:
+            detail = detail[:200]
+        return {
+            "ok": False,
+            "reason": "mm_bot_unavailable",
+            "detail": detail,
+            "is_temporary": True,
+        }
 
 
 @router.get("/{credential_id}/orders/open")
@@ -82,7 +102,11 @@ async def list_open_orders_for_credential(
         raise HTTPException(status_code=403, detail="Not enough permissions")
     try:
         return await get_open_orders(str(credential.id), market=market)
-    except MmBotError:
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
+        if exc.status_code == 401:
+            return {"ok": False, "reason": "mm_bot_unauthorized", "is_temporary": False}
         return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
 
 
@@ -100,7 +124,11 @@ async def list_trade_history_for_credential(
         raise HTTPException(status_code=403, detail="Not enough permissions")
     try:
         return await get_trade_history(str(credential.id), market=market)
-    except MmBotError:
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
+        if exc.status_code == 401:
+            return {"ok": False, "reason": "mm_bot_unauthorized", "is_temporary": False}
         return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
 
 
@@ -119,8 +147,15 @@ async def place_order_for_credential(
     try:
         payload = jsonable_encoder(order)
         return await place_order(str(credential.id), payload)
-    except MmBotError:
-        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
+        if exc.status_code == 401:
+            return {"ok": False, "reason": "mm_bot_unauthorized", "is_temporary": False}
+        detail = getattr(exc, "detail", None)
+        if detail and len(detail) > 200:
+            detail = detail[:200]
+        return {"ok": False, "reason": "mm_bot_unavailable", "detail": detail, "is_temporary": True}
 
 
 @router.post("/{credential_id}/orders/cancel")

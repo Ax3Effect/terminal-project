@@ -18,6 +18,12 @@ from app.models import Exchange, ExchangeCredential
 
 logger = logging.getLogger("app.mm_service.orders")
 
+def _auth_error_payload(exc: AuthenticationError) -> dict[str, Any]:
+    payload: dict[str, Any] = {"ok": False, "reason": "invalid_credentials"}
+    if settings.ENVIRONMENT == "local" or settings.MM_BOT_DEBUG:
+        payload["detail"] = str(exc)
+    return payload
+
 
 def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "model_dump"):
@@ -77,8 +83,8 @@ async def get_open_orders(
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             orders = await connector.get_open_orders(market=market)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError) as exc:
@@ -115,8 +121,8 @@ async def get_trade_history(
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             fills = await connector.get_fills(market=market)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError) as exc:
@@ -155,8 +161,15 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             placed = await connector.place_order(order)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        # Surface this in local dev logs even if clients only show "invalid_credentials".
+        logger.warning(
+            "mm.place_order auth error credential=%s exchange=%s: %s",
+            credential_id,
+            exchange.slug,
+            exc,
+        )
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError, ValueError) as exc:
@@ -189,8 +202,8 @@ async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_order(order_id)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError, ValueError) as exc:
@@ -222,8 +235,8 @@ async def cancel_all_orders(
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_all(market=market)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError, ValueError) as exc:
@@ -312,8 +325,8 @@ async def close_position(
                 reduce_only=True,
             )
             placed = await connector.place_order(order)
-    except AuthenticationError:
-        return {"ok": False, "reason": "invalid_credentials"}
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
     except RateLimitError:
         return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
     except (ExchangeError, NotImplementedError, ValueError) as exc:

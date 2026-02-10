@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -37,14 +38,25 @@ async def get_account_snapshot(credential_id: uuid.UUID) -> dict[str, Any]:
     orders: list[dict[str, Any]] = []
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
-            balances = await connector.get_balances()
-            positions = await connector.get_positions()
-            try:
-                orders = [
-                    _serialize(order) for order in await connector.get_open_orders()
-                ]
-            except Exception:
+            # Ethereal (and some other exchanges) can be slow; run independent calls concurrently.
+            balances_result, positions_result, orders_result = await asyncio.gather(
+                connector.get_balances(),
+                connector.get_positions(),
+                connector.get_open_orders(),
+                return_exceptions=True,
+            )
+            if isinstance(balances_result, Exception):
+                raise balances_result
+            if isinstance(positions_result, Exception):
+                raise positions_result
+
+            balances = balances_result
+            positions = positions_result
+
+            if isinstance(orders_result, Exception):
                 orders = []
+            else:
+                orders = [_serialize(order) for order in orders_result]
     except AuthenticationError as exc:
         reason = "invalid_credentials"
         if exchange.slug == "ethereal" and "subaccount" in str(exc).lower():

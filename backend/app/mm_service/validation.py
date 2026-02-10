@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlmodel import Session
 
+from app.core.config import settings
 from app.core.db import engine
 from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLimitError
 from app.exchanges.ethereal import EtherealExchangeConnector
@@ -25,6 +26,7 @@ async def validate_credential(credential_id: uuid.UUID) -> dict[str, Any]:
     service = ExchangeService()
     status = "error"
     reason: str | None = None
+    detail: str | None = None
     is_temporary = False
 
     try:
@@ -36,6 +38,8 @@ async def validate_credential(credential_id: uuid.UUID) -> dict[str, Any]:
     except AuthenticationError as exc:
         status = "invalid"
         reason = "invalid_credentials"
+        if settings.ENVIRONMENT == "local" or settings.MM_BOT_DEBUG:
+            detail = str(exc)
         if exchange.slug == "ethereal" and "subaccount" in str(exc).lower():
             reason = "subaccount_missing"
     except RateLimitError:
@@ -62,6 +66,7 @@ async def validate_credential(credential_id: uuid.UUID) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "ok": ok,
         "reason": reason,
+        "detail": detail,
         "exchange_code": None,
         "is_temporary": is_temporary,
     }

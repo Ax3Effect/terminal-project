@@ -6,9 +6,16 @@ from app.core.config import settings
 
 
 class MmBotError(RuntimeError):
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        detail: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.detail = detail
 
 
 def _auth_headers() -> dict[str, str]:
@@ -20,14 +27,27 @@ def _auth_headers() -> dict[str, str]:
 
 async def _request(method: str, path: str, *, json: dict | None = None) -> dict:
     base_url = settings.MM_BOT_URL
+    timeout_seconds = 15.0
+    if path.endswith("/account"):
+        timeout_seconds = 30.0
+    elif "/orders" in path or "/trades" in path:
+        timeout_seconds = 20.0
     try:
-        async with httpx.AsyncClient(base_url=base_url, timeout=10.0) as client:
+        async with httpx.AsyncClient(base_url=base_url, timeout=timeout_seconds) as client:
             response = await client.request(method, path, headers=_auth_headers(), json=json)
             response.raise_for_status()
+    except httpx.TimeoutException as exc:
+        raise MmBotError("MM bot timeout") from exc
     except httpx.HTTPStatusError as exc:
+        detail = None
+        try:
+            detail = exc.response.text
+        except Exception:
+            detail = None
         raise MmBotError(
             f"MM bot error ({exc.response.status_code})",
             status_code=exc.response.status_code,
+            detail=detail,
         ) from exc
     except httpx.RequestError as exc:
         raise MmBotError("MM bot unavailable") from exc

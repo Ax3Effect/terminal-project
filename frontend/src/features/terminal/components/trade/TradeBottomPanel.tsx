@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Inbox, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -144,8 +144,11 @@ interface AccountSnapshot {
     balances?: SnapshotBalance[];
     positions?: SnapshotPosition[];
     reason?: string;
+    detail?: string;
     is_temporary?: boolean;
 }
+
+type SnapshotError = Error & { snapshot?: AccountSnapshot };
 
 interface OrdersResponse {
     ok: boolean;
@@ -243,6 +246,49 @@ const TradeBottomPanel = ({
     gridLineMoveRef,
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
+    const debugEthereal =
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem('cent_debug_ethereal') === '1' &&
+        activeExchange.id === 'ethereal';
+
+    const refreshAfterTrade = useCallback(
+        (nextCredentialId: string) => {
+            const refetchIfIdle = () => {
+                const snapshotKey = ['terminal', 'account-snapshot', nextCredentialId] as const;
+                const snapshotState = queryClient.getQueryState(snapshotKey);
+                if (snapshotState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: snapshotKey, exact: true });
+                }
+
+                const ordersKey = ['terminal', 'open-orders', nextCredentialId] as const;
+                const ordersState = queryClient.getQueryState(ordersKey);
+                if (ordersState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: ordersKey });
+                }
+
+                const tradesKey = ['terminal', 'trade-history', nextCredentialId] as const;
+                const tradesState = queryClient.getQueryState(tradesKey);
+                if (tradesState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: tradesKey });
+                }
+            };
+
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'account-snapshot', nextCredentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'open-orders', nextCredentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'trade-history', nextCredentialId],
+            });
+
+            refetchIfIdle();
+            window.setTimeout(refetchIfIdle, 2000);
+            window.setTimeout(refetchIfIdle, 6000);
+        },
+        [queryClient],
+    );
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
@@ -366,7 +412,7 @@ const TradeBottomPanel = ({
                     },
                 });
             }
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+            refreshAfterTrade(credentialId);
             closeTpSlModal();
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to save TP/SL';
@@ -381,13 +427,15 @@ const TradeBottomPanel = ({
                 `/api/v1/accounts/${credentialId}/snapshot`,
             );
             if (!data.ok && data.is_temporary) {
-                throw new Error(data.reason || 'snapshot_unavailable');
+                const err: SnapshotError = new Error(data.reason || 'snapshot_unavailable');
+                err.snapshot = data;
+                throw err;
             }
             return data;
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
     });
 
     const marketParam = activeTicker?.pair
@@ -402,7 +450,7 @@ const TradeBottomPanel = ({
             ),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
     });
 
     const tradesQuery = useQuery<TradesResponse, Error>({
@@ -477,8 +525,7 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+            refreshAfterTrade(credentialId);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to close position';
             setCancelError(message);
@@ -507,7 +554,7 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+            refreshAfterTrade(credentialId);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to place close limit';
             setCancelError(message);
@@ -533,8 +580,7 @@ const TradeBottomPanel = ({
                     reduce_only: false,
                 },
             });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+            refreshAfterTrade(credentialId);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to reverse position';
             setCancelError(message);
@@ -618,8 +664,8 @@ const TradeBottomPanel = ({
         return date.toLocaleString('en-US', { hour12: false }).replace(',', '');
     };
 
-    const snapshotPositions: Position[] = useMemo(() => {
-        if (!snapshotQuery.data?.ok) return [];
+    const mappedSnapshotPositions: Position[] | null = useMemo(() => {
+        if (!snapshotQuery.data?.ok) return null;
         return (snapshotQuery.data.positions || []).map((pos, idx) => {
             const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
             const size = toNumber(pos.size);
@@ -679,6 +725,25 @@ const TradeBottomPanel = ({
         });
     }, [snapshotQuery.data]);
 
+    // Keep last known-good positions per credential to avoid UI flicker when credentialId
+    // or snapshot briefly goes unavailable (e.g. transient auth/network).
+    const lastOkPositionsRef = useRef<{ credentialId: string | null; items: Position[] }>({
+        credentialId: null,
+        items: [],
+    });
+    useEffect(() => {
+        if (!credentialId) return;
+        if (mappedSnapshotPositions === null) return;
+        lastOkPositionsRef.current = { credentialId, items: mappedSnapshotPositions };
+    }, [credentialId, mappedSnapshotPositions]);
+
+    const snapshotPositions: Position[] = useMemo(() => {
+        if (mappedSnapshotPositions !== null) return mappedSnapshotPositions;
+        // If the credential id briefly resets (null/undefined), keep rendering the last
+        // successful positions to avoid flicker; the next successful snapshot will replace it.
+        return lastOkPositionsRef.current.items;
+    }, [credentialId, mappedSnapshotPositions]);
+
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
         if (!openOrdersQuery.data?.ok) return [];
         return (openOrdersQuery.data.items || []).map((order, idx) => {
@@ -734,9 +799,7 @@ const TradeBottomPanel = ({
             if (!response.ok) {
                 setCancelError(response.reason || 'Failed to cancel order.');
             } else {
-                queryClient.invalidateQueries({
-                    queryKey: ['terminal', 'open-orders', credentialId],
-                });
+                refreshAfterTrade(credentialId);
             }
         } catch (error) {
             setCancelError(error instanceof Error ? error.message : 'Failed to cancel order.');
@@ -761,9 +824,7 @@ const TradeBottomPanel = ({
             if (!response.ok) {
                 setCancelError(response.reason || 'Failed to cancel orders.');
             } else {
-                queryClient.invalidateQueries({
-                    queryKey: ['terminal', 'open-orders', credentialId],
-                });
+                refreshAfterTrade(credentialId);
             }
         } catch (error) {
             setCancelError(error instanceof Error ? error.message : 'Failed to cancel orders.');
@@ -818,14 +879,22 @@ const TradeBottomPanel = ({
         const subs: { exchange: string; uid: string }[] = [];
         const positions = currentData.positions;
 
-        console.log(`[TradeBottomPanel] Subscribing to ORDERBOOK for ${activeExchange.name} with ${positions.length} positions`);
+        if (debugEthereal) {
+            console.log(
+                `[TradeBottomPanel] ORDERBOOK subscribe exchange=${activeExchange.id} cred=${credentialId ?? 'null'} positions=${positions.length}`,
+            );
+        }
 
         positions.forEach(pos => {
             // Parse symbol (e.g., "Extended:BTC-USD" -> "BTC-USD")
             let symbol = pos.market;
             if (symbol.includes(':')) symbol = symbol.split(':')[1];
 
-            console.log(`[TradeBottomPanel] Subscribing to orderbook ${symbol} on ${activeExchange.name}`);
+            if (debugEthereal) {
+                console.log(
+                    `[TradeBottomPanel] ORDERBOOK sub market=${symbol} cred=${credentialId ?? 'null'}`,
+                );
+            }
 
             // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
             const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.id, symbol, (orderbook: Orderbook) => {

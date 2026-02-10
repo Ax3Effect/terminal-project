@@ -39,8 +39,11 @@ interface AccountSnapshot {
     balances?: SnapshotBalance[];
     positions?: SnapshotPosition[];
     reason?: string;
+    detail?: string;
     is_temporary?: boolean;
 }
+
+type SnapshotError = Error & { snapshot?: AccountSnapshot };
 
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
@@ -67,6 +70,10 @@ const TradeBalance = ({
     streamConnected = false,
     tabMode = false,
 }: TradeBalanceProps) => {
+    const debugEthereal =
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem('cent_debug_ethereal') === '1' &&
+        activeExchange.id === 'ethereal';
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [internalCredentialId, setInternalCredentialId] = useState<string | null>(null);
     const credentialId = selectedCredentialId ?? internalCredentialId;
@@ -87,11 +94,21 @@ const TradeBalance = ({
     );
 
     useEffect(() => {
+        // Avoid clearing the selected credential while credentials are still loading/refetching,
+        // which can cause downstream queries (positions, orderbook subs) to briefly reset to empty.
+        if (!credentialsQuery.isSuccess) return;
+        if (debugEthereal) {
+            console.log(
+                `[TradeBalance] creds exchange=${activeExchange.id} isFetching=${credentialsQuery.isFetching} exchangeCreds=${exchangeCredentials.length} currentCred=${credentialId ?? 'null'}`,
+            );
+        }
         if (!exchangeCredentials.length) {
+            if (debugEthereal) console.log('[TradeBalance] setting credentialId=null (no exchange credentials)');
             setCredentialId(null);
             return;
         }
         if (!credentialId) {
+            if (debugEthereal) console.log(`[TradeBalance] selecting default credentialId=${exchangeCredentials[0].id}`);
             setCredentialId(exchangeCredentials[0].id);
             return;
         }
@@ -99,9 +116,10 @@ const TradeBalance = ({
             (cred) => cred.id === credentialId,
         );
         if (!stillValid) {
+            if (debugEthereal) console.log(`[TradeBalance] credentialId invalid; switching to ${exchangeCredentials[0].id}`);
             setCredentialId(exchangeCredentials[0].id);
         }
-    }, [exchangeCredentials, credentialId, setCredentialId]);
+    }, [credentialsQuery.isSuccess, exchangeCredentials, credentialId, setCredentialId]);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', credentialId],
@@ -109,14 +127,18 @@ const TradeBalance = ({
             const data = await fetchWithAuth<AccountSnapshot>(
                 `/api/v1/accounts/${credentialId}/snapshot`,
             );
+            // For temporary failures, keep last good data in the cache to avoid positions flicker.
             if (!data.ok && data.is_temporary) {
-                throw new Error(data.reason || 'snapshot_unavailable');
+                const err: SnapshotError = new Error(data.reason || 'snapshot_unavailable');
+                err.snapshot = data;
+                throw err;
             }
             return data;
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // Ethereal trading stream support is incomplete; keep polling even when the stream socket is connected.
+        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
     });
 
     const toNumber = (value: number | string | null | undefined): number => {
@@ -191,6 +213,23 @@ const TradeBalance = ({
         if (snapshotQuery.isLoading) {
             return 'Loading account data...';
         }
+        const tempReason = (snapshotQuery.error as SnapshotError | null)?.snapshot?.reason;
+        const tempDetail = (snapshotQuery.error as SnapshotError | null)?.snapshot?.detail;
+        if (tempReason) {
+            const reason = tempReason || 'unavailable';
+            if (reason === 'mm_bot_timeout') {
+                return 'Account data unavailable (mm bot timeout).';
+            }
+            if (reason === 'mm_bot_unavailable') {
+                return tempDetail
+                    ? `Account data unavailable (mm bot offline: ${tempDetail}).`
+                    : 'Account data unavailable (mm bot offline).';
+            }
+            if (reason === 'rate_limited') {
+                return 'Account data unavailable (rate limited).';
+            }
+            return `Account data unavailable (${reason}).`;
+        }
         if (snapshotQuery.data && !snapshotQuery.data.ok) {
             const reason = snapshotQuery.data.reason || 'unavailable';
             if (reason === 'invalid_credentials') {
@@ -204,6 +243,9 @@ const TradeBalance = ({
             }
             if (reason === 'mm_bot_unavailable') {
                 return 'Account data unavailable (mm bot offline).';
+            }
+            if (reason === 'mm_bot_timeout') {
+                return 'Account data unavailable (mm bot timeout).';
             }
             return `Account data unavailable (${reason}).`;
         }

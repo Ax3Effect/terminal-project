@@ -101,6 +101,38 @@ export const TVChartContainer = ({
   arbitrageExchanges = [],
 }: TVChartContainerProps) => {
   const queryClient = useQueryClient();
+  const refreshAfterTrade = useCallback(
+    (nextCredentialId: string) => {
+      const refetchIfIdle = () => {
+        const snapshotKey = ['terminal', 'account-snapshot', nextCredentialId] as const;
+        const snapshotState = queryClient.getQueryState(snapshotKey);
+        if (snapshotState?.fetchStatus !== 'fetching') {
+          void queryClient.refetchQueries({ queryKey: snapshotKey, exact: true });
+        }
+
+        const ordersKey = ['terminal', 'open-orders', nextCredentialId] as const;
+        const ordersState = queryClient.getQueryState(ordersKey);
+        if (ordersState?.fetchStatus !== 'fetching') {
+          void queryClient.refetchQueries({ queryKey: ordersKey });
+        }
+
+        const tradesKey = ['terminal', 'trade-history', nextCredentialId] as const;
+        const tradesState = queryClient.getQueryState(tradesKey);
+        if (tradesState?.fetchStatus !== 'fetching') {
+          void queryClient.refetchQueries({ queryKey: tradesKey });
+        }
+      };
+
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', nextCredentialId] });
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', nextCredentialId] });
+      queryClient.invalidateQueries({ queryKey: ['terminal', 'trade-history', nextCredentialId] });
+
+      refetchIfIdle();
+      window.setTimeout(refetchIfIdle, 2000);
+      window.setTimeout(refetchIfIdle, 6000);
+    },
+    [queryClient],
+  );
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const tvWidgetRef = useRef<any>(null);
   const chartReadyRef = useRef(false);
@@ -151,23 +183,22 @@ export const TVChartContainer = ({
         method: 'POST',
         body: { market: position.market, side, order_type: 'market', size, reduce_only: true },
       });
-      queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
-      queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+      refreshAfterTrade(credentialId);
     } catch (e) {
       console.error('Failed to close position from chart', e);
     }
-  }, [credentialId, requestWithAuth, queryClient]);
+  }, [credentialId, requestWithAuth, refreshAfterTrade]);
 
   // --- Cancel order ---
   const handleCancelOrder = useCallback(async (orderId: string) => {
     if (!credentialId) return;
     try {
       await requestWithAuth(`/api/v1/accounts/${credentialId}/orders/cancel?order_id=${encodeURIComponent(orderId)}`, { method: 'POST' });
-      queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
+      refreshAfterTrade(credentialId);
     } catch (e) {
       console.error('Failed to cancel order from chart', e);
     }
-  }, [credentialId, requestWithAuth, queryClient]);
+  }, [credentialId, requestWithAuth, refreshAfterTrade]);
 
   // Keep refs for callbacks stable
   const handleClosePositionRef = useRef(handleClosePosition);

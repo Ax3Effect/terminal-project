@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
@@ -10,7 +11,13 @@ import httpx
 
 from app.core.config import settings
 from app.exchanges.base import ExchangeConnector
-from app.exchanges.exceptions import AuthenticationError, ExchangeError, NetworkError, OrderRejected
+from app.exchanges.exceptions import (
+    AuthenticationError,
+    ExchangeError,
+    MarketNotFoundError,
+    NetworkError,
+    OrderRejected,
+)
 from app.exchanges.types import (
     Balance,
     EtherealExchangeCredentials,
@@ -48,6 +55,9 @@ class EtherealExchangeConnector(ExchangeConnector):
         super().__init__(name="ethereal", credentials=credentials)
         self.environment = environment
         self._client: Any | None = None
+        # Protect expensive one-time lookups when callers run concurrent tasks.
+        self._products_lock = asyncio.Lock()
+        self._subaccount_lock = asyncio.Lock()
         self._markets_cache: list[Market] | None = None
         self._markets_cache_at: datetime | None = None
         self._products_cache: list[Any] | None = None
@@ -173,31 +183,42 @@ class EtherealExchangeConnector(ExchangeConnector):
             and now - self._products_cache_at < self.MARKET_CACHE_TTL
         ):
             return self._products_cache
-        try:
-            products = await self._client.list_products()
-        except httpx.HTTPStatusError as exc:
-            raise self._map_http_error(exc, context="list products") from exc
-        except httpx.RequestError as exc:
-            raise NetworkError(f"Ethereal products network error: {exc}") from exc
-        self._products_cache = products
-        self._products_cache_at = now
-        self._products_by_ticker = {}
-        self._products_by_display_ticker = {}
-        self._products_by_id = {}
-        self._products_by_symbol = {}
-        for product in products:
-            ticker = str(getattr(product, "ticker", "") or "").upper()
-            display = str(getattr(product, "display_ticker", "") or "").upper()
-            if ticker:
-                self._products_by_ticker[ticker] = product
-            if display:
-                self._products_by_display_ticker[display] = product
-            product_id = str(getattr(product, "id", "") or "")
-            if product_id:
-                self._products_by_id[product_id] = product
-            for key in self._symbol_keys_for_product(product):
-                self._products_by_symbol[key] = product
-        return products
+
+        async with self._products_lock:
+            now = datetime.now(timezone.utc)
+            if (
+                self._products_cache
+                and self._products_cache_at
+                and now - self._products_cache_at < self.MARKET_CACHE_TTL
+            ):
+                return self._products_cache
+
+            try:
+                products = await self._client.list_products()
+            except httpx.HTTPStatusError as exc:
+                raise self._map_http_error(exc, context="list products") from exc
+            except httpx.RequestError as exc:
+                raise NetworkError(f"Ethereal products network error: {exc}") from exc
+
+            self._products_cache = products
+            self._products_cache_at = now
+            self._products_by_ticker = {}
+            self._products_by_display_ticker = {}
+            self._products_by_id = {}
+            self._products_by_symbol = {}
+            for product in products:
+                ticker = str(getattr(product, "ticker", "") or "").upper()
+                display = str(getattr(product, "display_ticker", "") or "").upper()
+                if ticker:
+                    self._products_by_ticker[ticker] = product
+                if display:
+                    self._products_by_display_ticker[display] = product
+                product_id = str(getattr(product, "id", "") or "")
+                if product_id:
+                    self._products_by_id[product_id] = product
+                for key in self._symbol_keys_for_product(product):
+                    self._products_by_symbol[key] = product
+            return products
 
     async def _load_markets(self) -> list[Market]:
         if self._client is None:
@@ -241,7 +262,7 @@ class EtherealExchangeConnector(ExchangeConnector):
         if product is None and self._products_by_display_ticker is not None:
             product = self._products_by_display_ticker.get(key)
         if product is None:
-            raise ExchangeError(f"Ethereal market not found: {market}")
+            raise MarketNotFoundError(f"Ethereal market not found: {market}")
         return product
 
     async def _resolve_product_by_id(self, product_id: str) -> Any | None:
@@ -607,6 +628,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             raise RuntimeError("Connector not connected.")
         if order.size is None:
             raise ValueError("Order size is required.")
+        self.assert_signing_ready()
         product = await self._resolve_product(order.market)
         size = self._as_decimal(order.size) or Decimal("0")
         size = self._apply_size_rules(
@@ -629,13 +651,9 @@ class EtherealExchangeConnector(ExchangeConnector):
                 max_price=self._as_decimal(product.max_price),
             )
             time_in_force = self._map_time_in_force_value(order.time_in_force)
-        sender = self._resolve_sender()
+        sender = self._resolve_signer()
         subaccount_id, subaccount_name = await self._resolve_subaccount()
         _ = subaccount_id
-        if not self._client.chain:
-            raise AuthenticationError(
-                "Ethereal chain config required for signing orders"
-            )
         try:
             order_payload = await self._client.prepare_order(
                 sender=sender,
@@ -676,12 +694,9 @@ class EtherealExchangeConnector(ExchangeConnector):
     async def cancel_order(self, order_id: str) -> None:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
-        sender = self._resolve_sender()
+        self.assert_signing_ready()
+        sender = self._resolve_signer()
         _, subaccount_name = await self._resolve_subaccount()
-        if not self._client.chain:
-            raise AuthenticationError(
-                "Ethereal chain config required for signing cancels"
-            )
         try:
             cancel_payload = await self._client.prepare_cancel_order(
                 sender=sender,
@@ -745,6 +760,13 @@ class EtherealExchangeConnector(ExchangeConnector):
         private_key = self._get_config_value("private_key")
         if not private_key:
             raise AuthenticationError("Ethereal private key is required")
+        try:
+            from eth_account import Account
+
+            # Validate key format early. The sender address can differ when using a linked signer.
+            Account.from_key(str(private_key))
+        except Exception as exc:
+            raise AuthenticationError("Ethereal private key is invalid") from exc
         if self._client is None or getattr(self._client, "chain", None) is None:
             raise AuthenticationError(
                 "Ethereal chain client unavailable; check RPC URL and private key"
@@ -755,14 +777,15 @@ class EtherealExchangeConnector(ExchangeConnector):
         if not rpc_url:
             return None
         chain_config: dict[str, Any] = {"rpc_url": rpc_url, "network": self._network()}
-        address = self._get_config_value("address")
         private_key = self._get_config_value("private_key")
-        if address:
-            chain_config["address"] = address
         if private_key:
             chain_config["private_key"] = private_key
-        if "address" not in chain_config and "private_key" not in chain_config:
-            return None
+        else:
+            # Read-only mode: allow an address-only chain client (no signing).
+            address = self._get_config_value("address")
+            if not address:
+                return None
+            chain_config["address"] = address
         return chain_config
 
     def _default_rpc_url(self) -> str | None:
@@ -777,44 +800,64 @@ class EtherealExchangeConnector(ExchangeConnector):
             return str(chain.address)
         raise AuthenticationError("Ethereal address is required to sign orders")
 
+    def _resolve_signer(self) -> str:
+        chain = getattr(self._client, "chain", None)
+        if chain and getattr(chain, "address", None):
+            return str(chain.address)
+        private_key = self._get_config_value("private_key")
+        if private_key:
+            try:
+                from eth_account import Account
+
+                return Account.from_key(str(private_key)).address
+            except Exception:
+                pass
+        raise AuthenticationError("Ethereal signer address is required to sign orders")
+
     async def _resolve_subaccount(self) -> tuple[str, str]:
         if self._subaccount_cache is not None:
             return self._subaccount_cache
-        subaccount_id = self._get_config_value("subaccount_id")
-        subaccount_name = self._get_config_value("subaccount_name")
-        if subaccount_name and not subaccount_name.startswith("0x"):
-            subaccount_name = self._encode_subaccount_name(str(subaccount_name))
-        if subaccount_id and subaccount_name:
-            self._subaccount_cache = (str(subaccount_id), str(subaccount_name))
-            return self._subaccount_cache
-        sender = self._resolve_sender()
-        if self._client is None:
-            raise RuntimeError("Connector not connected.")
-        try:
-            subaccounts = await self._client.list_subaccounts(sender=sender)
-        except httpx.HTTPStatusError as exc:
-            raise self._map_http_error(exc, context="subaccounts") from exc
-        except httpx.RequestError as exc:
-            raise NetworkError(f"Ethereal subaccount network error: {exc}") from exc
-        if not subaccounts:
-            raise AuthenticationError("No Ethereal subaccounts found for sender address")
-        if subaccount_id:
-            match = next(
-                (item for item in subaccounts if str(item.id) == str(subaccount_id)),
-                None,
-            )
-        elif subaccount_name:
-            match = next(
-                (item for item in subaccounts if str(item.name) == str(subaccount_name)),
-                None,
-            )
-        else:
-            match = subaccounts[0]
-        if match is None:
-            match = subaccounts[0]
-        resolved = (str(match.id), str(match.name))
-        self._subaccount_cache = resolved
-        return resolved
+        async with self._subaccount_lock:
+            if self._subaccount_cache is not None:
+                return self._subaccount_cache
+
+            subaccount_id = self._get_config_value("subaccount_id")
+            subaccount_name = self._get_config_value("subaccount_name")
+            if subaccount_name and not str(subaccount_name).startswith("0x"):
+                subaccount_name = self._encode_subaccount_name(str(subaccount_name))
+            if subaccount_id and subaccount_name:
+                self._subaccount_cache = (str(subaccount_id), str(subaccount_name))
+                return self._subaccount_cache
+
+            sender = self._resolve_sender()
+            if self._client is None:
+                raise RuntimeError("Connector not connected.")
+            try:
+                subaccounts = await self._client.list_subaccounts(sender=sender)
+            except httpx.HTTPStatusError as exc:
+                raise self._map_http_error(exc, context="subaccounts") from exc
+            except httpx.RequestError as exc:
+                raise NetworkError(f"Ethereal subaccount network error: {exc}") from exc
+            if not subaccounts:
+                raise AuthenticationError("No Ethereal subaccounts found for sender address")
+
+            if subaccount_id:
+                match = next(
+                    (item for item in subaccounts if str(item.id) == str(subaccount_id)),
+                    None,
+                )
+            elif subaccount_name:
+                match = next(
+                    (item for item in subaccounts if str(item.name) == str(subaccount_name)),
+                    None,
+                )
+            else:
+                match = subaccounts[0]
+            if match is None:
+                match = subaccounts[0]
+            resolved = (str(match.id), str(match.name))
+            self._subaccount_cache = resolved
+            return resolved
 
     @staticmethod
     def _encode_subaccount_name(value: str) -> str:

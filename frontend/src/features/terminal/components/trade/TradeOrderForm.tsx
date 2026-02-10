@@ -41,8 +41,11 @@ interface AccountSnapshot {
     ok: boolean;
     balances?: SnapshotBalance[];
     reason?: string;
+    detail?: string;
     is_temporary?: boolean;
 }
+
+type SnapshotError = Error & { snapshot?: AccountSnapshot };
 
 interface MarketInfo {
     symbol: string;
@@ -110,6 +113,47 @@ const TradeOrderForm = ({
     scaledLineMoveRef,
 }: TradeOrderFormProps) => {
     const queryClient = useQueryClient();
+
+    const refreshAfterTrade = useCallback(
+        (credentialId: string) => {
+            // The terminal relies on periodic polling (15s) when trading stream updates aren't available.
+            // After any trade action, force a quick burst of refetches so balances/positions feel instant.
+            const refetchIfIdle = () => {
+                const snapshotKey = ['terminal', 'account-snapshot', credentialId] as const;
+                const snapshotState = queryClient.getQueryState(snapshotKey);
+                if (snapshotState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: snapshotKey, exact: true });
+                }
+
+                const ordersKey = ['terminal', 'open-orders', credentialId] as const;
+                const ordersState = queryClient.getQueryState(ordersKey);
+                if (ordersState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: ordersKey });
+                }
+
+                const tradesKey = ['terminal', 'trade-history', credentialId] as const;
+                const tradesState = queryClient.getQueryState(tradesKey);
+                if (tradesState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: tradesKey });
+                }
+            };
+
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'account-snapshot', credentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'open-orders', credentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'trade-history', credentialId],
+            });
+
+            refetchIfIdle();
+            window.setTimeout(refetchIfIdle, 2000);
+            window.setTimeout(refetchIfIdle, 6000);
+        },
+        [queryClient],
+    );
     // State
     const [marginMode, setMarginMode] = useState<'CROSS' | 'ISOLATED'>('CROSS');
     const [leverage, setLeverage] = useState(20);
@@ -166,7 +210,9 @@ const TradeOrderForm = ({
                 `/api/v1/accounts/${selectedCredentialId}/snapshot`,
             );
             if (!data.ok && data.is_temporary) {
-                throw new Error(data.reason || 'snapshot_unavailable');
+                const err: SnapshotError = new Error(data.reason || 'snapshot_unavailable');
+                err.snapshot = data;
+                throw err;
             }
             return data;
         },
@@ -435,6 +481,7 @@ const TradeOrderForm = ({
             const response = await requestWithAuth<{
                 ok?: boolean;
                 reason?: string;
+                detail?: string;
                 order?: { id?: string };
             }>(`/api/v1/accounts/${selectedCredentialId}/orders`, {
                 method: 'POST',
@@ -450,19 +497,14 @@ const TradeOrderForm = ({
                 },
             });
             if (!response.ok) {
-                setSubmitError(response.reason || 'Order placement failed.');
+                setSubmitError(response.detail || response.reason || 'Order placement failed.');
             } else {
                 setSubmitSuccess(
                     response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.',
                 );
                 setAmount('');
                 setSliderVal(0);
-                queryClient.invalidateQueries({
-                    queryKey: ['terminal', 'open-orders', selectedCredentialId],
-                });
-                queryClient.invalidateQueries({
-                    queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
-                });
+                refreshAfterTrade(selectedCredentialId);
             }
         } catch (error) {
             setSubmitError(error instanceof Error ? error.message : 'Order placement failed.');

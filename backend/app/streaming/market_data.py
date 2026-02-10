@@ -13,6 +13,7 @@ import websockets
 from fastapi import WebSocket
 
 from app.exchanges.service import ExchangeService
+from app.exchanges.exceptions import MarketNotFoundError
 
 logger = logging.getLogger("app.streaming.market_data")
 
@@ -201,6 +202,28 @@ class MarketDataBroker:
                     await self._broadcast(topic, payload)
                 except asyncio.CancelledError:
                     raise
+                except MarketNotFoundError as exc:
+                    # Permanent condition (unsupported symbol on that exchange). Broadcast once then stop
+                    # the topic to avoid hammering the exchange and spamming logs.
+                    logger.info(
+                        "Market data topic disabled (market not found) for %s:%s:%s: %s",
+                        topic.exchange,
+                        topic.symbol,
+                        topic.channel,
+                        exc,
+                    )
+                    await self._broadcast(
+                        topic,
+                        {
+                            "type": "market_data_error",
+                            "exchange": topic.exchange,
+                            "symbol": topic.symbol,
+                            "channel": topic.channel,
+                            "message": str(exc),
+                            "ts": time.time(),
+                        },
+                    )
+                    return
                 except Exception as exc:
                     logger.exception(
                         "Market data stream error for %s:%s:%s",

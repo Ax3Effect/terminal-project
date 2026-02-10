@@ -30,7 +30,10 @@ const normalizeOrders = (orders: unknown[] | undefined) =>
 const normalizePositions = (positions: unknown[] | undefined) =>
   Array.isArray(positions) ? positions : [];
 
-export const useTradingStream = (credentialId?: string | null) => {
+export const useTradingStream = (
+  credentialId?: string | null,
+  exchangeId?: string | null,
+) => {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<TradingStreamStatus>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -39,6 +42,12 @@ export const useTradingStream = (credentialId?: string | null) => {
   const lastSeqRef = useRef<number | null>(null);
   const lastEventAtRef = useRef<number>(Date.now());
   const idleCheckRef = useRef<number | null>(null);
+  const emptySnapshotStreakRef = useRef(0);
+  // Keep these logs very targeted and opt-in.
+  const debugEthereal =
+    typeof window !== 'undefined' &&
+    window.localStorage.getItem('cent_debug_ethereal') === '1' &&
+    exchangeId === 'ethereal';
 
   const setOpenOrders = useMemo(
     () => (orders: unknown[]) => {
@@ -87,7 +96,11 @@ export const useTradingStream = (credentialId?: string | null) => {
   );
 
   useEffect(() => {
-    if (!credentialId) {
+    // Ethereal account data is currently polled via REST; the trading WS snapshot stream
+    // is not reliable (it intermittently reports empty positions), and since it writes
+    // into the same React Query cache key it causes positions to flicker 2 -> 0 -> 2.
+    // Disable WS consumption for Ethereal until the upstream stream is made consistent.
+    if (!credentialId || exchangeId === 'ethereal') {
       setStatus('idle');
       return;
     }
@@ -137,6 +150,38 @@ export const useTradingStream = (credentialId?: string | null) => {
       if (eventType === 'snapshot') {
         const nextOrders = normalizeOrders(event.orders);
         const nextPositions = normalizePositions(event.positions);
+        // Ethereal snapshots are currently flaky: we sometimes see intermittent empty snapshots
+        // which causes UI flicker (positions go 2 -> 0 -> 2). Treat a single empty snapshot as
+        // suspicious if we already have positions, and only accept empty after 2 consecutive ones.
+        if (debugEthereal) {
+          // eslint-disable-next-line no-console
+          console.log(
+            `[useTradingStream] snapshot cred=${credentialId} seq=${seq ?? 'null'} orders=${nextOrders.length} positions=${nextPositions.length}`,
+          );
+        }
+        if (exchangeId === 'ethereal') {
+          const key = ['terminal', 'account-snapshot', credentialId] as const;
+          const prev = queryClient.getQueryData(key) as Record<string, unknown> | undefined;
+          const prevPositions = Array.isArray(prev?.positions) ? (prev?.positions as unknown[]) : [];
+          if (nextPositions.length === 0 && prevPositions.length > 0) {
+            emptySnapshotStreakRef.current += 1;
+            if (debugEthereal) {
+              // eslint-disable-next-line no-console
+              console.log(
+                `[useTradingStream] ignoring empty snapshot cred=${credentialId} streak=${emptySnapshotStreakRef.current} prev=${prevPositions.length}`,
+              );
+            }
+            if (emptySnapshotStreakRef.current < 2) {
+              setOpenOrders(nextOrders);
+              lastSeqRef.current = seq ?? lastSeqRef.current;
+              return;
+            }
+          } else {
+            emptySnapshotStreakRef.current = 0;
+          }
+        } else {
+          emptySnapshotStreakRef.current = 0;
+        }
         setOpenOrders(nextOrders);
         setPositions(nextPositions);
         lastSeqRef.current = seq ?? lastSeqRef.current;
@@ -214,6 +259,7 @@ export const useTradingStream = (credentialId?: string | null) => {
         const position = event.position;
         const positionId = String(position.id ?? '');
         if (!positionId) return;
+        emptySnapshotStreakRef.current = 0;
         const key = ['terminal', 'account-snapshot', credentialId];
         queryClient.setQueryData(key, (prev) => {
           const base =
@@ -235,6 +281,7 @@ export const useTradingStream = (credentialId?: string | null) => {
       if (eventType === 'position.close') {
         const positionId = String(event.position_id ?? '');
         if (!positionId) return;
+        emptySnapshotStreakRef.current = 0;
         const key = ['terminal', 'account-snapshot', credentialId];
         queryClient.setQueryData(key, (prev) => {
           const base =
@@ -323,7 +370,7 @@ export const useTradingStream = (credentialId?: string | null) => {
         socketRef.current = null;
       }
     };
-  }, [credentialId, queryClient, setOpenOrders, setPositions]);
+  }, [credentialId, exchangeId, queryClient, setOpenOrders, setPositions]);
 
   return {
     status,
