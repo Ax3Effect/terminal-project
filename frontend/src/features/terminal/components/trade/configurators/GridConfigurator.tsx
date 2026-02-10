@@ -113,8 +113,17 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
     const [priceHigh, setPriceHigh] = useState('');
     const [gridCount, setGridCount] = useState('10');
 
-    // Default prices to +/-5% — only once when price first becomes available
+    // Re-initialize when ticker changes
     const initializedRef = useRef(false);
+    const lastPairRef = useRef(activePair);
+    useEffect(() => {
+        if (lastPairRef.current !== activePair) {
+            lastPairRef.current = activePair;
+            initializedRef.current = false;
+        }
+    }, [activePair]);
+
+    // Default prices to +/-5%
     useEffect(() => {
         if (initializedRef.current || currentPrice <= 0) return;
         initializedRef.current = true;
@@ -203,20 +212,22 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
         const step = currentPrice * (parseFloat(bpsStep) / 10000);
         if (step <= 0) return null;
 
+        const MAX_GRID_LINES = 200;
         let longsDown = 0;
         let shortsUp = 0;
 
         if (gridDirection === 'long') {
-            // long: grids from SL Long up to current price, TP above
-            if (slLong) longsDown = Math.floor((currentPrice - parseFloat(slLong)) / step);
+            if (slLong) longsDown = Math.min(Math.floor((currentPrice - parseFloat(slLong)) / step), MAX_GRID_LINES);
         } else if (gridDirection === 'short') {
-            // short: grids from current price up to SL Short, TP below
-            if (slShort) shortsUp = Math.floor((parseFloat(slShort) - currentPrice) / step);
+            if (slShort) shortsUp = Math.min(Math.floor((parseFloat(slShort) - currentPrice) / step), MAX_GRID_LINES);
         } else {
-            // chop: both sides, no TP
-            if (slLong) longsDown = Math.floor((currentPrice - parseFloat(slLong)) / step);
-            if (slShort) shortsUp = Math.floor((parseFloat(slShort) - currentPrice) / step);
+            if (slLong) longsDown = Math.min(Math.floor((currentPrice - parseFloat(slLong)) / step), MAX_GRID_LINES);
+            if (slShort) shortsUp = Math.min(Math.floor((parseFloat(slShort) - currentPrice) / step), MAX_GRID_LINES);
         }
+
+        // Clamp negatives (stale SL values from different ticker)
+        longsDown = Math.max(0, longsDown);
+        shortsUp = Math.max(0, shortsUp);
 
         const total = longsDown + shortsUp;
         return { longsDown, shortsUp, total, step };

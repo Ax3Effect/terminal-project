@@ -149,6 +149,19 @@ export function useTerminalTabs() {
         [tabs, setActiveTabId],
     );
 
+    const reorderTabs = useCallback(
+        (fromIndex: number, toIndex: number) => {
+            setTabs((prev) => {
+                if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) return prev;
+                const next = [...prev];
+                const [moved] = next.splice(fromIndex, 1);
+                next.splice(toIndex, 0, moved);
+                return next;
+            });
+        },
+        [setTabs],
+    );
+
     const setTabTicker = useCallback(
         (pair: string) => {
             if (!activeTabId) return;
@@ -180,6 +193,7 @@ export function useTerminalTabs() {
         addTab,
         closeTab,
         switchTab,
+        reorderTabs,
         setTabTicker,
         getTabTicker,
         allCredentials,

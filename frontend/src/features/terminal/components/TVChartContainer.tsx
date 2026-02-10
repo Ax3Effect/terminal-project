@@ -372,6 +372,12 @@ export const TVChartContainer = ({
   useEffect(() => {
     if (!tvWidgetRef.current) return;
 
+    // Clear grid/scaled preview lines before symbol switch to prevent stale line creation
+    gridPreviewLinesRef.current.forEach((line) => {
+      try { line.remove(); } catch { /* ignore */ }
+    });
+    gridPreviewLinesRef.current.clear();
+
     try {
       const newSymbol = getSymbolString(activeExchange, activeTicker);
       tvWidgetRef.current.onChartReady(() => {
@@ -644,7 +650,12 @@ export const TVChartContainer = ({
   useEffect(() => {
     if (!tvWidgetRef.current || !chartReadyRef.current) return;
 
-    const chart = tvWidgetRef.current.activeChart();
+    let chart: ReturnType<typeof tvWidgetRef.current.activeChart>;
+    try {
+      chart = tvWidgetRef.current.activeChart();
+    } catch {
+      return; // Chart not ready during symbol transition
+    }
 
     const gridColorMap: Record<string, string> = {
       long: colors.long.DEFAULT,
@@ -701,7 +712,12 @@ export const TVChartContainer = ({
 
       const existing = gridPreviewLinesRef.current.get(preview.id);
       const isNew = !existing;
-      const line = existing ?? chart.createOrderLine({ disableUndo: true });
+      let line: IOrderLineAdapter;
+      try {
+        line = existing ?? chart.createOrderLine({ disableUndo: true });
+      } catch {
+        continue; // Chart not ready during symbol transition
+      }
 
       // Determine line style: all scaled lines are solid, boundaries are thicker
       const lineWidth = isSlTp ? 2 : isScaledBoundary ? 2 : 1;

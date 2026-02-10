@@ -32,6 +32,7 @@ interface TabBarProps {
     // Tab mode toggle
     onTabModeChange: (enabled: boolean) => void;
     elevated?: boolean;
+    reorderTabs?: (fromIndex: number, toIndex: number) => void;
 }
 
 const TabBar = ({
@@ -49,10 +50,15 @@ const TabBar = ({
     onFundingModeChange,
     onTabModeChange,
     elevated,
+    reorderTabs,
 }: TabBarProps) => {
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
     const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
+
+    // Drag-and-drop reordering
+    const [dragIndex, setDragIndex] = useState<number | null>(null);
+    const [dropIndex, setDropIndex] = useState<number | null>(null);
 
     // Use prop directly — single source of truth from parent
     const arbitrageMode = arbitrageModeProp ?? false;
@@ -226,15 +232,46 @@ const TabBar = ({
                     const highlighted = isTabHighlighted(tab.id);
                     const ex = getExchangeAccount(tab.exchangeId);
                     const arbIdx = arbitrageMode ? getArbIndex(tab.id) : -1;
+                    const isDragging = dragIndex === index;
+                    const isDropTarget = dropIndex === index && dragIndex !== index;
                     return (
                         <button
                             key={tab.id}
+                            draggable={!arbitrageMode && !!reorderTabs}
+                            onDragStart={(e) => {
+                                setDragIndex(index);
+                                e.dataTransfer.effectAllowed = 'move';
+                                // Use a transparent drag image for cleaner look
+                                const el = e.currentTarget;
+                                e.dataTransfer.setDragImage(el, el.offsetWidth / 2, el.offsetHeight / 2);
+                            }}
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                setDropIndex(index);
+                            }}
+                            onDragLeave={() => {
+                                setDropIndex((prev) => (prev === index ? null : prev));
+                            }}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                if (dragIndex !== null && dragIndex !== index && reorderTabs) {
+                                    reorderTabs(dragIndex, index);
+                                }
+                                setDragIndex(null);
+                                setDropIndex(null);
+                            }}
+                            onDragEnd={() => {
+                                setDragIndex(null);
+                                setDropIndex(null);
+                            }}
                             onClick={() => handleTabClick(tab.id)}
                             className={`flex items-center gap-2 px-3 h-full transition-all duration-200 group/tab focus:ring-0 focus:outline-none focus-visible:ring-0 shrink-0 ${
                                 highlighted
                                     ? 'bg-secondary text-foreground'
                                     : 'bg-transparent hover:bg-accent text-muted-foreground hover:text-foreground'
-                            }`}
+                            } ${isDragging ? 'opacity-40' : ''} ${isDropTarget ? 'border-l-2 border-l-primary' : ''}`}
+                            style={isDragging ? { cursor: 'grabbing' } : reorderTabs && !arbitrageMode ? { cursor: 'grab' } : undefined}
                         >
                             {/* Arbitrage A/B badge */}
                             {arbitrageMode && arbIdx !== -1 && (

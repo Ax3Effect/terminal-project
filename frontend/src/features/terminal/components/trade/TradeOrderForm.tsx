@@ -327,6 +327,18 @@ const TradeOrderForm = ({
         return parts.length > 1 ? `${intPart}.${parts[1]}` : intPart;
     };
 
+    // Clear scaled/grid prices on ticker change to prevent stale chart lines
+    useEffect(() => {
+        setScaledPriceFrom('');
+        setScaledPriceTo('');
+        setPrice('');
+        setAmount('');
+        setSliderVal(0);
+        setTpPrice('');
+        setSlPrice('');
+        onScaledPreviewLines?.([]);
+    }, [activePair]);
+
     // Apply orderbook price click
     useEffect(() => {
         if (orderbookPrice != null) {
@@ -750,13 +762,31 @@ const TradeOrderForm = ({
                         {/* 1. Order Type Selector (Top) */}
                         <div className="flex bg-card border border-border rounded-xl p-1">
                             {['LIMIT', 'MARKET', 'PRO'].map(type => (
-                                <button
-                                    key={type}
-                                    onClick={() => setOrderType(type)}
-                                    className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                                >
-                                    {type}
-                                </button>
+                                type === 'PRO' ? (
+                                    <TooltipProvider key={type} delayDuration={200}>
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <button
+                                                    onClick={() => setOrderType(type)}
+                                                    className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-muted-foreground shadow-sm' : 'text-muted-foreground/50 hover:text-muted-foreground'}`}
+                                                >
+                                                    {type}
+                                                </button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="bottom" className="text-2xs">
+                                                Planned to release soon
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </TooltipProvider>
+                                ) : (
+                                    <button
+                                        key={type}
+                                        onClick={() => setOrderType(type)}
+                                        className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                    >
+                                        {type}
+                                    </button>
+                                )
                             ))}
                         </div>
                         {/* 3. Available Balance */}
@@ -1541,7 +1571,7 @@ const TradeOrderForm = ({
                         {orderType === 'PRO' && proMode === 'SCALED' ? (
                             /* Single button for SCALED mode based on price range position */
                             <Button
-                                disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder(scaledSide)}
                                 className={`w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg ${
                                     scaledSide === 'buy'
@@ -1554,14 +1584,14 @@ const TradeOrderForm = ({
                         ) : (
                             <div className="grid grid-cols-2 gap-2">
                                 <Button
-                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                    disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
                                     onClick={() => handleSubmitOrder('buy')}
                                     className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                                 >
                                     {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
                                 </Button>
                                 <Button
-                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
+                                    disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
                                     onClick={() => handleSubmitOrder('sell')}
                                     className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                                 >

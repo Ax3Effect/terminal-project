@@ -80,7 +80,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         tabMode, enableTabMode, disableTabMode,
         tabs, activeTabId,
         activeExchangeId: tabExchangeId, activeCredentialId: tabCredentialId,
-        addTab, closeTab, switchTab,
+        addTab, closeTab, switchTab, reorderTabs,
         setTabTicker, getTabTicker,
         allCredentials, credentialsLoading,
     } = terminalTabs;
@@ -392,6 +392,7 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                                     addTab={addTab}
                                     allCredentials={allCredentials}
                                     credentialsLoading={credentialsLoading}
+                                    reorderTabs={reorderTabs}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
