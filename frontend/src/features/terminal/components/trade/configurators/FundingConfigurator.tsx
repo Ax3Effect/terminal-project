@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { X, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { ExchangeAccount } from '../../../types/types';
 
 interface FundingConfiguratorProps {
@@ -10,6 +11,11 @@ interface FundingConfiguratorProps {
     activeExchange?: ExchangeAccount;
     onClose: () => void;
 }
+
+const EXCHANGES = [
+    { id: 'extended', label: 'Extended' },
+    { id: 'variational-omni', label: 'Variational' },
+];
 
 const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingConfiguratorProps) => {
     const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
@@ -29,6 +35,8 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
     };
 
     const isValid = asset && exchangePairLong && exchangePairShort && size && exchangePairLong !== exchangePairShort;
+
+    const exchangeLabel = (id: string) => EXCHANGES.find(e => e.id === id)?.label || 'Select...';
 
     return (
         <div className="p-4">
@@ -60,29 +68,49 @@ const FundingConfigurator = ({ activeTicker, activeExchange, onClose }: FundingC
                 {/* Exchange Pair Long */}
                 <div className="space-y-1.5">
                     <label className="text-2xs text-muted-foreground uppercase">Long Exchange</label>
-                    <select
-                        value={exchangePairLong}
-                        onChange={(e) => setExchangePairLong(e.target.value)}
-                        className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm"
-                    >
-                        <option value="">Select...</option>
-                        <option value="extended">Extended</option>
-                        <option value="variational-omni">Variational</option>
-                    </select>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm flex items-center justify-between hover:bg-accent transition-colors">
+                                <span className={exchangePairLong ? 'text-foreground' : 'text-muted-foreground'}>{exchangeLabel(exchangePairLong)}</span>
+                                <ChevronDown className="w-3 h-3 text-muted-foreground" />
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="bg-card border-border min-w-[var(--radix-dropdown-menu-trigger-width)]">
+                            {EXCHANGES.map(ex => (
+                                <DropdownMenuItem
+                                    key={ex.id}
+                                    onClick={() => setExchangePairLong(ex.id)}
+                                    className={`text-xs cursor-pointer ${exchangePairLong === ex.id ? 'text-primary' : 'text-foreground'}`}
+                                >
+                                    {ex.label}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
 
                 {/* Exchange Pair Short */}
                 <div className="space-y-1.5">
                     <label className="text-2xs text-muted-foreground uppercase">Short Exchange</label>
-                    <select
-                        value={exchangePairShort}
-                        onChange={(e) => setExchangePairShort(e.target.value)}
-                        className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm"
-                    >
-                        <option value="">Select...</option>
-                        <option value="extended">Extended</option>
-                        <option value="variational-omni">Variational</option>
-                    </select>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button className="w-full h-9 px-3 bg-input border border-border rounded-lg text-sm flex items-center justify-between hover:bg-accent transition-colors">
+                                <span className={exchangePairShort ? 'text-foreground' : 'text-muted-foreground'}>{exchangeLabel(exchangePairShort)}</span>
+                                <ChevronDown className="w-3 h-3 text-muted-foreground" />
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="bg-card border-border min-w-[var(--radix-dropdown-menu-trigger-width)]">
+                            {EXCHANGES.map(ex => (
+                                <DropdownMenuItem
+                                    key={ex.id}
+                                    onClick={() => setExchangePairShort(ex.id)}
+                                    className={`text-xs cursor-pointer ${exchangePairShort === ex.id ? 'text-primary' : 'text-foreground'}`}
+                                >
+                                    {ex.label}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
 
                 {/* Size */}

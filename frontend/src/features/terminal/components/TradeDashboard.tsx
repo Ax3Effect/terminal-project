@@ -9,6 +9,7 @@ import TradeHeader from './trade/TradeHeader';
 import TradeChart from './trade/TradeChart';
 import TradeBottomPanel from './trade/TradeBottomPanel';
 import TradeOrderbook from './trade/TradeOrderbook';
+import ArbitrageOrderbook from './trade/ArbitrageOrderbook';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
 import FundingChart from './trade/FundingChart';
@@ -417,14 +418,29 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
                             {/* Orderbook */}
                             <div
                                 className="flex h-full flex-col min-h-0 shrink-0"
-                                style={{ width: 'clamp(200px, 16vw, 340px)' }}
+                                style={{
+                                    width: arbitrageMode && arbitrageExchanges.length === 2
+                                        ? 'clamp(340px, 26vw, 500px)'
+                                        : 'clamp(200px, 16vw, 340px)',
+                                    transition: 'width 200ms ease-in-out',
+                                }}
                             >
-                                <TradeOrderbook
-                                    activeExchange={safeExchange}
-                                    activeTicker={safeTicker}
-                                    onPriceClick={handleOrderbookPriceClick}
-                                    onBestPrices={handleBestPrices}
-                                />
+                                {arbitrageMode && arbitrageExchanges.length === 2 ? (
+                                    <ArbitrageOrderbook
+                                        exchangeA={arbitrageExchanges[0]}
+                                        exchangeB={arbitrageExchanges[1]}
+                                        activeTicker={safeTicker}
+                                        onPriceClick={handleOrderbookPriceClick}
+                                        onBestPrices={handleBestPrices}
+                                    />
+                                ) : (
+                                    <TradeOrderbook
+                                        activeExchange={safeExchange}
+                                        activeTicker={safeTicker}
+                                        onPriceClick={handleOrderbookPriceClick}
+                                        onBestPrices={handleBestPrices}
+                                    />
+                                )}
                             </div>
                         </div>
                     </Panel>
