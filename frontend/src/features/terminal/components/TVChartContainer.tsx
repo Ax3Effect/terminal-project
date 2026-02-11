@@ -89,6 +89,22 @@ const parseSymbol = (market: string) => {
   return market;
 };
 
+const CHART_OVERRIDES: NonNullable<ChartingLibraryWidgetOptions["overrides"]> = {
+  "paneProperties.background": colors.bg.primary,
+  "paneProperties.backgroundType": "solid",
+  "paneProperties.vertGridProperties.color": "rgba(255, 255, 255, 0.05)",
+  "paneProperties.horzGridProperties.color": "rgba(255, 255, 255, 0.05)",
+  "paneProperties.crossHairProperties.color": colors.chart.crosshair,
+  "scalesProperties.backgroundColor": colors.bg.primary,
+  "scalesProperties.textColor": colors.text.muted,
+  "mainSeriesProperties.candleStyle.upColor": colors.long.DEFAULT,
+  "mainSeriesProperties.candleStyle.downColor": colors.short.DEFAULT,
+  "mainSeriesProperties.candleStyle.borderUpColor": colors.long.DEFAULT,
+  "mainSeriesProperties.candleStyle.borderDownColor": colors.short.DEFAULT,
+  "mainSeriesProperties.candleStyle.wickUpColor": colors.long.DEFAULT,
+  "mainSeriesProperties.candleStyle.wickDownColor": colors.short.DEFAULT,
+};
+
 export const TVChartContainer = ({
   activeExchange,
   activeTicker,
@@ -208,7 +224,8 @@ export const TVChartContainer = ({
 
   useEffect(() => {
     const cssContent = `
-      .theme-dark:root {
+      .theme-dark:root,
+      .theme-light:root {
         --tv-color-platform-background: ${colors.bg.primary};
         --tv-color-pane-background: ${colors.bg.primary};
         --tv-color-toolbar-button-text: ${colors.text.muted};
@@ -309,21 +326,7 @@ export const TVChartContainer = ({
         foregroundColor: colors.brand[500],
       },
       custom_css_url: cssUrl,
-      overrides: {
-        "paneProperties.background": colors.bg.primary,
-        "paneProperties.backgroundType": "solid",
-        "paneProperties.vertGridProperties.color": "rgba(255, 255, 255, 0.05)",
-        "paneProperties.horzGridProperties.color": "rgba(255, 255, 255, 0.05)",
-        "paneProperties.crossHairProperties.color": colors.chart.crosshair,
-        "scalesProperties.backgroundColor": colors.bg.primary,
-        "scalesProperties.textColor": colors.text.muted,
-        "mainSeriesProperties.candleStyle.upColor": colors.long.DEFAULT,
-        "mainSeriesProperties.candleStyle.downColor": colors.short.DEFAULT,
-        "mainSeriesProperties.candleStyle.borderUpColor": colors.long.DEFAULT,
-        "mainSeriesProperties.candleStyle.borderDownColor": colors.short.DEFAULT,
-        "mainSeriesProperties.candleStyle.wickUpColor": colors.long.DEFAULT,
-        "mainSeriesProperties.candleStyle.wickDownColor": colors.short.DEFAULT,
-      },
+      overrides: CHART_OVERRIDES,
       favorites: {
         intervals: ["15", "60", "240", "1D"].map(toResolution),
       },
@@ -344,6 +347,14 @@ export const TVChartContainer = ({
     tvWidget.onChartReady(() => {
       chartReadyRef.current = true;
       setChartReady(true);
+
+      // Enforce dark theme/colors even when TradingView restores user settings from storage.
+      tvWidget.applyOverrides(CHART_OVERRIDES);
+      void tvWidget.changeTheme("dark").then(() => {
+        tvWidget.applyOverrides(CHART_OVERRIDES);
+      }).catch((error: unknown) => {
+        console.warn("Failed to enforce dark chart theme", error);
+      });
 
       // Ensure volume study exists (avoid duplicates) and shrink its pane to ~10%
       const chart = tvWidget.activeChart();
