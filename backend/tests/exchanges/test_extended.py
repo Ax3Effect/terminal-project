@@ -12,6 +12,7 @@ from app.exchanges.types import (
     OrderRequest,
     OrderSide,
     OrderType,
+    Ticker,
     TimeInForce,
 )
 
@@ -97,7 +98,16 @@ def test_place_order_market_uses_market_type(monkeypatch: pytest.MonkeyPatch) ->
     async def _fake_load_markets() -> list[object]:
         return []
 
+    async def _fake_get_ticker(_: str) -> Ticker:
+        return Ticker(
+            market="BTC-USD",
+            last_price=Decimal("50000"),
+            bid=Decimal("49990"),
+            ask=Decimal("50010"),
+        )
+
     connector._load_markets = _fake_load_markets  # type: ignore[method-assign]
+    connector.get_ticker = _fake_get_ticker  # type: ignore[method-assign]
 
     class _SignedOrder:
         def __init__(self, *, order_type: object = "LIMIT", post_only: bool = True) -> None:
@@ -115,6 +125,7 @@ def test_place_order_market_uses_market_type(monkeypatch: pytest.MonkeyPatch) ->
 
     signed_order = _SignedOrder()
     submitted_order: list[_SignedOrder] = []
+    create_order_kwargs: dict[str, object] = {}
 
     async def _capture_place_order(order: object) -> object:
         assert isinstance(order, _SignedOrder)
@@ -127,7 +138,8 @@ def test_place_order_market_uses_market_type(monkeypatch: pytest.MonkeyPatch) ->
 
     client.orders.place_order = _capture_place_order  # type: ignore[method-assign]
 
-    def _fake_create_order_object(**_: object) -> _SignedOrder:
+    def _fake_create_order_object(**kwargs: object) -> _SignedOrder:
+        create_order_kwargs.update(kwargs)
         return signed_order
 
     monkeypatch.setattr(
@@ -148,15 +160,67 @@ def test_place_order_market_uses_market_type(monkeypatch: pytest.MonkeyPatch) ->
     )
 
     from x10.perpetual.orders import OrderType as X10OrderType
+    from x10.perpetual.orders import TimeInForce as X10TimeInForce
 
     assert client.place_order_calls == []
     assert len(client.orders.calls) == 1
     assert len(submitted_order) == 1
     assert submitted_order[0].type == X10OrderType.MARKET
     assert submitted_order[0].post_only is False
+    assert create_order_kwargs["price"] == Decimal("50135.025")
+    assert create_order_kwargs["time_in_force"] == X10TimeInForce.IOC
     assert placed.id == "market-order-1"
     assert placed.order_type == OrderType.MARKET
-    assert placed.time_in_force == TimeInForce.GTC
+    assert placed.time_in_force == TimeInForce.IOC
+
+
+def test_place_order_market_retries_with_wider_slippage() -> None:
+    connector, client = _connector_with_fake_client()
+
+    async def _fake_load_markets() -> list[object]:
+        return []
+
+    async def _fake_get_ticker(_: str) -> Ticker:
+        return Ticker(
+            market="BTC-USD",
+            last_price=Decimal("100"),
+            bid=Decimal("99"),
+            ask=Decimal("100"),
+        )
+
+    attempt_prices: list[Decimal] = []
+
+    async def _fake_place_market_order(**kwargs: object) -> object:
+        price = kwargs["price"]
+        assert isinstance(price, Decimal)
+        attempt_prices.append(price)
+        if len(attempt_prices) == 1:
+            raise RuntimeError("There is no liquidity at that price")
+        return SimpleNamespace(
+            data=SimpleNamespace(id="market-order-2"),
+            model_dump=lambda: {"order": {"id": "market-order-2"}},
+        )
+
+    connector._load_markets = _fake_load_markets  # type: ignore[method-assign]
+    connector.get_ticker = _fake_get_ticker  # type: ignore[method-assign]
+    connector._place_market_order = _fake_place_market_order  # type: ignore[method-assign]
+
+    placed = asyncio.run(
+        connector.place_order(
+            OrderRequest(
+                market="BTC-USD",
+                side=OrderSide.BUY,
+                order_type=OrderType.MARKET,
+                size=Decimal("0.01"),
+            )
+        )
+    )
+
+    assert client.place_order_calls == []
+    assert attempt_prices == [Decimal("100.2500"), Decimal("100.500")]
+    assert placed.id == "market-order-2"
+    assert placed.time_in_force == TimeInForce.IOC
+    assert placed.price == Decimal("100.500")
 
 
 def test_place_order_limit_uses_sdk_place_order() -> None:

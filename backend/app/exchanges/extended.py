@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterable
 import asyncio
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import logging
 from typing import Any, Literal
 
@@ -35,6 +35,9 @@ from app.exchanges.types import (
 logger = logging.getLogger("app.exchanges.extended")
 
 class ExtendedExchangeConnector(ExchangeConnector):
+    MARKET_IOC_SLIPPAGE_BPS_LADDER: tuple[int, ...] = (25, 50, 100)
+    MARKET_IOC_RETRYABLE_ERROR = "no liquidity at that price"
+
     def __init__(
         self,
         credentials: ExtendedExchangeCredentials,
@@ -150,6 +153,18 @@ class ExtendedExchangeConnector(ExchangeConnector):
             return value
         return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
 
+    @staticmethod
+    def _round_by_side(
+        value: Decimal,
+        step: Decimal | None,
+        *,
+        side: OrderSide,
+    ) -> Decimal:
+        if step is None or step <= 0:
+            return value
+        rounding = ROUND_UP if side == OrderSide.BUY else ROUND_DOWN
+        return (value / step).to_integral_value(rounding=rounding) * step
+
     @classmethod
     def _apply_size_rules(
         cls,
@@ -168,6 +183,50 @@ class ExtendedExchangeConnector(ExchangeConnector):
         if adjusted <= 0:
             raise ValueError("Order size is too small")
         return adjusted
+
+    @classmethod
+    def _is_retryable_market_reject(cls, exc: Exception) -> bool:
+        return cls.MARKET_IOC_RETRYABLE_ERROR in str(exc).lower()
+
+    @classmethod
+    def _protected_market_price(
+        cls,
+        *,
+        reference: Decimal,
+        side: OrderSide,
+        slippage_bps: int,
+        tick_size: Decimal | None,
+    ) -> Decimal:
+        bps = Decimal(slippage_bps) / Decimal("10000")
+        multiplier = Decimal("1") + bps if side == OrderSide.BUY else Decimal("1") - bps
+        protected = reference * multiplier
+        return cls._round_by_side(protected, tick_size, side=side)
+
+    async def _resolve_market_ioc_price(
+        self,
+        *,
+        order: OrderRequest,
+        slippage_bps: int,
+        tick_size: Decimal | None,
+    ) -> Decimal:
+        ticker = await self.get_ticker(order.market)
+        quote_reference = ticker.ask if order.side == OrderSide.BUY else ticker.bid
+        reference = quote_reference or ticker.last_price or order.price
+        if reference is None or reference <= 0:
+            raise ExchangeError(
+                f"Cannot determine market IOC price for {order.market}: missing quote."
+            )
+        protected = self._protected_market_price(
+            reference=Decimal(reference),
+            side=order.side,
+            slippage_bps=slippage_bps,
+            tick_size=tick_size,
+        )
+        if protected <= 0:
+            raise ExchangeError(
+                f"Cannot determine market IOC price for {order.market}: invalid protected price."
+            )
+        return protected
 
     async def get_ticker(self, market: str) -> Ticker:
         if self._client is None:
@@ -537,20 +596,16 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 order.price,
             )
 
+        order_price: Decimal
         if order.order_type == OrderType.MARKET:
-            # Use GTT (via GTC mapping) for market-style orders to reduce
-            # immediate cancellations from stale protection price caps.
-            time_in_force = TimeInForce.GTC
-            if order.price is None:
-                ticker = await self.get_ticker(order.market)
-                order_price = ticker.last_price
-            else:
-                order_price = order.price
+            # Extended requires IOC for market orders.
+            time_in_force = TimeInForce.IOC
+            order_price = Decimal("0")
         else:
             if order.price is None:
                 raise ValueError("Order price is required.")
             time_in_force = order.time_in_force
-            order_price = order.price
+            order_price = Decimal(order.price)
 
         if time_in_force == TimeInForce.FOK:
             raise ValueError("FOK is not supported on Extended.")
@@ -564,6 +619,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
         post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
+        market_info: Market | None = None
         try:
             markets = await self._load_markets()
             market_info = next(
@@ -592,20 +648,50 @@ class ExtendedExchangeConnector(ExchangeConnector):
         except Exception:
             if settings.MM_BOT_DEBUG:
                 logger.exception("x10.place_order size normalization failed")
+        tick_size = market_info.tick_size if market_info else None
         try:
             amount = Decimal(order.size)
-            price = Decimal(order_price)
             if order.order_type == OrderType.MARKET:
-                placed_order = await self._place_market_order(
-                    market=order.market,
-                    size=amount,
-                    price=price,
-                    side=side,
-                    reduce_only=order.reduce_only,
-                    external_id=external_id,
-                    time_in_force=x10_time_in_force,
-                )
+                placed_order = None
+                last_error: Exception | None = None
+                for slippage_bps in self.MARKET_IOC_SLIPPAGE_BPS_LADDER:
+                    order_price = await self._resolve_market_ioc_price(
+                        order=order,
+                        slippage_bps=slippage_bps,
+                        tick_size=tick_size,
+                    )
+                    try:
+                        placed_order = await self._place_market_order(
+                            market=order.market,
+                            size=amount,
+                            price=order_price,
+                            side=side,
+                            reduce_only=order.reduce_only,
+                            external_id=external_id,
+                            time_in_force=x10_time_in_force,
+                        )
+                        break
+                    except Exception as exc:
+                        last_error = exc
+                        if (
+                            not self._is_retryable_market_reject(exc)
+                            or slippage_bps == self.MARKET_IOC_SLIPPAGE_BPS_LADDER[-1]
+                        ):
+                            raise
+                        if settings.MM_BOT_DEBUG:
+                            logger.warning(
+                                "x10.market_ioc retry market=%s side=%s slippage_bps=%s reason=%s",
+                                order.market,
+                                order.side,
+                                slippage_bps,
+                                exc,
+                            )
+                if placed_order is None:
+                    if last_error is not None:
+                        raise last_error
+                    raise ExchangeError("Extended market order placement failed.")
             else:
+                price = Decimal(order_price)
                 placed_order = await self._client.place_order(
                     market_name=order.market,
                     amount_of_synthetic=amount,
