@@ -14,6 +14,7 @@ from fastapi import WebSocket
 
 from app.exchanges.service import ExchangeService
 from app.exchanges.exceptions import MarketNotFoundError
+from app.streaming.ethereal_gateway import EtherealGatewayPublicClient
 
 logger = logging.getLogger("app.streaming.market_data")
 
@@ -121,6 +122,10 @@ class MarketDataBroker:
         self._lock = asyncio.Lock()
         self._topics: dict[MarketTopic, TopicState] = {}
         self._ws_topics: dict[WebSocket, set[MarketTopic]] = {}
+        self._ethereal_gateway = EtherealGatewayPublicClient()
+        self._ethereal_products_by_symbol: dict[str, str] = {}
+        self._ethereal_products_loaded_at: float = 0.0
+        self._ethereal_products_lock = asyncio.Lock()
 
     async def subscribe(
         self, websocket: WebSocket, topics: list[MarketTopic]
@@ -183,6 +188,13 @@ class MarketDataBroker:
     async def _run_topic(self, topic: MarketTopic) -> None:
         task = asyncio.current_task()
         try:
+            if topic.exchange == "ethereal" and topic.channel in {
+                "ticker",
+                "top_of_book",
+                "orderbook",
+            }:
+                await self._run_ethereal_topic(topic)
+                return
             if topic.exchange == "extended" and topic.channel in {
                 "orderbook",
                 "top_of_book",
@@ -251,6 +263,117 @@ class MarketDataBroker:
                 state = self._topics.get(topic)
                 if state is not None and state.task is task:
                     state.task = None
+
+    async def _run_ethereal_topic(self, topic: MarketTopic) -> None:
+        reconnect_delay = 0.5
+        try:
+            product_id = await self._resolve_ethereal_product_id(topic.symbol)
+        except MarketNotFoundError as exc:
+            # Same behavior as the polling path: broadcast once and stop the topic.
+            await self._broadcast(
+                topic,
+                {
+                    "type": "market_data_error",
+                    "exchange": topic.exchange,
+                    "symbol": topic.symbol,
+                    "channel": topic.channel,
+                    "message": str(exc),
+                    "ts": time.time(),
+                },
+            )
+            return
+
+        while True:
+            async with self._lock:
+                state = self._topics.get(topic)
+                if state is None or not state.subscribers:
+                    return
+
+            try:
+                await self._run_ethereal_session(topic, product_id)
+                reconnect_delay = 0.5
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception(
+                    "Ethereal WS stream error for %s:%s:%s",
+                    topic.exchange,
+                    topic.symbol,
+                    topic.channel,
+                )
+                await self._broadcast(
+                    topic,
+                    {
+                        "type": "market_data_error",
+                        "exchange": topic.exchange,
+                        "symbol": topic.symbol,
+                        "channel": topic.channel,
+                        "message": str(exc),
+                        "ts": time.time(),
+                    },
+                )
+
+            await asyncio.sleep(reconnect_delay)
+            reconnect_delay = min(reconnect_delay * 2, 5.0)
+
+    async def _run_ethereal_session(self, topic: MarketTopic, product_id: str) -> None:
+        queue: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+
+        async def on_update() -> None:
+            # Coalesce bursts; if the queue is full, it means a newer update is already pending.
+            if queue.full():
+                return
+            try:
+                queue.put_nowait(None)
+            except asyncio.QueueFull:
+                return
+
+        if topic.channel in {"orderbook", "top_of_book"}:
+            unsubscribe = await self._ethereal_gateway.subscribe_book_depth(
+                product_id, on_update=on_update
+            )
+            try:
+                while True:
+                    async with self._lock:
+                        state = self._topics.get(topic)
+                        if state is None or not state.subscribers:
+                            return
+
+                    await queue.get()
+                    if topic.channel == "orderbook":
+                        data = self._ethereal_gateway.build_orderbook_snapshot(
+                            product_id, depth=topic.depth
+                        )
+                    else:
+                        data = self._ethereal_gateway.build_top_of_book_snapshot(product_id)
+                    if data is None:
+                        continue
+                    payload = await self._build_payload(topic, data)
+                    await self._broadcast(topic, payload)
+            finally:
+                await unsubscribe()
+            return
+
+        if topic.channel == "ticker":
+            unsubscribe = await self._ethereal_gateway.subscribe_market_price(
+                product_id, on_update=on_update
+            )
+            try:
+                while True:
+                    async with self._lock:
+                        state = self._topics.get(topic)
+                        if state is None or not state.subscribers:
+                            return
+
+                    await queue.get()
+                    data = self._ethereal_gateway.build_ticker_snapshot(product_id)
+                    if data is None:
+                        continue
+                    payload = await self._build_payload(topic, data)
+                    await self._broadcast(topic, payload)
+            finally:
+                await unsubscribe()
+            return
 
     @staticmethod
     def _poll_interval(topic: MarketTopic) -> float:
@@ -567,6 +690,41 @@ class MarketDataBroker:
                     orderbook.timestamp.timestamp() if orderbook.timestamp else None
                 ),
             }
+
+    async def _resolve_ethereal_product_id(self, symbol: str) -> str:
+        now = time.time()
+        # Refresh periodically to pick up new listings, but keep it relatively infrequent.
+        if self._ethereal_products_by_symbol and now - self._ethereal_products_loaded_at < 300:
+            product_id = self._ethereal_products_by_symbol.get(symbol)
+            if product_id:
+                return product_id
+
+        async with self._ethereal_products_lock:
+            now = time.time()
+            if self._ethereal_products_by_symbol and now - self._ethereal_products_loaded_at < 300:
+                product_id = self._ethereal_products_by_symbol.get(symbol)
+                if product_id:
+                    return product_id
+
+            async with self._exchange_service.connector("ethereal") as connector:
+                markets = await connector.list_markets()
+            mapping: dict[str, str] = {}
+            for market in markets or []:
+                try:
+                    raw = market.raw or {}
+                    product_id = raw.get("id")
+                    if product_id:
+                        mapping[str(market.symbol)] = str(product_id)
+                except Exception:
+                    continue
+
+            self._ethereal_products_by_symbol = mapping
+            self._ethereal_products_loaded_at = now
+
+            resolved = mapping.get(symbol)
+            if not resolved:
+                raise MarketNotFoundError(f"Ethereal market not found: {symbol}")
+            return resolved
 
     async def _build_payload(
         self, topic: MarketTopic, data: dict[str, Any]

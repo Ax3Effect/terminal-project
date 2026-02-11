@@ -43,11 +43,6 @@ export const useTradingStream = (
   const lastEventAtRef = useRef<number>(Date.now());
   const idleCheckRef = useRef<number | null>(null);
   const emptySnapshotStreakRef = useRef(0);
-  // Keep these logs very targeted and opt-in.
-  const debugEthereal =
-    typeof window !== 'undefined' &&
-    window.localStorage.getItem('cent_debug_ethereal') === '1' &&
-    exchangeId === 'ethereal';
 
   const setOpenOrders = useMemo(
     () => (orders: unknown[]) => {
@@ -153,24 +148,12 @@ export const useTradingStream = (
         // Ethereal snapshots are currently flaky: we sometimes see intermittent empty snapshots
         // which causes UI flicker (positions go 2 -> 0 -> 2). Treat a single empty snapshot as
         // suspicious if we already have positions, and only accept empty after 2 consecutive ones.
-        if (debugEthereal) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[useTradingStream] snapshot cred=${credentialId} seq=${seq ?? 'null'} orders=${nextOrders.length} positions=${nextPositions.length}`,
-          );
-        }
         if (exchangeId === 'ethereal') {
           const key = ['terminal', 'account-snapshot', credentialId] as const;
           const prev = queryClient.getQueryData(key) as Record<string, unknown> | undefined;
           const prevPositions = Array.isArray(prev?.positions) ? (prev?.positions as unknown[]) : [];
           if (nextPositions.length === 0 && prevPositions.length > 0) {
             emptySnapshotStreakRef.current += 1;
-            if (debugEthereal) {
-              // eslint-disable-next-line no-console
-              console.log(
-                `[useTradingStream] ignoring empty snapshot cred=${credentialId} streak=${emptySnapshotStreakRef.current} prev=${prevPositions.length}`,
-              );
-            }
             if (emptySnapshotStreakRef.current < 2) {
               setOpenOrders(nextOrders);
               lastSeqRef.current = seq ?? lastSeqRef.current;

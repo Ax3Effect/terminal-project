@@ -247,10 +247,6 @@ const TradeBottomPanel = ({
     gridLineMoveRef,
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
-    const debugEthereal =
-        typeof window !== 'undefined' &&
-        window.localStorage.getItem('cent_debug_ethereal') === '1' &&
-        activeExchange.id === 'ethereal';
 
     const refreshAfterTrade = useCallback(
         (nextCredentialId: string) => {
@@ -880,22 +876,10 @@ const TradeBottomPanel = ({
         const subs: { exchange: string; uid: string }[] = [];
         const positions = currentData.positions;
 
-        if (debugEthereal) {
-            console.log(
-                `[TradeBottomPanel] ORDERBOOK subscribe exchange=${activeExchange.id} cred=${credentialId ?? 'null'} positions=${positions.length}`,
-            );
-        }
-
         positions.forEach(pos => {
             // Parse symbol (e.g., "Extended:BTC-USD" -> "BTC-USD")
             let symbol = pos.market;
             if (symbol.includes(':')) symbol = symbol.split(':')[1];
-
-            if (debugEthereal) {
-                console.log(
-                    `[TradeBottomPanel] ORDERBOOK sub market=${symbol} cred=${credentialId ?? 'null'}`,
-                );
-            }
 
             // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
             const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.id, symbol, (orderbook: Orderbook) => {
