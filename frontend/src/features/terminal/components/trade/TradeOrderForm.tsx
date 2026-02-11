@@ -260,9 +260,10 @@ const TradeOrderForm = ({
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
-    const fallbackBalance = parseFloat(
-        (activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''),
-    );
+    // If no API key is connected, treat available balance as 0.
+    const fallbackBalance = selectedCredentialId
+        ? parseFloat((activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''))
+        : 0;
     const snapshotBalances = snapshotQuery.data?.ok ? snapshotQuery.data.balances || [] : [];
     const availableBalance = snapshotBalances.reduce(
         (acc, bal) => acc + toNumber(bal.available ?? bal.total),
@@ -276,6 +277,11 @@ const TradeOrderForm = ({
         snapshotQuery.data?.ok
             ? (availableBalance > 0 ? availableBalance : totalBalance)
             : fallbackBalance;
+
+    const displayAvailableBalance = `$${(selectedCredentialId ? balance : 0).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    })}`;
 
     const marketRules = (() => {
         const items = marketsQuery.data?.items || [];
@@ -844,7 +850,7 @@ const TradeOrderForm = ({
                                     </Tooltip>
                                 </TooltipProvider>
                             </div>
-                            <span className="text-white font-medium  ">{activeExchange.balance}</span>
+                            <span className="text-white font-medium">{displayAvailableBalance}</span>
                         </div>
 
                         {/* 4. Inputs */}
