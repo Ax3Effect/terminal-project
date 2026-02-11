@@ -127,7 +127,6 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
     <div className="flex-1 bg-card border border-none rounded-xl overflow-hidden relative group flex flex-col">
       <div className="flex-1 relative w-full h-full">
         <TVChartContainer
-          key={`tv-${activeExchange.name}`}
           activeExchange={activeExchange}
           activeTicker={activeTicker}
           openOrders={chartOpenOrders}

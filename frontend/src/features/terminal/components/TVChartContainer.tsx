@@ -280,7 +280,6 @@ export const TVChartContainer = ({
     if (tvWidgetRef.current) return;
 
     const disabledFeatures: ChartingLibraryFeatureset[] = [
-      "use_localstorage_for_settings",
       "header_symbol_search",
       "header_settings",
       "header_screenshot",
@@ -412,7 +411,8 @@ export const TVChartContainer = ({
     try {
       const newSymbol = getSymbolString(activeExchange, activeTicker);
       tvWidgetRef.current.onChartReady(() => {
-        tvWidgetRef.current.activeChart().setSymbol(newSymbol, () => {
+        const currentResolution = tvWidgetRef.current.activeChart().resolution();
+        tvWidgetRef.current.setSymbol(newSymbol, currentResolution, () => {
           console.log("Symbol switched to", newSymbol);
         });
       });
