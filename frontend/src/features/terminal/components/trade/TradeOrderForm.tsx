@@ -256,10 +256,17 @@ const TradeOrderForm = ({
         return Number.isFinite(parsed) ? parsed : null;
     };
 
+    const normalizeSymbolKey = (value: string): string =>
+        value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
+
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
-    const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const asset = pairParts[0] || 'BTC';
+    const quoteAsset = (pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'USD';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
+    const marketSymbolKey = normalizeSymbolKey(marketSymbol);
+    const marketBaseQuoteKey = `${asset.toUpperCase()}${quoteAsset}`;
     // If no API key is connected, treat available balance as 0.
     const fallbackBalance = selectedCredentialId
         ? parseFloat((activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''))
@@ -285,7 +292,23 @@ const TradeOrderForm = ({
 
     const marketRules = (() => {
         const items = marketsQuery.data?.items || [];
-        const entry = items.find(item => item.symbol === marketSymbol);
+        const entry =
+            items.find((item) => {
+                const raw = item.raw || {};
+                const candidates = [
+                    item.symbol,
+                    raw.display_ticker,
+                    raw.displayTicker,
+                    raw.ticker,
+                    raw.product_id,
+                    raw.productId,
+                ];
+                return candidates.some(
+                    (candidate) => typeof candidate === 'string' && normalizeSymbolKey(candidate) === marketSymbolKey,
+                );
+            }) ??
+            items.find((item) => normalizeSymbolKey(item.symbol) === marketBaseQuoteKey) ??
+            items.find((item) => normalizeSymbolKey(item.symbol) === `${asset.toUpperCase()}USD`);
         if (!entry) return null;
         const raw = entry.raw || {};
         const trading =
@@ -299,17 +322,70 @@ const TradeOrderForm = ({
         const minOrderSize =
             (trading.min_order_size as string | number | undefined) ??
             (trading.minOrderSize as string | number | undefined) ??
+            (raw.min_order_size as string | number | undefined) ??
+            (raw.minOrderSize as string | number | undefined) ??
+            // Ethereal exposes minimum trade size as min_quantity.
+            (raw.min_quantity as string | number | undefined) ??
+            (raw.minQuantity as string | number | undefined) ??
+            (trading.min_quantity as string | number | undefined) ??
+            (trading.minQuantity as string | number | undefined) ??
             null;
         const minOrderSizeChange =
             (trading.min_order_size_change as string | number | undefined) ??
             (trading.minOrderSizeChange as string | number | undefined) ??
+            (raw.min_order_size_change as string | number | undefined) ??
+            (raw.minOrderSizeChange as string | number | undefined) ??
+            // Ethereal tick size for quantity increments.
+            (raw.lot_size as string | number | undefined) ??
+            (raw.lotSize as string | number | undefined) ??
+            (trading.lot_size as string | number | undefined) ??
+            (trading.lotSize as string | number | undefined) ??
             null;
+        const maxLeverage =
+            parseNumberSafe(
+                (raw.max_leverage as string | number | undefined) ??
+                (raw.maxLeverage as string | number | undefined) ??
+                (raw.maxLeverageInitial as string | number | undefined) ??
+                (trading.max_leverage as string | number | undefined) ??
+                (trading.maxLeverage as string | number | undefined) ??
+                undefined,
+            );
         return {
             assetPrecision: assetPrecision === null ? null : Number(assetPrecision),
             minOrderSize,
             minOrderSizeChange,
+            maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
         };
     })();
+
+    const maxAllowedLeverage = (() => {
+        const marketMax = marketRules?.maxLeverage;
+        if (typeof marketMax === 'number' && Number.isFinite(marketMax) && marketMax > 0) {
+            return Math.max(1, Math.floor(marketMax));
+        }
+        if (
+            typeof activeTicker.leverage === 'number' &&
+            Number.isFinite(activeTicker.leverage) &&
+            activeTicker.leverage > 0
+        ) {
+            return Math.max(1, Math.floor(activeTicker.leverage));
+        }
+        return 125;
+    })();
+
+    const leveragePresets = useMemo(() => {
+        const basePresets = [2, 5, 10, 20, 25, 50, 75, 100, 125];
+        const filtered = basePresets.filter(val => val <= maxAllowedLeverage);
+        if (!filtered.includes(maxAllowedLeverage)) {
+            filtered.push(maxAllowedLeverage);
+        }
+        const uniqueSorted = Array.from(new Set(filtered)).sort((a, b) => a - b);
+        return uniqueSorted.slice(-5);
+    }, [maxAllowedLeverage]);
+
+    useEffect(() => {
+        setLeverage(prev => Math.min(Math.max(1, prev), maxAllowedLeverage));
+    }, [maxAllowedLeverage]);
 
     // Calculations
     const currentPrice = parseFloat((activeTicker.price || '0').replace(/,/g, ''));
@@ -1662,9 +1738,12 @@ const TradeOrderForm = ({
                         <Slider
                             value={[leverage]}
                             min={1}
-                            max={125}
+                            max={maxAllowedLeverage}
                             step={1}
-                            onValueChange={(value) => setLeverage(value[0] ?? leverage)}
+                            onValueChange={(value) => {
+                                const next = value[0] ?? leverage;
+                                setLeverage(Math.min(Math.max(1, next), maxAllowedLeverage));
+                            }}
                             className="w-full"
                             rangeClassName="bg-gradient-to-r from-primary to-brand-400"
                             thumbClassName="bg-white border-2 border-primary"
@@ -1672,7 +1751,7 @@ const TradeOrderForm = ({
 
                         {/* Presets */}
                         <div className="grid grid-cols-5 gap-2">
-                            {[5, 10, 25, 50, 100].map(val => (
+                            {leveragePresets.map(val => (
                                 <Button
                                     key={val}
                                     onClick={() => setLeverage(val)}
@@ -1690,7 +1769,7 @@ const TradeOrderForm = ({
                         <div className="bg-primary/10 border border-primary/20 rounded-xl p-3 flex items-start gap-3">
                             <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                             <div className="space-y-1">
-                                <p className="text-xs text-brand-300 font-bold">Max Leverage: 125x</p>
+                                <p className="text-xs text-brand-300 font-bold">Max Leverage: {maxAllowedLeverage}x</p>
                                 <p className="text-[10px] text-primary/80 leading-relaxed">
                                     High leverage increases liquidation risk. Always manage your risk exposure carefully.
                                 </p>

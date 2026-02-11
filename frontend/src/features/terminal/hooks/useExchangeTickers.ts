@@ -27,6 +27,7 @@ type ExchangeMarketItem = {
   symbol: string;
   base_asset?: string;
   quote_asset?: string;
+  raw?: Record<string, unknown>;
 };
 
 type ExchangeMarketsResponse = {
@@ -44,6 +45,33 @@ const MAX_LEVERAGE: Record<string, number> = {
   'STX': 10, 'IMX': 10, 'BLUR': 10, 'W': 10, 'ENA': 10,
   'PENDLE': 10, 'HYPE': 20, 'PUMP': 10, 'LIT': 10, 'ZEC': 10,
   'COMP': 10, 'SNX': 10,
+};
+
+const parseLeverage = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+};
+
+const marketMaxLeverage = (market: ExchangeMarketItem | undefined): number | null => {
+  if (!market?.raw) return null;
+  const raw = market.raw;
+  const trading =
+    (raw.trading_config as Record<string, unknown> | undefined) ||
+    (raw.tradingConfig as Record<string, unknown> | undefined) ||
+    {};
+  const candidate =
+    parseLeverage(raw.max_leverage) ??
+    parseLeverage(raw.maxLeverage) ??
+    parseLeverage(raw.maxLeverageInitial) ??
+    parseLeverage(trading.max_leverage) ??
+    parseLeverage(trading.maxLeverage);
+  return candidate;
 };
 
 const toNumber = (value: string | number | undefined): number => {
@@ -202,7 +230,7 @@ export const useExchangeTickers = (exchangeId: string) => {
           volume: formatMetric(volume),
           funding: formatPercent(fundingRate, 4),
           oi: formatMetric(openInterest),
-          leverage: MAX_LEVERAGE[baseSymbol] ?? 10,
+          leverage: marketMaxLeverage(market) ?? MAX_LEVERAGE[baseSymbol] ?? 10,
         });
       }
 

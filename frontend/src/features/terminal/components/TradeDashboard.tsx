@@ -34,6 +34,9 @@ const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null
     };
 };
 
+const normalizeSymbolKey = (value: string): string =>
+    value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
+
 /** Look up funding rate for an exchange id from the rates record, handling aliases */
 const FUNDING_SLUG_MAP: Record<string, string[]> = {
     extended: ['extended', 'Extended'],
@@ -290,15 +293,13 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
 
     const handleMarketSelect = (market: string) => {
         if (!market) return;
-        const normalized = market.replace(/[-_:]?PERP$/i, '').toUpperCase();
+        const targetKey = normalizeSymbolKey(market);
+        const normalized = market.replace(/[-_:]?PERP$/i, '').toUpperCase().trim();
         const marketKey = normalized.replace('-', '/');
-        const marketDash = marketKey.replace('/', '-');
         const match = tickers.find((t) => {
             const pair = typeof t.pair === 'string' ? t.pair : '';
             if (!pair) return false;
-            const pairKey = pair.toUpperCase().replace('-PERP', '').replace('-', '/');
-            const pairDash = pairKey.replace('/', '-');
-            return pairKey === marketKey || pairDash === marketDash;
+            return normalizeSymbolKey(pair) === targetKey;
         });
         if (match) {
             setActiveTicker(match);
