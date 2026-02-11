@@ -743,11 +743,15 @@ const TradeBottomPanel = ({
 
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
         if (!openOrdersQuery.data?.ok) return [];
-        return (openOrdersQuery.data.items || []).map((order, idx) => {
+        const items = (openOrdersQuery.data.items || []).filter(
+            (order): order is BackendOrder => Boolean(order && typeof order === 'object'),
+        );
+        return items.map((order, idx) => {
+            const market = typeof order.market === 'string' ? order.market : '';
             const price = toNumber(order.price ?? 0);
             const totalSize = toNumber(order.size ?? 0);
             const filledSize = toNumber(order.filled_size ?? order.filledSize ?? 0);
-            const symbol = parseSymbol(order.market);
+            const symbol = parseSymbol(market);
             const notionalTotal = price * totalSize;
             const notionalFilled = price * filledSize;
             const side = String(order.side || '').toLowerCase();
@@ -757,8 +761,8 @@ const TradeBottomPanel = ({
             const createdAt = formatTimestamp(order.created_at);
 
             return {
-                id: order.id || `${order.market}-${idx}`,
-                market: order.market,
+                id: order.id || `${market}-${idx}`,
+                market,
                 type: orderType || 'LIMIT',
                 direction: isLong ? 'Buy' : 'Sell',
                 directionType: isLong ? 'long' : 'short',
@@ -832,10 +836,14 @@ const TradeBottomPanel = ({
 
     const tradeHistoryFromApi: TradeHistory[] = useMemo(() => {
         if (!tradesQuery.data?.ok) return [];
-        return (tradesQuery.data.items || []).map((fill, idx) => {
+        const items = (tradesQuery.data.items || []).filter(
+            (fill): fill is BackendFill => Boolean(fill && typeof fill === 'object'),
+        );
+        return items.map((fill, idx) => {
+            const market = typeof fill.market === 'string' ? fill.market : '';
             const price = toNumber(fill.price ?? 0);
             const size = toNumber(fill.size ?? 0);
-            const symbol = parseSymbol(fill.market);
+            const symbol = parseSymbol(market);
             const notional = price * size;
             const side = String(fill.side || '').toLowerCase();
             const isLong = side === 'buy';
@@ -843,8 +851,8 @@ const TradeBottomPanel = ({
             const timestamp = formatTimestamp(fill.timestamp);
 
             return {
-                id: fill.id || `${fill.market}-${idx}`,
-                market: fill.market,
+                id: fill.id || `${market}-${idx}`,
+                market,
                 type: 'Trade',
                 direction: isLong ? 'Buy' : 'Sell',
                 filledSize: {

@@ -458,6 +458,65 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
         return fills
 
+    async def _place_market_order(
+        self,
+        *,
+        market: str,
+        size: Decimal,
+        price: Decimal,
+        side: Any,
+        reduce_only: bool,
+        external_id: str | None,
+        time_in_force: Any,
+    ) -> Any:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+
+        from x10.perpetual.order_object import create_order_object
+        from x10.perpetual.orders import OrderType as X10OrderType
+        from x10.utils.date import utc_now
+
+        client = self._client
+        stark_account = getattr(client, "_PerpetualTradingClient__stark_account", None)
+        config = getattr(client, "_PerpetualTradingClient__config", None)
+        markets = getattr(client, "_PerpetualTradingClient__markets", None)
+        markets_info_module = getattr(
+            client, "_PerpetualTradingClient__markets_info_module", None
+        )
+        if stark_account is None or config is None:
+            raise ExchangeError("Extended SDK market-order path unavailable.")
+        if not markets:
+            if markets_info_module is None:
+                raise ExchangeError("Extended SDK market-order path unavailable.")
+            markets = await markets_info_module.get_markets_dict()
+            setattr(client, "_PerpetualTradingClient__markets", markets)
+
+        market_model = markets.get(market) if hasattr(markets, "get") else None
+        if market_model is None:
+            raise ValueError(f"Market {market} not found")
+
+        signed_order = create_order_object(
+            account=stark_account,
+            market=market_model,
+            amount_of_synthetic=size,
+            price=price,
+            side=side,
+            post_only=False,
+            expire_time=utc_now() + timedelta(hours=1),
+            time_in_force=time_in_force,
+            starknet_domain=config.starknet_domain,
+            order_external_id=external_id,
+            reduce_only=reduce_only,
+        )
+        if hasattr(signed_order, "model_copy"):
+            signed_order = signed_order.model_copy(
+                update={"type": X10OrderType.MARKET, "post_only": False}
+            )
+        else:
+            signed_order.type = X10OrderType.MARKET
+            signed_order.post_only = False
+        return await client.orders.place_order(signed_order)
+
     async def place_order(self, order: OrderRequest) -> Order:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
@@ -479,7 +538,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
 
         if order.order_type == OrderType.MARKET:
-            time_in_force = TimeInForce.IOC
+            # Use GTT (via GTC mapping) for market-style orders to reduce
+            # immediate cancellations from stale protection price caps.
+            time_in_force = TimeInForce.GTC
             if order.price is None:
                 ticker = await self.get_ticker(order.market)
                 order_price = ticker.last_price
@@ -532,16 +593,29 @@ class ExtendedExchangeConnector(ExchangeConnector):
             if settings.MM_BOT_DEBUG:
                 logger.exception("x10.place_order size normalization failed")
         try:
-            placed_order = await self._client.place_order(
-                market_name=order.market,
-                amount_of_synthetic=Decimal(order.size),
-                price=Decimal(order_price),
-                side=side,
-                post_only=post_only,
-                reduce_only=order.reduce_only,
-                time_in_force=x10_time_in_force,
-                external_id=external_id,
-            )
+            amount = Decimal(order.size)
+            price = Decimal(order_price)
+            if order.order_type == OrderType.MARKET:
+                placed_order = await self._place_market_order(
+                    market=order.market,
+                    size=amount,
+                    price=price,
+                    side=side,
+                    reduce_only=order.reduce_only,
+                    external_id=external_id,
+                    time_in_force=x10_time_in_force,
+                )
+            else:
+                placed_order = await self._client.place_order(
+                    market_name=order.market,
+                    amount_of_synthetic=amount,
+                    price=price,
+                    side=side,
+                    post_only=post_only,
+                    reduce_only=order.reduce_only,
+                    time_in_force=x10_time_in_force,
+                    external_id=external_id,
+                )
         except Exception:
             if settings.MM_BOT_DEBUG:
                 logger.exception(

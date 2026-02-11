@@ -111,10 +111,11 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
   const chartOpenOrders = useMemo(() => {
     if (!openOrdersQuery.data?.ok) return []
     return (openOrdersQuery.data.items || [])
-      .filter((order) => order.market === marketParam)
+      .filter((order): order is NonNullable<typeof order> => Boolean(order && typeof order === 'object'))
+      .filter((order) => (typeof order.market === 'string' ? order.market : '') === marketParam)
       .map((order) => ({
-        id: order.id,
-        market: order.market,
+        id: order.id || `${marketParam}-order`,
+        market: typeof order.market === 'string' ? order.market : marketParam,
         side: order.side || '',
         price: order.price,
         size: order.size,

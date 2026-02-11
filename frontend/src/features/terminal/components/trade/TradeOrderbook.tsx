@@ -418,11 +418,22 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         const totalSize = levels.reduce((sum, l) => sum + l.size, 0);
         const totalUsd = levels.reduce((sum, l) => sum + l.size * l.price, 0);
         const avgPrice = totalSize > 0 ? totalUsd / totalSize : 0;
-        const hoveredPrice = hoveredSide === 'ask' ? asks[hoveredIndex].price : bids[hoveredIndex].price;
+        const hoveredLevel = hoveredSide === 'ask' ? asks[hoveredIndex] : bids[hoveredIndex];
+        if (!hoveredLevel) return null;
+        const hoveredPrice = hoveredLevel.price;
         const pctDistance = midPrice > 0 ? Math.abs(hoveredPrice - midPrice) / midPrice * 100 : 0;
 
         return { avgPrice, pctDistance, totalSize, totalUsd };
     }, [hoveredSide, hoveredIndex, asks, bids, midPrice]);
+
+    useEffect(() => {
+        if (hoveredSide === null || hoveredIndex === null) return;
+        const levels = hoveredSide === 'ask' ? asks : bids;
+        if (hoveredIndex < 0 || hoveredIndex >= levels.length) {
+            setHoveredSide(null);
+            setHoveredIndex(null);
+        }
+    }, [hoveredSide, hoveredIndex, asks, bids]);
 
     return (
         <div className="h-full bg-card border border-none rounded-xl flex flex-col overflow-hidden ">
