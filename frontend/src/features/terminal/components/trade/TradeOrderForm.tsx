@@ -56,6 +56,24 @@ interface MarketsResponse {
     items: MarketInfo[];
 }
 
+interface OrderSubmitResponse {
+    ok?: boolean;
+    reason?: string;
+    detail?: string;
+    order?: { id?: string; size?: string | number };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+
+const isReduceOnlyPositionMissingError = (message: string): boolean => {
+    const normalized = message.toLowerCase();
+    return (
+        normalized.includes('position is missing for reduce-only order') ||
+        normalized.includes('position_not_found') ||
+        (normalized.includes('reduce-only') && normalized.includes('position'))
+    );
+};
+
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
         typeof OpenAPI.TOKEN === 'function'
@@ -500,10 +518,6 @@ const TradeOrderForm = ({
             setSubmitError('Stop orders are not supported yet.');
             return;
         }
-        if (tpSl) {
-            setSubmitError('TP/SL is not supported yet.');
-            return;
-        }
 
         const amountValue = parseFloat(amount.replace(/,/g, ''));
         if (!amountValue || amountValue <= 0) {
@@ -520,6 +534,54 @@ const TradeOrderForm = ({
         if (orderTypeValue === 'limit' && (!priceValue || priceValue <= 0)) {
             setSubmitError('Enter a valid price.');
             return;
+        }
+
+        const parseOptionalPrice = (value: string): number | null => {
+            const trimmed = value.trim();
+            if (!trimmed) return null;
+            const parsed = parseFloat(trimmed.replace(/,/g, ''));
+            if (!Number.isFinite(parsed) || parsed <= 0) return null;
+            return parsed;
+        };
+
+        const entryReferencePrice =
+            orderTypeValue === 'limit' && priceValue ? priceValue : executionPrice;
+        const tpValue = parseOptionalPrice(tpPrice);
+        const slValue = parseOptionalPrice(slPrice);
+        const hasTpInput = tpPrice.trim().length > 0;
+        const hasSlInput = slPrice.trim().length > 0;
+        if (tpSl && ((hasTpInput && tpValue === null) || (hasSlInput && slValue === null))) {
+            setSubmitError('Enter valid TP/SL prices.');
+            return;
+        }
+        if (tpSl && tpValue === null && slValue === null) {
+            setSubmitError('Enter a take profit and/or stop loss price.');
+            return;
+        }
+        if (tpSl) {
+            if (!Number.isFinite(entryReferencePrice) || entryReferencePrice <= 0) {
+                setSubmitError('Entry price unavailable for TP/SL validation.');
+                return;
+            }
+            if (side === 'buy') {
+                if (tpValue !== null && tpValue <= entryReferencePrice) {
+                    setSubmitError('Take profit must be above entry price for long orders.');
+                    return;
+                }
+                if (slValue !== null && slValue >= entryReferencePrice) {
+                    setSubmitError('Stop loss must be below entry price for long orders.');
+                    return;
+                }
+            } else {
+                if (tpValue !== null && tpValue >= entryReferencePrice) {
+                    setSubmitError('Take profit must be below entry price for short orders.');
+                    return;
+                }
+                if (slValue !== null && slValue <= entryReferencePrice) {
+                    setSubmitError('Stop loss must be above entry price for short orders.');
+                    return;
+                }
+            }
         }
         const sizeValue =
             amountMode === 'USD' ? amountValue / executionPrice : amountValue;
@@ -560,12 +622,7 @@ const TradeOrderForm = ({
 
         setIsSubmitting(true);
         try {
-            const response = await requestWithAuth<{
-                ok?: boolean;
-                reason?: string;
-                detail?: string;
-                order?: { id?: string };
-            }>(`/api/v1/accounts/${selectedCredentialId}/orders`, {
+            const response = await requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${selectedCredentialId}/orders`, {
                 method: 'POST',
                 body: {
                     market,
@@ -581,11 +638,98 @@ const TradeOrderForm = ({
             if (!response.ok) {
                 setSubmitError(response.detail || response.reason || 'Order placement failed.');
             } else {
-                setSubmitSuccess(
-                    response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.',
-                );
+                const parsedPlacedSize =
+                    response.order?.size !== undefined && response.order?.size !== null
+                        ? Number(response.order.size)
+                        : NaN;
+                const bracketSize =
+                    Number.isFinite(parsedPlacedSize) && parsedPlacedSize > 0
+                        ? parsedPlacedSize
+                        : normalized.size;
+                const bracketErrors: string[] = [];
+                let bracketPlacedCount = 0;
+                if (tpSl && (tpValue !== null || slValue !== null)) {
+                    const closeSide = side === 'buy' ? 'sell' : 'buy';
+                    const bracketOrders = [
+                        tpValue !== null ? { label: 'take profit', price: tpValue } : null,
+                        slValue !== null ? { label: 'stop loss', price: slValue } : null,
+                    ].filter((item): item is { label: string; price: number } => item !== null);
+
+                    for (const bracket of bracketOrders) {
+                        const maxAttempts = 6;
+                        let placed = false;
+                        let finalError = 'failed';
+                        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+                            try {
+                                const bracketResponse = await requestWithAuth<OrderSubmitResponse>(
+                                    `/api/v1/accounts/${selectedCredentialId}/orders`,
+                                    {
+                                        method: 'POST',
+                                        body: {
+                                            market,
+                                            side: closeSide,
+                                            order_type: 'limit',
+                                            price: bracket.price,
+                                            size: bracketSize,
+                                            time_in_force: 'gtc',
+                                            post_only: false,
+                                            reduce_only: true,
+                                        },
+                                    },
+                                );
+                                if (bracketResponse.ok) {
+                                    placed = true;
+                                    bracketPlacedCount += 1;
+                                    break;
+                                }
+
+                                finalError = bracketResponse.detail || bracketResponse.reason || 'failed';
+                                const shouldRetry =
+                                    attempt < maxAttempts &&
+                                    isReduceOnlyPositionMissingError(finalError);
+                                if (shouldRetry) {
+                                    await sleep(Math.min(250 * attempt, 1000));
+                                    continue;
+                                }
+                                break;
+                            } catch (error) {
+                                finalError = error instanceof Error ? error.message : 'failed';
+                                const shouldRetry =
+                                    attempt < maxAttempts &&
+                                    isReduceOnlyPositionMissingError(finalError);
+                                if (shouldRetry) {
+                                    await sleep(Math.min(250 * attempt, 1000));
+                                    continue;
+                                }
+                                break;
+                            }
+                        }
+
+                        if (!placed) {
+                            bracketErrors.push(`${bracket.label}: ${finalError}`);
+                        }
+                    }
+                }
+                const baseSuccess =
+                    response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.';
+                const tpSlEnabled = tpSl && (tpValue !== null || slValue !== null);
+                if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
+                    setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
+                } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {
+                    setSubmitSuccess(`${baseSuccess} TP/SL partially submitted.`);
+                } else {
+                    setSubmitSuccess(baseSuccess);
+                }
+                if (bracketErrors.length > 0) {
+                    setSubmitError(
+                        `Entry order submitted, but TP/SL placement failed: ${bracketErrors.join(' | ')}`,
+                    );
+                }
                 setAmount('');
                 setSliderVal(0);
+                setTpPrice('');
+                setSlPrice('');
+                setTpSl(false);
                 refreshAfterTrade(selectedCredentialId);
             }
         } catch (error) {

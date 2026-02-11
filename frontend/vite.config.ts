@@ -19,6 +19,11 @@ export default defineConfig({
         rewrite: (proxyPath) =>
           proxyPath.replace(/^\/api\/proxy\/extended/, "/api/v1"),
       },
+      "/api": {
+        target: process.env.VITE_API_URL || "http://localhost:8000",
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
   plugins: [

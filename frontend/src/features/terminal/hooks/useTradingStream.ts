@@ -43,6 +43,9 @@ export const useTradingStream = (
   const lastEventAtRef = useRef<number>(Date.now());
   const idleCheckRef = useRef<number | null>(null);
   const emptySnapshotStreakRef = useRef(0);
+  const shouldDebugStream = () =>
+    typeof window !== 'undefined' &&
+    window.localStorage.getItem('cent_debug_trading_stream') === '1';
 
   const setOpenOrders = useMemo(
     () => (orders: unknown[]) => {
@@ -143,30 +146,66 @@ export const useTradingStream = (
         }
       }
       if (eventType === 'snapshot') {
+        const hasOrders = Array.isArray(event.orders);
+        const hasPositions = Array.isArray(event.positions);
         const nextOrders = normalizeOrders(event.orders);
         const nextPositions = normalizePositions(event.positions);
-        // Ethereal snapshots are currently flaky: we sometimes see intermittent empty snapshots
-        // which causes UI flicker (positions go 2 -> 0 -> 2). Treat a single empty snapshot as
-        // suspicious if we already have positions, and only accept empty after 2 consecutive ones.
-        if (exchangeId === 'ethereal') {
-          const key = ['terminal', 'account-snapshot', credentialId] as const;
-          const prev = queryClient.getQueryData(key) as Record<string, unknown> | undefined;
-          const prevPositions = Array.isArray(prev?.positions) ? (prev?.positions as unknown[]) : [];
-          if (nextPositions.length === 0 && prevPositions.length > 0) {
-            emptySnapshotStreakRef.current += 1;
-            if (emptySnapshotStreakRef.current < 2) {
-              setOpenOrders(nextOrders);
-              lastSeqRef.current = seq ?? lastSeqRef.current;
-              return;
-            }
-          } else {
-            emptySnapshotStreakRef.current = 0;
+        // Ignore stale/replayed snapshots. We only want strictly newer snapshots
+        // to mutate local caches.
+        if (
+          seq !== null &&
+          lastSeqRef.current !== null &&
+          seq <= lastSeqRef.current
+        ) {
+          if (shouldDebugStream()) {
+            console.log(
+              `[useTradingStream] ignore stale snapshot exchange=${exchangeId ?? 'unknown'} cred=${credentialId} seq=${seq} lastSeq=${lastSeqRef.current}`,
+            );
           }
-        } else {
+          return;
+        }
+        const key = ['terminal', 'account-snapshot', credentialId] as const;
+        const prev = queryClient.getQueryData(key) as Record<string, unknown> | undefined;
+        const prevPositions = Array.isArray(prev?.positions) ? (prev?.positions as unknown[]) : [];
+        const debugStream = shouldDebugStream();
+        if (debugStream) {
+          console.log(
+            `[useTradingStream] snapshot exchange=${exchangeId ?? 'unknown'} cred=${credentialId} seq=${seq ?? '-'} hasOrders=${hasOrders} orders=${nextOrders.length} hasPositions=${hasPositions} positions=${nextPositions.length} prevPositions=${prevPositions.length} streak=${emptySnapshotStreakRef.current}`,
+          );
+        }
+
+        // Some exchanges intermittently emit empty snapshot positions during backend lag.
+        // Require consecutive empty snapshots before we accept wiping non-empty positions.
+        if (hasPositions && nextPositions.length === 0 && prevPositions.length > 0) {
+          emptySnapshotStreakRef.current += 1;
+          const emptySnapshotThreshold = exchangeId === 'extended' ? 3 : 2;
+          if (emptySnapshotStreakRef.current < emptySnapshotThreshold) {
+            if (debugStream) {
+              console.log(
+                `[useTradingStream] ignore empty snapshot exchange=${exchangeId ?? 'unknown'} cred=${credentialId} streak=${emptySnapshotStreakRef.current}/${emptySnapshotThreshold} prevPositions=${prevPositions.length}`,
+              );
+            }
+            if (hasOrders) {
+              setOpenOrders(nextOrders);
+            }
+            lastSeqRef.current = seq ?? lastSeqRef.current;
+            return;
+          }
+        } else if (hasPositions) {
           emptySnapshotStreakRef.current = 0;
         }
-        setOpenOrders(nextOrders);
-        setPositions(nextPositions);
+
+        if (hasOrders) {
+          setOpenOrders(nextOrders);
+        }
+        if (hasPositions) {
+          setPositions(nextPositions);
+        }
+        if (debugStream) {
+          console.log(
+            `[useTradingStream] apply snapshot exchange=${exchangeId ?? 'unknown'} cred=${credentialId} ordersApplied=${hasOrders} positionsApplied=${hasPositions} positionsAfter=${hasPositions ? nextPositions.length : prevPositions.length}`,
+          );
+        }
         lastSeqRef.current = seq ?? lastSeqRef.current;
         return;
       }
