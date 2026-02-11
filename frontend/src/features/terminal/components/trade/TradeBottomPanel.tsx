@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Inbox, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Inbox, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
@@ -325,6 +325,7 @@ const TradeBottomPanel = ({
     const [cancelError, setCancelError] = useState<string | null>(null);
     const [strategyError, setStrategyError] = useState<string | null>(null);
     const [closeLoadingId, setCloseLoadingId] = useState<string | null>(null);
+    const [marketClosePendingKeys, setMarketClosePendingKeys] = useState<Set<string>>(new Set());
     const [strategyActionId, setStrategyActionId] = useState<string | null>(null);
     const [reverseConfirm, setReverseConfirm] = useState<{ open: boolean; row: Position | null }>({
         open: false,
@@ -505,10 +506,19 @@ const TradeBottomPanel = ({
         return side === 'short' ? 'buy' : 'sell';
     };
 
+    const getPositionPendingKey = (row: Pick<Position, 'market' | 'side'>): string =>
+        `${row.market}:${row.side ?? 'long'}`;
+
     const handleCloseMarket = async (row: Position) => {
         if (!credentialId) return;
         const size = Math.abs(row.sizeValue ?? 0);
         if (!size) return;
+        const pendingKey = getPositionPendingKey(row);
+        setMarketClosePendingKeys((prev) => {
+            const next = new Set(prev);
+            next.add(pendingKey);
+            return next;
+        });
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
@@ -526,6 +536,11 @@ const TradeBottomPanel = ({
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to close position';
             setCancelError(message);
+            setMarketClosePendingKeys((prev) => {
+                const next = new Set(prev);
+                next.delete(pendingKey);
+                return next;
+            });
         } finally {
             setCloseLoadingId(null);
         }
@@ -740,6 +755,22 @@ const TradeBottomPanel = ({
         // successful positions to avoid flicker; the next successful snapshot will replace it.
         return lastOkPositionsRef.current.items;
     }, [credentialId, mappedSnapshotPositions]);
+
+    useEffect(() => {
+        setMarketClosePendingKeys((prev) => {
+            if (prev.size === 0) return prev;
+            const activeKeys = new Set(snapshotPositions.map((row) => getPositionPendingKey(row)));
+            const next = new Set<string>();
+            prev.forEach((key) => {
+                if (activeKeys.has(key)) next.add(key);
+            });
+            return next.size === prev.size ? prev : next;
+        });
+    }, [snapshotPositions]);
+
+    useEffect(() => {
+        setMarketClosePendingKeys(new Set());
+    }, [credentialId]);
 
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
         if (!openOrdersQuery.data?.ok) return [];
@@ -1164,31 +1195,35 @@ const TradeBottomPanel = ({
                 header: 'Close By',
                 accessor: 'actions',
                 width: 'minmax(220px, 1.9fr)',
-                render: (row: Position) => (
-                    <div className="flex gap-1">
-                        <Button
-                            onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
-                            disabled={closeLoadingId === row.id}
-                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Limit
-                        </Button>
-                        <Button
-                            onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
-                            disabled={closeLoadingId === row.id}
-                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Market
-                        </Button>
-                        <Button
-                            onClick={() => setReverseConfirm({ open: true, row })}
-                            disabled={closeLoadingId === row.id}
-                            className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Reverse
-                        </Button>
-                    </div>
-                )
+                render: (row: Position) => {
+                    const isMarketPending = marketClosePendingKeys.has(getPositionPendingKey(row));
+                    const isBusy = closeLoadingId === row.id || isMarketPending;
+                    return (
+                        <div className="flex gap-1">
+                            <Button
+                                onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
+                                disabled={isBusy}
+                                className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                Limit
+                            </Button>
+                            <Button
+                                onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
+                                disabled={isBusy}
+                                className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {isMarketPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Market'}
+                            </Button>
+                            <Button
+                                onClick={() => setReverseConfirm({ open: true, row })}
+                                disabled={isBusy}
+                                className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                Reverse
+                            </Button>
+                        </div>
+                    );
+                }
             }
         ],
         'open-orders': [
@@ -1617,15 +1652,16 @@ const TradeBottomPanel = ({
                         </Button>
                         <Button
                             className="h-8 text-xs bg-short text-black hover:bg-short/80"
-                            onClick={async () => {
-                                if (closeConfirm.row) {
-                                    if (closeConfirm.mode === 'market') {
-                                        await handleCloseMarket(closeConfirm.row);
-                                    } else {
-                                        await handleCloseLimit(closeConfirm.row);
-                                    }
-                                }
+                            onClick={() => {
+                                const row = closeConfirm.row;
+                                const mode = closeConfirm.mode;
                                 setCloseConfirm({ open: false, row: null, mode: 'market' });
+                                if (!row) return;
+                                if (mode === 'market') {
+                                    void handleCloseMarket(row);
+                                } else {
+                                    void handleCloseLimit(row);
+                                }
                             }}
                         >
                             Confirm Close
