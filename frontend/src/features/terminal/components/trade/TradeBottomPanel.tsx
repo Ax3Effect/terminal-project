@@ -1050,24 +1050,25 @@ const TradeBottomPanel = ({
                 header: 'Market',
                 accessor: 'market',
                 className: 'text-foreground font-medium',
+                width: 'minmax(220px, 1.8fr)',
                 render: (row: Position) => {
                     const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
                     const isLong = row.side === 'long';
                     const sideLabel = isLong ? 'Long' : 'Short';
                     const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';
                     return (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
                             {onSelectMarket ? (
                                 <Button
                                     onClick={() => onSelectMarket(market)}
                                     variant="link"
                                     size="sm"
-                                    className="h-auto px-0 text-foreground hover:text-primary underline-offset-4 hover:underline"
+                                    className="h-auto px-0 text-foreground hover:text-primary underline-offset-4 hover:underline max-w-[140px] truncate"
                                 >
                                     {market}
                                 </Button>
                             ) : (
-                                <span>{market}</span>
+                                <span className="max-w-[140px] truncate">{market}</span>
                             )}
                             <span className={`${sideColor} px-1.5 py-0.5 rounded-lg text-2xs font-medium`}>{sideLabel}</span>
                             {row.leverage && row.leverage !== '-' && (
@@ -1080,6 +1081,7 @@ const TradeBottomPanel = ({
             {
                 header: 'Size',
                 accessor: 'size',
+                width: 'minmax(130px, 1.05fr)',
                 render: (row: Position) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
             { header: 'Entry Price', accessor: 'entryPrice', className: 'text-foreground ' },
