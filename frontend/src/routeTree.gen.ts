@@ -26,6 +26,7 @@ import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutExecutionIndexRouteImport } from './routes/_layout/execution/index'
 import { Route as LayoutExecutionHedgedMmRouteImport } from './routes/_layout/execution/hedged-mm'
 import { Route as LayoutExecutionFundingArbRouteImport } from './routes/_layout/execution/funding-arb'
+import { Route as LayoutTradeExchangePairRouteImport } from './routes/_layout/trade.$exchange.$pair'
 
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
@@ -112,6 +113,11 @@ const LayoutExecutionFundingArbRoute =
     path: '/execution/funding-arb',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutTradeExchangePairRoute = LayoutTradeExchangePairRouteImport.update({
+  id: '/$exchange/$pair',
+  path: '/$exchange/$pair',
+  getParentRoute: () => LayoutTradeRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
@@ -125,11 +131,12 @@ export interface FileRoutesByFullPath {
   '/keys': typeof LayoutKeysRoute
   '/portfolio': typeof LayoutPortfolioRoute
   '/settings': typeof LayoutSettingsRoute
-  '/trade': typeof LayoutTradeRoute
+  '/trade': typeof LayoutTradeRouteWithChildren
   '/': typeof LayoutIndexRoute
   '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
   '/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
   '/execution': typeof LayoutExecutionIndexRoute
+  '/trade/$exchange/$pair': typeof LayoutTradeExchangePairRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -143,11 +150,12 @@ export interface FileRoutesByTo {
   '/keys': typeof LayoutKeysRoute
   '/portfolio': typeof LayoutPortfolioRoute
   '/settings': typeof LayoutSettingsRoute
-  '/trade': typeof LayoutTradeRoute
+  '/trade': typeof LayoutTradeRouteWithChildren
   '/': typeof LayoutIndexRoute
   '/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
   '/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
   '/execution': typeof LayoutExecutionIndexRoute
+  '/trade/$exchange/$pair': typeof LayoutTradeExchangePairRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -163,11 +171,12 @@ export interface FileRoutesById {
   '/_layout/keys': typeof LayoutKeysRoute
   '/_layout/portfolio': typeof LayoutPortfolioRoute
   '/_layout/settings': typeof LayoutSettingsRoute
-  '/_layout/trade': typeof LayoutTradeRoute
+  '/_layout/trade': typeof LayoutTradeRouteWithChildren
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/execution/funding-arb': typeof LayoutExecutionFundingArbRoute
   '/_layout/execution/hedged-mm': typeof LayoutExecutionHedgedMmRoute
   '/_layout/execution/': typeof LayoutExecutionIndexRoute
+  '/_layout/trade/$exchange/$pair': typeof LayoutTradeExchangePairRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -188,6 +197,7 @@ export interface FileRouteTypes {
     | '/execution/funding-arb'
     | '/execution/hedged-mm'
     | '/execution'
+    | '/trade/$exchange/$pair'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -206,6 +216,7 @@ export interface FileRouteTypes {
     | '/execution/funding-arb'
     | '/execution/hedged-mm'
     | '/execution'
+    | '/trade/$exchange/$pair'
   id:
     | '__root__'
     | '/_layout'
@@ -225,6 +236,7 @@ export interface FileRouteTypes {
     | '/_layout/execution/funding-arb'
     | '/_layout/execution/hedged-mm'
     | '/_layout/execution/'
+    | '/_layout/trade/$exchange/$pair'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -356,8 +368,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutExecutionFundingArbRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/trade/$exchange/$pair': {
+      id: '/_layout/trade/$exchange/$pair'
+      path: '/$exchange/$pair'
+      fullPath: '/trade/$exchange/$pair'
+      preLoaderRoute: typeof LayoutTradeExchangePairRouteImport
+      parentRoute: typeof LayoutTradeRoute
+    }
   }
 }
+
+interface LayoutTradeRouteChildren {
+  LayoutTradeExchangePairRoute: typeof LayoutTradeExchangePairRoute
+}
+
+const LayoutTradeRouteChildren: LayoutTradeRouteChildren = {
+  LayoutTradeExchangePairRoute: LayoutTradeExchangePairRoute,
+}
+
+const LayoutTradeRouteWithChildren = LayoutTradeRoute._addFileChildren(
+  LayoutTradeRouteChildren,
+)
 
 interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
@@ -367,7 +398,7 @@ interface LayoutRouteChildren {
   LayoutKeysRoute: typeof LayoutKeysRoute
   LayoutPortfolioRoute: typeof LayoutPortfolioRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
-  LayoutTradeRoute: typeof LayoutTradeRoute
+  LayoutTradeRoute: typeof LayoutTradeRouteWithChildren
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutExecutionFundingArbRoute: typeof LayoutExecutionFundingArbRoute
   LayoutExecutionHedgedMmRoute: typeof LayoutExecutionHedgedMmRoute
@@ -382,7 +413,7 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutKeysRoute: LayoutKeysRoute,
   LayoutPortfolioRoute: LayoutPortfolioRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
-  LayoutTradeRoute: LayoutTradeRoute,
+  LayoutTradeRoute: LayoutTradeRouteWithChildren,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutExecutionFundingArbRoute: LayoutExecutionFundingArbRoute,
   LayoutExecutionHedgedMmRoute: LayoutExecutionHedgedMmRoute,

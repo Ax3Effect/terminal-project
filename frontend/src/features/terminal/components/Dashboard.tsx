@@ -106,9 +106,11 @@ interface DashboardProps {
     onLogout: () => void;
     userLabel?: string;
     activeTab?: string;
+    routeExchangeId?: string;
+    routePair?: string;
 }
 
-const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps) => {
+const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, routePair }: DashboardProps) => {
     const [showWizard, setShowWizard] = useState<Strategy | null>(null);
     const [connectModal, setConnectModal] = useState<ExchangeAccount | null>(null);
     const [deltaMeter, setDeltaMeter] = useState(0);
@@ -303,6 +305,8 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade' }: DashboardProps)
                 return (
                     <TradeDashboard
                         exchangeAccounts={exchangeAccounts}
+                        routeExchangeId={routeExchangeId}
+                        routePair={routePair}
                     />
                 );
             case 'funding':

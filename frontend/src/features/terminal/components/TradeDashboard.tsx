@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
 import { useExchangeTickers } from '../hooks/useExchangeTickers';
@@ -20,6 +21,8 @@ import { useTerminalTabs } from '../hooks/useTerminalTabs';
 
 interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
+    routeExchangeId?: string;
+    routePair?: string;
 }
 
 const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null => {
@@ -37,6 +40,23 @@ const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null
 const normalizeSymbolKey = (value: string): string =>
     value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
 
+const normalizeExchangeKey = (value: string): string => value.trim().toLowerCase();
+
+const toRoutePair = (value: string): string => {
+    const raw = value.trim();
+    if (!raw) return 'BTC-USD';
+    const cleaned = raw.toUpperCase().replace(/_+/g, '-').replace(/-PERP$/i, '');
+    return cleaned.includes('/') ? cleaned.replace('/', '-') : cleaned;
+};
+
+const fromRoutePair = (value: string): string => {
+    const cleaned = value.trim().toUpperCase().replace(/_+/g, '-').replace(/-PERP$/i, '');
+    if (!cleaned) return 'BTC-USD';
+    const splitIndex = cleaned.lastIndexOf('-');
+    if (splitIndex <= 0 || splitIndex >= cleaned.length - 1) return cleaned;
+    return `${cleaned.slice(0, splitIndex)}/${cleaned.slice(splitIndex + 1)}`;
+};
+
 /** Look up funding rate for an exchange id from the rates record, handling aliases */
 const FUNDING_SLUG_MAP: Record<string, string[]> = {
     extended: ['extended', 'Extended'],
@@ -52,9 +72,32 @@ const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: str
     return null;
 };
 
-const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
+const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeDashboardProps) => {
+    const navigate = useNavigate();
+    const location = useLocation();
     const queryClient = useQueryClient();
+    const routeExchangeKey = routeExchangeId ? normalizeExchangeKey(routeExchangeId) : null;
+    const routePairKey = routePair ? normalizeSymbolKey(routePair) : '';
     const [activeExchange, setActiveExchange] = useState<ExchangeAccount | null>(() => {
+        if (routeExchangeKey) {
+            const routeExchange = exchangeAccounts.find((exchange) => normalizeExchangeKey(exchange.id) === routeExchangeKey);
+            if (routeExchange) return routeExchange;
+            return {
+                id: routeExchangeKey,
+                name: routeExchangeKey,
+                status: 'disconnected',
+                equity: 0,
+                uPnl: 0,
+                rPnl: 0,
+                pointsLabel: '',
+                pointsValue: '',
+                color: 'text-muted-foreground',
+                balance: '$0.00',
+                apiKey: null,
+                bias: undefined,
+                logoFile: '/exchanges/ExtendedTerminalLogoMini.png',
+            };
+        }
         const savedId = localStorage.getItem('cent_active_exchange');
         if (savedId) {
             const found = exchangeAccounts.find(e => e.id === savedId);
@@ -141,7 +184,19 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         return map;
     }, [arbitrageMode, arbitrageExchanges, fundingRows]);
 
-    const [activeTicker, setActiveTicker] = useState<TickerRow | null>(null);
+    const [activeTicker, setActiveTicker] = useState<TickerRow | null>(() =>
+        routePair
+            ? {
+                pair: fromRoutePair(routePair),
+                price: '0.00',
+                change: 0,
+                side: 'LONG',
+                volume: '0',
+                funding: '0.0000%',
+                oi: '0',
+            }
+            : null,
+    );
     const [orderbookPrice, setOrderbookPrice] = useState<{ price: number; ts: number } | null>(null);
     const [bestPrices, setBestPrices] = useState<{ bid: number | null; ask: number | null }>({ bid: null, ask: null });
     const handleOrderbookPriceClick = useCallback((price: number) => {
@@ -165,11 +220,18 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
     useEffect(() => {
         if (!tickers.length) return;
         setActiveTicker((prev) => {
+            if (routePairKey) {
+                const routeMatch = tickers.find((item) => {
+                    const pair = typeof item.pair === 'string' ? item.pair : '';
+                    return normalizeSymbolKey(pair) === routePairKey;
+                });
+                if (routeMatch) return routeMatch;
+            }
             if (!prev) return tickers[0];
             const stillValid = tickers.find((item) => item.pair === prev.pair);
             return stillValid ?? tickers[0];
         });
-    }, [tickers]);
+    }, [tickers, routePairKey]);
     const [isInitialized, setIsInitialized] = useState(false);
     const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
     const [gridPreviewLines, setGridPreviewLines] = useState<{ id: string; price: number; label: string; color: 'long' | 'short' | 'sl' | 'tp' }[]>([]);
@@ -241,6 +303,18 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
             setIsInitialized(true);
         }
     }, [exchangeAccounts]);
+
+    useEffect(() => {
+        if (!routeExchangeKey || !exchangeAccounts.length) return;
+        const matched = exchangeAccounts.find((exchange) => normalizeExchangeKey(exchange.id) === routeExchangeKey);
+        setActiveExchange((prev) => {
+            if (matched) return prev?.id === matched.id ? prev : matched;
+            if (!prev || normalizeExchangeKey(prev.id) === routeExchangeKey) {
+                return exchangeAccounts[0] ?? prev;
+            }
+            return prev;
+        });
+    }, [routeExchangeKey, exchangeAccounts]);
 
     useEffect(() => {
         if (!activeExchange) return;
@@ -347,6 +421,23 @@ const TradeDashboard = ({ exchangeAccounts }: TradeDashboardProps) => {
         normalizeTicker(activeTicker) ??
         normalizeTicker(tickers[0]) ??
         fallbackTicker;
+
+    const nextRouteExchange = normalizeExchangeKey(safeExchange.id);
+    const nextRoutePair = toRoutePair(safeTicker.pair);
+
+    useEffect(() => {
+        const normalizedPath = location.pathname.toLowerCase();
+        const targetPath = `/trade/${nextRouteExchange}/${nextRoutePair}`.toLowerCase();
+        if (normalizedPath === targetPath) return;
+        void navigate({
+            to: '/trade/$exchange/$pair',
+            params: {
+                exchange: nextRouteExchange,
+                pair: nextRoutePair,
+            },
+            replace: true,
+        });
+    }, [location.pathname, navigate, nextRouteExchange, nextRoutePair]);
 
     // When tabMode, use credential from tab; otherwise let TradeBalance manage via selectedCredentialId
     const effectiveCredId = tabMode ? tabCredentialId : selectedCredentialId;
