@@ -35,7 +35,7 @@ from app.exchanges.types import (
 logger = logging.getLogger("app.exchanges.extended")
 
 class ExtendedExchangeConnector(ExchangeConnector):
-    MARKET_IOC_SLIPPAGE_BPS_LADDER: tuple[int, ...] = (25, 50, 100)
+    MARKET_IOC_SLIPPAGE_BPS_LADDER: tuple[int, ...] = (75, 100, 125)
     MARKET_IOC_RETRYABLE_ERROR = "no liquidity at that price"
 
     def __init__(
@@ -517,65 +517,6 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
         return fills
 
-    async def _place_market_order(
-        self,
-        *,
-        market: str,
-        size: Decimal,
-        price: Decimal,
-        side: Any,
-        reduce_only: bool,
-        external_id: str | None,
-        time_in_force: Any,
-    ) -> Any:
-        if self._client is None:
-            raise RuntimeError("Connector not connected.")
-
-        from x10.perpetual.order_object import create_order_object
-        from x10.perpetual.orders import OrderType as X10OrderType
-        from x10.utils.date import utc_now
-
-        client = self._client
-        stark_account = getattr(client, "_PerpetualTradingClient__stark_account", None)
-        config = getattr(client, "_PerpetualTradingClient__config", None)
-        markets = getattr(client, "_PerpetualTradingClient__markets", None)
-        markets_info_module = getattr(
-            client, "_PerpetualTradingClient__markets_info_module", None
-        )
-        if stark_account is None or config is None:
-            raise ExchangeError("Extended SDK market-order path unavailable.")
-        if not markets:
-            if markets_info_module is None:
-                raise ExchangeError("Extended SDK market-order path unavailable.")
-            markets = await markets_info_module.get_markets_dict()
-            setattr(client, "_PerpetualTradingClient__markets", markets)
-
-        market_model = markets.get(market) if hasattr(markets, "get") else None
-        if market_model is None:
-            raise ValueError(f"Market {market} not found")
-
-        signed_order = create_order_object(
-            account=stark_account,
-            market=market_model,
-            amount_of_synthetic=size,
-            price=price,
-            side=side,
-            post_only=False,
-            expire_time=utc_now() + timedelta(hours=1),
-            time_in_force=time_in_force,
-            starknet_domain=config.starknet_domain,
-            order_external_id=external_id,
-            reduce_only=reduce_only,
-        )
-        if hasattr(signed_order, "model_copy"):
-            signed_order = signed_order.model_copy(
-                update={"type": X10OrderType.MARKET, "post_only": False}
-            )
-        else:
-            signed_order.type = X10OrderType.MARKET
-            signed_order.post_only = False
-        return await client.orders.place_order(signed_order)
-
     async def place_order(self, order: OrderRequest) -> Order:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
@@ -619,6 +560,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
         post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
+        normalized_size = Decimal(order.size)
         market_info: Market | None = None
         try:
             markets = await self._load_markets()
@@ -637,7 +579,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 )
                 precision_val = raw.get("asset_precision", raw.get("assetPrecision"))
                 precision = int(precision_val) if precision_val is not None else None
-                order.size = self._apply_size_rules(
+                normalized_size = self._apply_size_rules(
                     size=Decimal(order.size),
                     min_size=min_size,
                     step=step,
@@ -650,7 +592,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 logger.exception("x10.place_order size normalization failed")
         tick_size = market_info.tick_size if market_info else None
         try:
-            amount = Decimal(order.size)
+            amount = normalized_size
             if order.order_type == OrderType.MARKET:
                 placed_order = None
                 last_error: Exception | None = None
@@ -661,11 +603,12 @@ class ExtendedExchangeConnector(ExchangeConnector):
                         tick_size=tick_size,
                     )
                     try:
-                        placed_order = await self._place_market_order(
-                            market=order.market,
-                            size=amount,
+                        placed_order = await self._client.place_order(
+                            market_name=order.market,
+                            amount_of_synthetic=amount,
                             price=order_price,
                             side=side,
+                            post_only=False,
                             reduce_only=order.reduce_only,
                             external_id=external_id,
                             time_in_force=x10_time_in_force,
@@ -722,7 +665,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
             order_type=order.order_type,
             status=OrderStatus.SUBMITTED,
             price=order_price,
-            size=order.size,
+            size=normalized_size,
             time_in_force=time_in_force,
             raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
         )
