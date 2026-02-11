@@ -622,18 +622,40 @@ const TradeOrderForm = ({
 
         setIsSubmitting(true);
         try {
+            const isExtendedExchange = activeExchange.id === 'extended';
+            const entryPayload: Record<string, unknown> = {
+                market,
+                side,
+                order_type: orderTypeValue,
+                price: priceValue,
+                size: normalized.size,
+                time_in_force: 'gtc',
+                post_only: orderTypeValue === 'market' ? false : postOnly,
+                reduce_only: reduceOnly,
+            };
+            const tpSlEnabled = tpSl && (tpValue !== null || slValue !== null);
+            if (isExtendedExchange && tpSlEnabled) {
+                entryPayload.tpSlType = 'ORDER';
+                if (tpValue !== null) {
+                    entryPayload.takeProfit = {
+                        triggerPrice: tpValue,
+                        triggerPriceType: 'LAST',
+                        price: tpValue,
+                        priceType: 'LIMIT',
+                    };
+                }
+                if (slValue !== null) {
+                    entryPayload.stopLoss = {
+                        triggerPrice: slValue,
+                        triggerPriceType: 'LAST',
+                        price: slValue,
+                        priceType: 'LIMIT',
+                    };
+                }
+            }
             const response = await requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${selectedCredentialId}/orders`, {
                 method: 'POST',
-                body: {
-                    market,
-                    side,
-                    order_type: orderTypeValue,
-                    price: priceValue,
-                    size: normalized.size,
-                    time_in_force: 'gtc',
-                    post_only: orderTypeValue === 'market' ? false : postOnly,
-                    reduce_only: reduceOnly,
-                },
+                body: entryPayload,
             });
             if (!response.ok) {
                 setSubmitError(response.detail || response.reason || 'Order placement failed.');
@@ -648,7 +670,7 @@ const TradeOrderForm = ({
                         : normalized.size;
                 const bracketErrors: string[] = [];
                 let bracketPlacedCount = 0;
-                if (tpSl && (tpValue !== null || slValue !== null)) {
+                if (tpSlEnabled && !isExtendedExchange) {
                     const closeSide = side === 'buy' ? 'sell' : 'buy';
                     const bracketOrders = [
                         tpValue !== null ? { label: 'take profit', price: tpValue } : null,
@@ -712,8 +734,9 @@ const TradeOrderForm = ({
                 }
                 const baseSuccess =
                     response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.';
-                const tpSlEnabled = tpSl && (tpValue !== null || slValue !== null);
-                if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
+                if (tpSlEnabled && isExtendedExchange) {
+                    setSubmitSuccess(`${baseSuccess} TP/SL submitted.`);
+                } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL partially submitted.`);

@@ -24,12 +24,16 @@ from app.exchanges.types import (
     OrderRequest,
     OrderStatus,
     OrderSide,
+    OrderTpSlTrigger,
     OrderType,
     Position,
     RateLimit,
     Ticker,
+    TpSlType,
     TimeInForce,
     Trade,
+    TriggerOrderPriceType,
+    TriggerPriceType,
 )
 
 logger = logging.getLogger("app.exchanges.extended")
@@ -227,6 +231,63 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 f"Cannot determine market IOC price for {order.market}: invalid protected price."
             )
         return protected
+
+    @staticmethod
+    def _resolve_tpsl_type(order: OrderRequest) -> Any | None:
+        if order.take_profit is None and order.stop_loss is None:
+            return None
+
+        from x10.perpetual.orders import OrderTpslType as X10OrderTpslType
+
+        tp_sl_type = order.tp_sl_type or TpSlType.ORDER
+        if tp_sl_type == TpSlType.ORDER:
+            return X10OrderTpslType.ORDER
+        if tp_sl_type == TpSlType.POSITION:
+            raise ValueError(
+                "Extended tpSlType=position is not supported by the current SDK."
+            )
+        raise ValueError(f"Unsupported tpSlType: {tp_sl_type}")
+
+    @staticmethod
+    def _build_tpsl_trigger(trigger: OrderTpSlTrigger | None) -> Any | None:
+        if trigger is None:
+            return None
+
+        from x10.perpetual.order_object import OrderTpslTriggerParam
+        from x10.perpetual.orders import (
+            OrderPriceType as X10OrderPriceType,
+            OrderTriggerPriceType as X10OrderTriggerPriceType,
+        )
+
+        trigger_price_type_map = {
+            TriggerPriceType.LAST: X10OrderTriggerPriceType.LAST,
+            TriggerPriceType.MARK: X10OrderTriggerPriceType.MARK,
+            TriggerPriceType.INDEX: X10OrderTriggerPriceType.INDEX,
+        }
+        x10_trigger_price_type = trigger_price_type_map.get(trigger.trigger_price_type)
+        if x10_trigger_price_type is None:
+            raise ValueError(
+                f"Unsupported TP/SL triggerPriceType: {trigger.trigger_price_type}"
+            )
+
+        if trigger.price_type == TriggerOrderPriceType.MARKET:
+            raise ValueError(
+                "Extended TP/SL priceType=market is not supported by the current SDK."
+            )
+        if trigger.price_type != TriggerOrderPriceType.LIMIT:
+            raise ValueError(f"Unsupported TP/SL priceType: {trigger.price_type}")
+
+        execution_price = (
+            Decimal(trigger.price)
+            if trigger.price is not None
+            else Decimal(trigger.trigger_price)
+        )
+        return OrderTpslTriggerParam(
+            trigger_price=Decimal(trigger.trigger_price),
+            trigger_price_type=x10_trigger_price_type,
+            price=execution_price,
+            price_type=X10OrderPriceType.LIMIT,
+        )
 
     async def get_ticker(self, market: str) -> Ticker:
         if self._client is None:
@@ -560,6 +621,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
         side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
         post_only = order.post_only or order.order_type == OrderType.POST_ONLY
         external_id = order.client_order_id
+        tp_sl_type = self._resolve_tpsl_type(order)
+        take_profit = self._build_tpsl_trigger(order.take_profit)
+        stop_loss = self._build_tpsl_trigger(order.stop_loss)
         normalized_size = Decimal(order.size)
         market_info: Market | None = None
         try:
@@ -612,6 +676,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
                             reduce_only=order.reduce_only,
                             external_id=external_id,
                             time_in_force=x10_time_in_force,
+                            tp_sl_type=tp_sl_type,
+                            take_profit=take_profit,
+                            stop_loss=stop_loss,
                         )
                         break
                     except Exception as exc:
@@ -644,6 +711,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     reduce_only=order.reduce_only,
                     time_in_force=x10_time_in_force,
                     external_id=external_id,
+                    tp_sl_type=tp_sl_type,
+                    take_profit=take_profit,
+                    stop_loss=stop_loss,
                 )
         except Exception:
             if settings.MM_BOT_DEBUG:

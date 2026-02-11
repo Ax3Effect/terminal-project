@@ -169,6 +169,61 @@ def test_place_order_market_retries_with_wider_slippage() -> None:
     assert placed.price == Decimal("101.00")
 
 
+def test_place_order_limit_accepts_camelcase_tpsl_payload() -> None:
+    connector, client = _connector_with_fake_client()
+
+    async def _fake_load_markets() -> list[object]:
+        return []
+
+    connector._load_markets = _fake_load_markets  # type: ignore[method-assign]
+
+    order = OrderRequest.model_validate(
+        {
+            "market": "BTC-USD",
+            "side": "buy",
+            "order_type": "limit",
+            "price": "50010",
+            "size": "0.02",
+            "tpSlType": "ORDER",
+            "takeProfit": {
+                "triggerPrice": "51000",
+                "triggerPriceType": "LAST",
+            },
+            "stopLoss": {
+                "triggerPrice": "49000",
+                "triggerPriceType": "LAST",
+                "price": "48950",
+                "priceType": "LIMIT",
+            },
+        }
+    )
+
+    placed = asyncio.run(connector.place_order(order))
+
+    from x10.perpetual.orders import (
+        OrderPriceType as X10OrderPriceType,
+        OrderTpslType as X10OrderTpslType,
+        OrderTriggerPriceType as X10OrderTriggerPriceType,
+    )
+
+    assert len(client.place_order_calls) == 1
+    call = client.place_order_calls[0]
+    take_profit = call["take_profit"]
+    stop_loss = call["stop_loss"]
+    assert call["tp_sl_type"] == X10OrderTpslType.ORDER
+    assert take_profit is not None
+    assert stop_loss is not None
+    assert take_profit.trigger_price == Decimal("51000")
+    assert take_profit.trigger_price_type == X10OrderTriggerPriceType.LAST
+    assert take_profit.price == Decimal("51000")
+    assert take_profit.price_type == X10OrderPriceType.LIMIT
+    assert stop_loss.trigger_price == Decimal("49000")
+    assert stop_loss.trigger_price_type == X10OrderTriggerPriceType.LAST
+    assert stop_loss.price == Decimal("48950")
+    assert stop_loss.price_type == X10OrderPriceType.LIMIT
+    assert placed.id == "limit-order-1"
+
+
 def test_place_order_limit_uses_sdk_place_order() -> None:
     connector, client = _connector_with_fake_client()
 

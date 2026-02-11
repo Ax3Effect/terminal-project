@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class OrderSide(str, Enum):
@@ -23,6 +23,49 @@ class TimeInForce(str, Enum):
     GTC = "gtc"
     IOC = "ioc"
     FOK = "fok"
+
+
+class TriggerPriceType(str, Enum):
+    LAST = "last"
+    MARK = "mark"
+    INDEX = "index"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "TriggerPriceType | None":
+        if isinstance(value, str):
+            lowered = value.lower()
+            for member in cls:
+                if member.value == lowered:
+                    return member
+        return None
+
+
+class TriggerOrderPriceType(str, Enum):
+    LIMIT = "limit"
+    MARKET = "market"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "TriggerOrderPriceType | None":
+        if isinstance(value, str):
+            lowered = value.lower()
+            for member in cls:
+                if member.value == lowered:
+                    return member
+        return None
+
+
+class TpSlType(str, Enum):
+    ORDER = "order"
+    POSITION = "position"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "TpSlType | None":
+        if isinstance(value, str):
+            lowered = value.lower()
+            for member in cls:
+                if member.value == lowered:
+                    return member
+        return None
 
 
 class OrderStatus(str, Enum):
@@ -135,7 +178,7 @@ class Position(BaseModel):
 
 
 class OrderRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     market: str
     side: OrderSide
@@ -146,6 +189,62 @@ class OrderRequest(BaseModel):
     time_in_force: TimeInForce = TimeInForce.GTC
     post_only: bool = False
     reduce_only: bool = False
+    tp_sl_type: TpSlType | None = Field(
+        default=None,
+        validation_alias=AliasChoices("tp_sl_type", "tpSlType"),
+        serialization_alias="tpSlType",
+    )
+    take_profit: "OrderTpSlTrigger | None" = Field(
+        default=None,
+        validation_alias=AliasChoices("take_profit", "takeProfit"),
+        serialization_alias="takeProfit",
+    )
+    stop_loss: "OrderTpSlTrigger | None" = Field(
+        default=None,
+        validation_alias=AliasChoices("stop_loss", "stopLoss"),
+        serialization_alias="stopLoss",
+    )
+
+    @field_validator("tp_sl_type", mode="before")
+    @classmethod
+    def _normalize_tp_sl_type(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.lower()
+        return value
+
+
+class OrderTpSlTrigger(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    trigger_price: Decimal = Field(
+        validation_alias=AliasChoices("trigger_price", "triggerPrice"),
+        serialization_alias="triggerPrice",
+    )
+    trigger_price_type: TriggerPriceType = Field(
+        default=TriggerPriceType.LAST,
+        validation_alias=AliasChoices("trigger_price_type", "triggerPriceType"),
+        serialization_alias="triggerPriceType",
+    )
+    price: Decimal | None = None
+    price_type: TriggerOrderPriceType = Field(
+        default=TriggerOrderPriceType.LIMIT,
+        validation_alias=AliasChoices("price_type", "priceType"),
+        serialization_alias="priceType",
+    )
+
+    @field_validator("trigger_price_type", mode="before")
+    @classmethod
+    def _normalize_trigger_price_type(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.lower()
+        return value
+
+    @field_validator("price_type", mode="before")
+    @classmethod
+    def _normalize_price_type(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.lower()
+        return value
 
 
 class OrderAmend(BaseModel):
