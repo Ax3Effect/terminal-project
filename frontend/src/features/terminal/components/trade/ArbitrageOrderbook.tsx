@@ -9,6 +9,15 @@ import {
     makeFormatValue,
 } from './orderbook-utils';
 
+/* ── Tailwind text class → hex for bars ── */
+const COLOR_MAP: Record<string, string> = {
+    'text-emerald-400': '#34d399',
+    'text-sky-400': '#38bdf8',
+    'text-purple-400': '#a78bfa',
+    'text-primary': '#f5f5f5',
+};
+const resolveHex = (twClass: string) => COLOR_MAP[twClass] ?? '#888';
+
 /* ── localStorage ── */
 const ARB_PREFS_KEY = 'terminal:arb-orderbook-prefs';
 
@@ -252,12 +261,12 @@ const ArbitrageOrderbook = ({
         );
     }, [merged.bestBidA, merged.bestBidB, merged.bestAskA, merged.bestAskB, onBestPrices]);
 
-    /* ── Cross spread ── */
+    /* ── Cross spread (%) ── */
     const crossSpread = useMemo(() => {
         const aToB = merged.bestAskA && merged.bestBidB
-            ? ((merged.bestBidB - merged.bestAskA) / merged.bestAskA) * 10000 : null;
+            ? ((merged.bestBidB - merged.bestAskA) / merged.bestAskA) * 100 : null;
         const bToA = merged.bestAskB && merged.bestBidA
-            ? ((merged.bestBidA - merged.bestAskB) / merged.bestAskB) * 10000 : null;
+            ? ((merged.bestBidA - merged.bestAskB) / merged.bestAskB) * 100 : null;
         return { aToB, bToA };
     }, [merged.bestAskA, merged.bestBidB, merged.bestAskB, merged.bestBidA]);
 
@@ -286,7 +295,7 @@ const ArbitrageOrderbook = ({
        RENDER
     ═══════════════════════════════════════════════════════════ */
     return (
-        <div className="h-full bg-card border border-none rounded-xl flex flex-col overflow-hidden">
+        <div className="h-full bg-card border border-none rounded-xl flex flex-col overflow-hidden tabular-nums">
             {/* ── Header ── */}
             <div className="px-3 py-1.5 border-b border-border space-y-1.5">
                 <div className="flex items-center justify-between text-3xs font-bold select-none">
@@ -365,30 +374,32 @@ const ArbitrageOrderbook = ({
             </div>
 
             {/* ── Spread Card ── */}
-            <div className="mx-2 my-1 bg-card border border-border rounded-xl py-1 px-2 flex items-center justify-center gap-2 shrink-0">
-                <span className={`text-2xs font-medium ${exchangeA.color}`}>
+            <div className="mx-2 my-1 bg-card border border-border rounded-xl py-1 px-2 grid grid-cols-[1fr_auto_1fr_auto_auto_auto_auto] items-center gap-x-1.5 shrink-0">
+                <span className={`text-2xs font-medium ${exchangeA.color} text-center`} title={`${exchangeA.name} mid price`}>
                     {merged.midA !== null ? formatPrice(merged.midA) : '-'}
                 </span>
-                <span className="text-muted-foreground text-3xs">|</span>
-                <span className={`text-2xs font-medium ${exchangeB.color}`}>
+                <span className="text-muted-foreground text-3xs">←→</span>
+                <span className={`text-2xs font-medium ${exchangeB.color} text-center`} title={`${exchangeB.name} mid price`}>
                     {merged.midB !== null ? formatPrice(merged.midB) : '-'}
                 </span>
                 <span className="text-muted-foreground text-3xs">|</span>
-                <span className="text-3xs text-muted-foreground">cross</span>
-                <span className={`text-2xs font-bold ${crossSpread.aToB !== null && crossSpread.aToB > 0 ? 'text-yellow-400' : 'text-muted-foreground'}`}>
-                    {crossSpread.aToB !== null ? `${crossSpread.aToB > 0 ? '+' : ''}${crossSpread.aToB.toFixed(1)}` : '-'}
+                <span className={`text-2xs font-bold text-center ${crossSpread.aToB !== null && crossSpread.aToB > 0 ? 'text-yellow-400' : 'text-muted-foreground'}`}
+                    title={`Buy ${exchangeA.name} ask → Sell ${exchangeB.name} bid`}>
+                    <span className="text-3xs text-muted-foreground font-normal">A→B</span>{' '}
+                    {crossSpread.aToB !== null ? `${crossSpread.aToB > 0 ? '+' : ''}${crossSpread.aToB.toFixed(3)}%` : '-'}
                 </span>
                 <span className="text-muted-foreground text-3xs">/</span>
-                <span className={`text-2xs font-bold ${crossSpread.bToA !== null && crossSpread.bToA > 0 ? 'text-yellow-400' : 'text-muted-foreground'}`}>
-                    {crossSpread.bToA !== null ? `${crossSpread.bToA > 0 ? '+' : ''}${crossSpread.bToA.toFixed(1)}` : '-'}
+                <span className={`text-2xs font-bold text-center ${crossSpread.bToA !== null && crossSpread.bToA > 0 ? 'text-yellow-400' : 'text-muted-foreground'}`}
+                    title={`Buy ${exchangeB.name} ask → Sell ${exchangeA.name} bid`}>
+                    <span className="text-3xs text-muted-foreground font-normal">B→A</span>{' '}
+                    {crossSpread.bToA !== null ? `${crossSpread.bToA > 0 ? '+' : ''}${crossSpread.bToA.toFixed(3)}%` : '-'}
                 </span>
-                <span className="text-3xs text-muted-foreground">bps</span>
             </div>
 
             {/* ── Footer ── */}
             <div className="px-3 py-1.5 border-t border-border bg-card space-y-1">
-                <RatioBar label={exchangeA.name} barColor="#2EBD85" textColor={exchangeA.color} ratio={ratioA} />
-                <RatioBar label={exchangeB.name} barColor="#eab308" textColor={exchangeB.color} ratio={ratioB} />
+                <RatioBar label={exchangeA.name} barColor={resolveHex(exchangeA.color)} textColor={exchangeA.color} ratio={ratioA} />
+                <RatioBar label={exchangeB.name} barColor={resolveHex(exchangeB.color)} textColor={exchangeB.color} ratio={ratioB} />
             </div>
         </div>
     );
@@ -424,26 +435,44 @@ function SplitView({
     onPriceClick?: (price: number) => void;
     loading: boolean;
 }) {
+    const hasArbAtoB = bookDataA?.bestAsk != null && bookDataB?.bestBid != null && bookDataA.bestAsk < bookDataB.bestBid;
+    const hasArbBtoA = bookDataB?.bestAsk != null && bookDataA?.bestBid != null && bookDataB.bestAsk < bookDataA.bestBid;
+
     return (
         <div className="flex-1 flex gap-px overflow-hidden min-h-0">
             <SplitBookColumn
                 data={bookDataA}
                 exchange={exchangeA}
-                barColor="#2EBD85"
+                barColor={resolveHex(exchangeA.color)}
                 formatPrice={formatPrice}
                 formatValue={formatValue}
                 onPriceClick={onPriceClick}
                 loading={loading}
+                otherBestBid={bookDataB?.bestBid ?? null}
+                otherBestAsk={bookDataB?.bestAsk ?? null}
+                otherExchangeName={exchangeB.name}
             />
-            <div className="w-px bg-border shrink-0" />
+            {/* Arb direction connector */}
+            <div className="w-5 shrink-0 flex flex-col items-center">
+                <div className="flex-1" />
+                <div className="py-0.5 shrink-0 flex flex-col items-center gap-0.5">
+                    {hasArbAtoB && <span className="text-yellow-400 text-3xs font-bold" title={`Buy ${exchangeA.name} → Sell ${exchangeB.name}`}>→</span>}
+                    {hasArbBtoA && <span className="text-yellow-400 text-3xs font-bold" title={`Buy ${exchangeB.name} → Sell ${exchangeA.name}`}>←</span>}
+                    {!hasArbAtoB && !hasArbBtoA && <span className="text-border text-3xs">·</span>}
+                </div>
+                <div className="flex-1" />
+            </div>
             <SplitBookColumn
                 data={bookDataB}
                 exchange={exchangeB}
-                barColor="#eab308"
+                barColor={resolveHex(exchangeB.color)}
                 formatPrice={formatPrice}
                 formatValue={formatValue}
                 onPriceClick={onPriceClick}
                 loading={loading}
+                otherBestBid={bookDataA?.bestBid ?? null}
+                otherBestAsk={bookDataA?.bestAsk ?? null}
+                otherExchangeName={exchangeA.name}
             />
         </div>
     );
@@ -457,6 +486,9 @@ function SplitBookColumn({
     formatValue,
     onPriceClick,
     loading,
+    otherBestBid,
+    otherBestAsk,
+    otherExchangeName,
 }: {
     data: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
     exchange: ExchangeAccount;
@@ -465,6 +497,9 @@ function SplitBookColumn({
     formatValue: (v: number) => string;
     onPriceClick?: (price: number) => void;
     loading: boolean;
+    otherBestBid: number | null;
+    otherBestAsk: number | null;
+    otherExchangeName: string;
 }) {
     const midPrice = data?.bestBid != null && data?.bestAsk != null
         ? (data.bestBid + data.bestAsk) / 2 : null;
@@ -479,11 +514,23 @@ function SplitBookColumn({
     ) => {
         const pctBar = (level.total / maxTotal) * 100;
         const priceColor = side === 'ask' ? 'text-short' : 'text-long';
+
+        const isArb = side === 'ask'
+            ? otherBestBid !== null && level.price < otherBestBid
+            : otherBestAsk !== null && level.price > otherBestAsk;
+
+        const arbTitle = isArb
+            ? side === 'ask'
+                ? `Buy here at ${formatPrice(level.price)}, sell on ${otherExchangeName} (bid ${formatPrice(otherBestBid!)})`
+                : `Bid ${formatPrice(level.price)} > ${otherExchangeName} ask ${formatPrice(otherBestAsk!)}`
+            : undefined;
+
         return (
             <div
                 key={`${side}-${idx}`}
-                className="grid grid-cols-[1fr_1fr] px-2 py-px cursor-pointer hover:bg-white/[0.04] relative transition-colors"
+                className={`grid grid-cols-[1fr_1fr] px-2 py-px cursor-pointer hover:bg-white/[0.04] relative transition-colors ${isArb ? 'bg-yellow-500/10 border-l-2 border-yellow-400' : ''}`}
                 onClick={() => onPriceClick?.(level.price)}
+                title={arbTitle}
             >
                 <div
                     className="absolute inset-y-0 right-0 rounded-l-sm transition-all duration-200"

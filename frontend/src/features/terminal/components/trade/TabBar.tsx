@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, X, Settings } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import {
     DropdownMenu,
@@ -8,12 +9,18 @@ import {
     DropdownMenuGroup,
     DropdownMenuCheckboxItem,
     DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { ExchangeAccount } from '../../types/types';
 import type { TerminalTab, ExchangeCredential } from '../../types/types';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+
+interface TabSettings {
+    showLabel: boolean;
+    showTicker: boolean;
+}
 
 interface TabBarProps {
     tabs: TerminalTab[];
@@ -33,6 +40,11 @@ interface TabBarProps {
     onTabModeChange: (enabled: boolean) => void;
     elevated?: boolean;
     reorderTabs?: (fromIndex: number, toIndex: number) => void;
+    // New props
+    getTabTicker?: (tabId: string) => string | null;
+    tabSettings?: TabSettings;
+    onTabSettingsChange?: (settings: TabSettings) => void;
+    renameTab?: (tabId: string, newLabel: string) => void;
 }
 
 const TabBar = ({
@@ -51,6 +63,10 @@ const TabBar = ({
     onTabModeChange,
     elevated,
     reorderTabs,
+    getTabTicker,
+    tabSettings,
+    onTabSettingsChange,
+    renameTab,
 }: TabBarProps) => {
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
@@ -59,6 +75,12 @@ const TabBar = ({
     // Drag-and-drop reordering
     const [dragIndex, setDragIndex] = useState<number | null>(null);
     const [dropIndex, setDropIndex] = useState<number | null>(null);
+
+    // Inline tab renaming
+    const [editingTabId, setEditingTabId] = useState<string | null>(null);
+    const [editValue, setEditValue] = useState('');
+    const editInputRef = useRef<HTMLInputElement>(null);
+    const scrollAreaRef = useRef<HTMLDivElement>(null);
 
     // Use prop directly — single source of truth from parent
     const arbitrageMode = arbitrageModeProp ?? false;
@@ -185,6 +207,23 @@ const TabBar = ({
         }
     };
 
+    const startEditing = useCallback((tabId: string, currentLabel: string) => {
+        setEditingTabId(tabId);
+        setEditValue(currentLabel);
+        setTimeout(() => editInputRef.current?.select(), 0);
+    }, []);
+
+    const commitEdit = useCallback(() => {
+        if (editingTabId && editValue.trim() && renameTab) {
+            renameTab(editingTabId, editValue.trim());
+        }
+        setEditingTabId(null);
+    }, [editingTabId, editValue, renameTab]);
+
+    const cancelEdit = useCallback(() => {
+        setEditingTabId(null);
+    }, []);
+
     const handleExchangeSelect = (exchangeId: string) => {
         const exchangeCreds = allCredentials.filter((c) => c.exchange_slug === exchangeId);
         if (exchangeCreds.length === 0) {
@@ -214,9 +253,21 @@ const TabBar = ({
     };
 
     return (
+        <>
         <div className={`w-full bg-card border border-none rounded-xl h-[40px] flex items-center justify-between overflow-hidden relative ${elevated ? 'z-[50]' : 'z-[30]'}`}>
             {/* Tabs + New Tab button */}
-            <div className="flex items-center h-full overflow-x-auto no-scrollbar">
+            <ScrollArea
+                className="h-full min-w-0 flex-1"
+                ref={scrollAreaRef}
+                onWheel={(e) => {
+                    const viewport = scrollAreaRef.current?.querySelector('[data-slot="scroll-area-viewport"]') as HTMLElement | null;
+                    if (viewport && e.deltaY !== 0) {
+                        e.preventDefault();
+                        viewport.scrollLeft += e.deltaY;
+                    }
+                }}
+            >
+            <div className="flex items-center h-[40px]">
                 {/* Keyboard Shortcut Prefix */}
                 <div className="flex items-center h-full px-3 shrink-0">
                     <kbd
@@ -284,9 +335,41 @@ const TabBar = ({
                                 alt={tab.label}
                                 className={`w-4 h-4 object-contain transition-opacity ${highlighted ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
                             />
-                            <span className="text-2xs font-semibold tracking-wide whitespace-nowrap">
-                                {tab.label}
-                            </span>
+                            {editingTabId === tab.id ? (
+                                <input
+                                    ref={editInputRef}
+                                    value={editValue}
+                                    onChange={(e) => setEditValue(e.target.value)}
+                                    onBlur={commitEdit}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') commitEdit();
+                                        if (e.key === 'Escape') cancelEdit();
+                                    }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-2xs font-semibold tracking-wide bg-transparent border-b border-primary outline-none w-20 text-foreground"
+                                    autoFocus
+                                />
+                            ) : (
+                                <span
+                                    className="text-2xs font-semibold tracking-wide whitespace-nowrap"
+                                    onDoubleClick={(e) => {
+                                        e.stopPropagation();
+                                        if (renameTab) startEditing(tab.id, tab.label);
+                                    }}
+                                >
+                                    {(tabSettings?.showLabel !== false) && tab.label}
+                                    {tabSettings?.showTicker && getTabTicker && (() => {
+                                        const ticker = getTabTicker(tab.id);
+                                        if (!ticker) return null;
+                                        const display = ticker.replace('-PERP', '');
+                                        return (
+                                            <span className="text-muted-foreground font-normal ml-1.5 opacity-70">
+                                                {display}
+                                            </span>
+                                        );
+                                    })()}
+                                </span>
+                            )}
                             {/* Keyboard number badge */}
                             {index < 9 && (
                                 <kbd
@@ -389,6 +472,8 @@ const TabBar = ({
                     </PopoverContent>
                 </Popover>
             </div>
+            <ScrollBar orientation="horizontal" className="h-1.5" />
+            </ScrollArea>
 
             {/* Right side: FUNDING + ARBITRAGE + Settings */}
             <div className="flex items-center h-full">
@@ -441,11 +526,47 @@ const TabBar = ({
                                     </div>
                                 </DropdownMenuCheckboxItem>
                             </DropdownMenuGroup>
+                            {tabSettings && onTabSettingsChange && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuGroup>
+                                        <DropdownMenuLabel className="text-2xs text-primary uppercase">Display</DropdownMenuLabel>
+                                        <DropdownMenuCheckboxItem
+                                            checked={tabSettings.showLabel !== false}
+                                            onCheckedChange={(checked) =>
+                                                onTabSettingsChange({ ...tabSettings, showLabel: Boolean(checked) })
+                                            }
+                                            onSelect={(e) => e.preventDefault()}
+                                            className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
+                                        >
+                                            <div className="flex flex-col gap-0.5">
+                                                <span>Exchange Name</span>
+                                                <span className="text-3xs text-muted-foreground">Show name next to logo</span>
+                                            </div>
+                                        </DropdownMenuCheckboxItem>
+                                        <DropdownMenuCheckboxItem
+                                            checked={tabSettings.showTicker}
+                                            onCheckedChange={(checked) =>
+                                                onTabSettingsChange({ ...tabSettings, showTicker: Boolean(checked) })
+                                            }
+                                            onSelect={(e) => e.preventDefault()}
+                                            className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
+                                        >
+                                            <div className="flex flex-col gap-0.5">
+                                                <span>Show Ticker</span>
+                                                <span className="text-3xs text-muted-foreground">Current pair in tab label</span>
+                                            </div>
+                                        </DropdownMenuCheckboxItem>
+                                    </DropdownMenuGroup>
+                                </>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
             </div>
         </div>
+
+        </>
     );
 };
 

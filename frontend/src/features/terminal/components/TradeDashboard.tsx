@@ -11,6 +11,7 @@ import TradeChart from './trade/TradeChart';
 import TradeBottomPanel from './trade/TradeBottomPanel';
 import TradeOrderbook from './trade/TradeOrderbook';
 import ArbitrageOrderbook from './trade/ArbitrageOrderbook';
+import ArbitrageOrderForm from './trade/ArbitrageOrderForm';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
 import FundingChart from './trade/FundingChart';
@@ -128,8 +129,9 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         tabs, activeTabId,
         activeExchangeId: tabExchangeId, activeCredentialId: tabCredentialId,
         setActiveTabCredentialId,
-        addTab, closeTab, switchTab, reorderTabs,
+        addTab, closeTab, switchTab, reorderTabs, renameTab,
         setTabTicker, getTabTicker,
+        tabSettings, setTabSettings,
         allCredentials, credentialsLoading,
     } = terminalTabs;
 
@@ -427,6 +429,10 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
 
     useEffect(() => {
         const normalizedPath = location.pathname.toLowerCase();
+        // Only sync URL when we're actually on the trade page — avoid hijacking
+        // navigations to other pages (e.g. /funding) that may update location
+        // before this component unmounts.
+        if (!normalizedPath.startsWith('/trade')) return;
         const targetPath = `/trade/${nextRouteExchange}/${nextRoutePair}`.toLowerCase();
         if (normalizedPath === targetPath) return;
         void navigate({
@@ -498,6 +504,10 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                     allCredentials={allCredentials}
                                     credentialsLoading={credentialsLoading}
                                     reorderTabs={reorderTabs}
+                                    getTabTicker={getTabTicker}
+                                    tabSettings={tabSettings}
+                                    onTabSettingsChange={setTabSettings}
+                                    renameTab={renameTab}
                                 />
                                 <TradeChart
                                     activeExchange={safeExchange}
@@ -594,16 +604,27 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
             >
                 {/* Order Form - takes available space */}
                 <div className="flex-1 min-h-0 overflow-hidden">
-                    <TradeOrderForm
-                        activeTicker={safeTicker}
-                        activeExchange={safeExchange}
-                        selectedCredentialId={effectiveCredId}
-                        orderbookPrice={orderbookPrice}
-                        bestBid={bestPrices.bid}
-                        bestAsk={bestPrices.ask}
-                        onScaledPreviewLines={handleScaledPreviewLines}
-                        scaledLineMoveRef={scaledLineMoveRef}
-                    />
+                    {arbitrageMode && arbitrageExchanges.length === 2 ? (
+                        <ArbitrageOrderForm
+                            exchangeA={arbitrageExchanges[0]}
+                            exchangeB={arbitrageExchanges[1]}
+                            activeTicker={safeTicker}
+                            bestBid={bestPrices.bid}
+                            bestAsk={bestPrices.ask}
+                            orderbookPrice={orderbookPrice}
+                        />
+                    ) : (
+                        <TradeOrderForm
+                            activeTicker={safeTicker}
+                            activeExchange={safeExchange}
+                            selectedCredentialId={effectiveCredId}
+                            orderbookPrice={orderbookPrice}
+                            bestBid={bestPrices.bid}
+                            bestAsk={bestPrices.ask}
+                            onScaledPreviewLines={handleScaledPreviewLines}
+                            scaledLineMoveRef={scaledLineMoveRef}
+                        />
+                    )}
                 </div>
 
                 {/* Balance - fixed height at bottom */}

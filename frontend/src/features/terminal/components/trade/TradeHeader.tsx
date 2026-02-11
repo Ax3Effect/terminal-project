@@ -39,6 +39,11 @@ interface TradeHeaderProps {
     allCredentials?: ExchangeCredential[];
     credentialsLoading?: boolean;
     reorderTabs?: (fromIndex: number, toIndex: number) => void;
+    // New tab settings props
+    getTabTicker?: (tabId: string) => string | null;
+    tabSettings?: { showLabel: boolean; showTicker: boolean };
+    onTabSettingsChange?: (settings: { showLabel: boolean; showTicker: boolean }) => void;
+    renameTab?: (tabId: string, newLabel: string) => void;
 }
 
 const TradeHeader = ({
@@ -68,6 +73,10 @@ const TradeHeader = ({
     allCredentials,
     credentialsLoading,
     reorderTabs,
+    getTabTicker,
+    tabSettings,
+    onTabSettingsChange,
+    renameTab,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -260,6 +269,10 @@ const TradeHeader = ({
                     }}
                     elevated={tickerDropdownOpen}
                     reorderTabs={reorderTabs}
+                    getTabTicker={getTabTicker}
+                    tabSettings={tabSettings}
+                    onTabSettingsChange={onTabSettingsChange}
+                    renameTab={renameTab}
                 />
             ) : (
                 <ExchangeSelector

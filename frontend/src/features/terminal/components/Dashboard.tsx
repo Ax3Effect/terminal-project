@@ -422,7 +422,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
             />
 
             {/* Main Content Area */}
-            <main className="flex-1 bg-card relative overflow-hidden flex flex-col">
+            <main className="flex-1 bg-card relative z-0 overflow-hidden flex flex-col">
                 <div className={getContainerClasses()}>
                     {renderContent()}
                 </div>

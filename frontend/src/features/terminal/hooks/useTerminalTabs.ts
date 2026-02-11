@@ -8,7 +8,20 @@ const STORAGE_KEYS = {
     tabs: 'cent_tabs',
     activeTab: 'cent_active_tab',
     tabTicker: (tabId: string) => `cent_tab_ticker:${tabId}`,
+    tabSettings: 'cent_tab_settings',
 };
+
+interface TabSettings {
+    showLabel: boolean;
+    showTicker: boolean;
+}
+
+const DEFAULT_TAB_SETTINGS: TabSettings = { showLabel: true, showTicker: true };
+
+const DEFAULT_TABS: TerminalTab[] = [
+    { id: crypto.randomUUID(), exchangeId: 'extended', credentialId: null, label: 'Extended' },
+    { id: crypto.randomUUID(), exchangeId: 'ethereal', credentialId: null, label: 'Ethereal' },
+];
 
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
@@ -32,15 +45,23 @@ const readJson = <T,>(key: string, fallback: T): T => {
 
 export function useTerminalTabs() {
     const [tabMode, setTabModeRaw] = useState<boolean>(() =>
-        readJson(STORAGE_KEYS.tabMode, false),
+        readJson(STORAGE_KEYS.tabMode, true),
     );
-    const [tabs, setTabsRaw] = useState<TerminalTab[]>(() =>
-        readJson(STORAGE_KEYS.tabs, []),
-    );
+    const [tabs, setTabsRaw] = useState<TerminalTab[]>(() => {
+        const saved = readJson<TerminalTab[]>(STORAGE_KEYS.tabs, []);
+        if (saved.length > 0) return saved;
+        // Auto-create default tabs on first visit
+        const defaults = DEFAULT_TABS;
+        try { localStorage.setItem(STORAGE_KEYS.tabs, JSON.stringify(defaults)); } catch {}
+        return defaults;
+    });
     const [activeTabId, setActiveTabIdRaw] = useState<string>(() => {
         const saved = localStorage.getItem(STORAGE_KEYS.activeTab);
         return saved ?? '';
     });
+    const [tabSettings, setTabSettingsRaw] = useState<TabSettings>(() =>
+        readJson(STORAGE_KEYS.tabSettings, DEFAULT_TAB_SETTINGS),
+    );
 
     // Persist helpers
     const setTabs = useCallback((next: TerminalTab[] | ((prev: TerminalTab[]) => TerminalTab[])) => {
@@ -60,6 +81,20 @@ export function useTerminalTabs() {
         setTabModeRaw(enabled);
         try { localStorage.setItem(STORAGE_KEYS.tabMode, JSON.stringify(enabled)); } catch {}
     }, []);
+
+    const setTabSettings = useCallback((next: TabSettings | ((prev: TabSettings) => TabSettings)) => {
+        setTabSettingsRaw((prev) => {
+            const value = typeof next === 'function' ? next(prev) : next;
+            try { localStorage.setItem(STORAGE_KEYS.tabSettings, JSON.stringify(value)); } catch {}
+            return value;
+        });
+    }, []);
+
+    const renameTab = useCallback((tabId: string, newLabel: string) => {
+        setTabs((prev) =>
+            prev.map((t) => (t.id === tabId ? { ...t, label: newLabel } : t)),
+        );
+    }, [setTabs]);
 
     // Credentials query
     const credentialsQuery = useQuery<ExchangeCredential[], Error>({
@@ -213,8 +248,11 @@ export function useTerminalTabs() {
         closeTab,
         switchTab,
         reorderTabs,
+        renameTab,
         setTabTicker,
         getTabTicker,
+        tabSettings,
+        setTabSettings,
         allCredentials,
         credentialsLoading,
     };
