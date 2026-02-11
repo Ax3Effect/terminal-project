@@ -8,6 +8,7 @@ import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Ticker, Orderbook } from '../../datafeed/types';
 import type { ExchangeAccount, TerminalTab, ExchangeCredential } from '../../types/types';
 import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
+import { formatAdaptivePrice, parseNumberLoose } from '../../utils/format';
 
 
 interface TradeHeaderProps {
@@ -149,14 +150,44 @@ const TradeHeader = ({
         };
     }, [activeExchange.id, activeSymbol]);
 
+    // Helper for coloring logic
+    const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
+
+    // Loading state — resolved once we have either orderbook or ticker data
+    const isLoading = orderbookPrice === null && tickerData === null;
+
+    // Derived Display Values (Prefer Orderbook > Ticker > Static Props)
+    // Prefer "lastPrice" from the exchange stats stream; mid-price can be half-tick (e.g. 0.092695)
+    // when best bid/ask are 0.09269 / 0.09270 which makes the header look "off" vs the orderbook.
+    const rawPrice = tickerData?.lastPrice ?? orderbookPrice ?? null;
+    const fallbackPrice = parseNumberLoose(activeTicker.price);
+    const marketStats = extraStats?.marketStats ?? extraStats;
+
+    const countDecimals = (value: string): number => {
+        const idx = value.indexOf('.');
+        if (idx < 0) return 0;
+        return value.slice(idx + 1).length;
+    };
+
+    // Try to match the exchange tick display by using the number of decimals from bid/ask/last strings.
+    const statsPriceText =
+        (marketStats && (marketStats.bidPrice ?? marketStats.askPrice ?? marketStats.lastPrice)) ?? null;
+    const statsPriceDecimals =
+        typeof statsPriceText === 'string' && statsPriceText.trim()
+            ? countDecimals(statsPriceText.trim())
+            : null;
+
+    const formatHeaderPrice = (value: number | null) => {
+        if (value === null) return '-';
+        if (statsPriceDecimals === null) return formatAdaptivePrice(value);
+        return formatAdaptivePrice(value, { minDecimals: statsPriceDecimals, maxDecimals: statsPriceDecimals });
+    };
 
     // --- Update document title with current price ---
     useEffect(() => {
         const symbol = displayPair;
-        const titlePrice = orderbookPrice ?? tickerData?.lastPrice ?? null;
-        const price = titlePrice
-            ? titlePrice.toLocaleString('en-US', { minimumFractionDigits: 2 })
-            : null;
+        const titlePrice = tickerData?.lastPrice ?? orderbookPrice ?? null;
+        const price = titlePrice !== null ? formatHeaderPrice(titlePrice) : null;
 
         if (price) {
             document.title = `${price} | ${symbol} · terminal`;
@@ -167,18 +198,14 @@ const TradeHeader = ({
         return () => {
             document.title = 'terminal';
         };
-    }, [orderbookPrice, tickerData?.lastPrice, displayPair]);
+    }, [displayPair, orderbookPrice, tickerData?.lastPrice, statsPriceDecimals]);
 
-    // Helper for coloring logic
-    const getChangeColor = (val: number) => val >= 0 ? 'text-long' : 'text-short';
-
-    // Loading state — resolved once we have either orderbook or ticker data
-    const isLoading = orderbookPrice === null && tickerData === null;
-
-    // Derived Display Values (Prefer Orderbook > Ticker > Static Props)
-    const rawPrice = orderbookPrice ?? tickerData?.lastPrice ?? null;
-    const displayPrice = rawPrice ? rawPrice.toLocaleString('en-US', { minimumFractionDigits: 2 }) : activeTicker.price;
-    const marketStats = extraStats?.marketStats ?? extraStats;
+    const displayPrice =
+        rawPrice !== null
+            ? formatHeaderPrice(rawPrice)
+            : fallbackPrice !== null
+                ? formatHeaderPrice(fallbackPrice)
+                : activeTicker.price;
     const displayChangePercent = marketStats?.dailyPriceChangePercentage
         ? parseFloat(marketStats.dailyPriceChangePercentage)
         : activeTicker.change;
@@ -187,9 +214,13 @@ const TradeHeader = ({
         ? (parseFloat(marketStats.dailyVolume) / 1000000).toFixed(2) + 'M'
         : activeTicker.volume;
 
-    const displayOracle = marketStats?.indexPrice
-        ? parseFloat(marketStats.indexPrice).toFixed(2)
-        : (parseFloat((activeTicker.price || '0').replace(/,/g, '')) * 1.0003).toFixed(2);
+    const oracleRaw = marketStats?.indexPrice
+        ? parseNumberLoose(marketStats.indexPrice)
+        : (fallbackPrice !== null ? fallbackPrice * 1.0003 : null);
+    const displayOracle =
+        oracleRaw !== null
+            ? formatHeaderPrice(oracleRaw)
+            : '-';
 
     const displayOI = marketStats?.openInterest
         ? (parseFloat(marketStats.openInterest) / 1000000).toFixed(2) + 'M'
@@ -320,7 +351,9 @@ const TradeHeader = ({
                                 {isLoading ? (
                                     <div className="skeleton h-4 w-16" />
                                 ) : (
-                                    <span className="text-[13px] font-medium text-muted-foreground tabular-nums">{displayOracle}</span>
+                                    <span className="text-[13px] font-medium text-muted-foreground tabular-nums">
+                                        {displayOracle}
+                                    </span>
                                 )}
                             </div>
                         </div>

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
+import { formatAdaptivePrice } from '../../utils/format';
 
 // Inline Type Definitions
 interface Position {
@@ -492,7 +493,7 @@ const TradeBottomPanel = ({
     const formatPrice = (value: number | string | undefined) => {
         const parsed = toNumber(value);
         if (!parsed) return '-';
-        return formatAmount(parsed, 2);
+        return formatAdaptivePrice(parsed);
     };
 
     const parseSymbol = (market: string) => {
