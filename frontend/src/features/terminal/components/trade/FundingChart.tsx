@@ -3,11 +3,14 @@ import {
   ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
+  Cell,
+  ReferenceLine,
   XAxis,
   YAxis,
   Tooltip,
   CartesianGrid,
-  Legend,
 } from 'recharts';
 import { colors } from '../../styles/theme';
 
@@ -58,6 +61,7 @@ interface FundingPoint {
   label: string;
   exchangeA?: number;
   exchangeB?: number;
+  delta?: number;
 }
 
 interface FundingChartProps {
@@ -112,6 +116,45 @@ function calcStats(data: { rate: number }[]) {
   const totalAccrued = sum; // sum of all hourly rates over the period (raw)
   return { avg1h, apr, totalAccrued };
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const FundingTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload?.length) return null;
+  const point: FundingPoint = payload[0]?.payload;
+  if (!point) return null;
+  const delta = point.delta ?? 0;
+  const deltaColor = delta >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT;
+  return (
+    <div
+      style={{
+        backgroundColor: colors.bg.dropdown,
+        border: `1px solid ${colors.border.DEFAULT}`,
+        borderRadius: 8,
+        padding: '6px 10px',
+        fontSize: 11,
+        fontFamily: 'Inter, sans-serif',
+      }}
+    >
+      <div style={{ color: colors.text.muted, marginBottom: 4 }}>{point.label}</div>
+      {point.exchangeA !== undefined && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+          <span style={{ color: colors.long.DEFAULT }}>A</span>
+          <span style={{ color: colors.text.muted }}>{point.exchangeA.toFixed(6)}% ({(point.exchangeA * 24 * 365).toFixed(2)}% APR)</span>
+        </div>
+      )}
+      {point.exchangeB !== undefined && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+          <span style={{ color: colors.accent.yellow }}>B</span>
+          <span style={{ color: colors.text.muted }}>{point.exchangeB.toFixed(6)}% ({(point.exchangeB * 24 * 365).toFixed(2)}% APR)</span>
+        </div>
+      )}
+      <div style={{ borderTop: `1px solid ${colors.border.DEFAULT}`, marginTop: 4, paddingTop: 4, display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+        <span style={{ color: deltaColor, fontWeight: 600 }}>Delta</span>
+        <span style={{ color: deltaColor, fontWeight: 600 }}>{delta >= 0 ? '+' : ''}{delta.toFixed(6)}% ({(delta * 24 * 365).toFixed(2)}% APR)</span>
+      </div>
+    </div>
+  );
+};
 
 const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
   const [dataA, setDataA] = useState<{ time: number; rate: number }[]>([]);
@@ -187,11 +230,23 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
       map.set(key, existing);
     }
 
+    for (const pt of map.values()) {
+      pt.delta = (pt.exchangeA ?? 0) - (pt.exchangeB ?? 0);
+    }
+
     return [...map.values()].sort((a, b) => a.time - b.time);
   }, [dataA, dataB, rangeDays]);
 
   const statsA = useMemo(() => calcStats(dataA), [dataA]);
   const statsB = useMemo(() => calcStats(dataB), [dataB]);
+
+  const deltaStats = useMemo(() => {
+    const deltas = merged.filter((p) => p.delta !== undefined).map((p) => p.delta!);
+    if (!deltas.length) return { avg1h: 0, apr: 0 };
+    const avg1h = deltas.reduce((s, d) => s + d, 0) / deltas.length; // already in % (since exchangeA/B are %)
+    const apr = avg1h * 24 * 365; // annualized spread %
+    return { avg1h, apr };
+  }, [merged]);
 
   // Backtest: long on cheaper funding exchange, short on expensive one
   // Net earned = sum(rateHigh - rateLow) per hour * notional
@@ -207,6 +262,24 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
     const netApr = Math.abs(statsA.apr - statsB.apr);
     return { notional, netPnl, netApr };
   }, [statsA, statsB]);
+
+  const formatTick = (ms: number) => {
+    if (rangeDays === 1) return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const dayTicks = useMemo(() => {
+    if (!merged.length) return [];
+    const first = merged[0].time;
+    const last = merged[merged.length - 1].time;
+    const startDay = new Date(first);
+    startDay.setHours(0, 0, 0, 0);
+    const ticks: number[] = [];
+    for (let t = startDay.getTime(); t <= last; t += 86400000) {
+      if (t >= first) ticks.push(t);
+    }
+    return ticks;
+  }, [merged]);
 
   const rangeButtons: { label: string; value: RangeDays }[] = [
     { label: '1D', value: 1 },
@@ -239,8 +312,8 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
           ))}
         </div>
 
-        {/* Chart */}
-        <div className="flex-1 min-h-0">
+        {/* Charts */}
+        <div className="flex-1 min-h-0 flex flex-col">
           {loading ? (
             <div className="h-full flex items-center justify-center text-muted-foreground text-xs">
               Loading funding data...
@@ -250,60 +323,88 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
               No funding data available
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={merged} margin={{ top: 4, right: 12, bottom: 4, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 10, fill: colors.text.muted }}
-                  tickLine={false}
-                  axisLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-                  interval="preserveStartEnd"
-                />
-                <YAxis
-                  tick={{ fontSize: 10, fill: colors.text.muted }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v: number) => `${v.toFixed(4)}%`}
-                  width={70}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.bg.dropdown,
-                    border: `1px solid ${colors.border.DEFAULT}`,
-                    borderRadius: 8,
-                    fontSize: 11,
-                    fontFamily: 'Inter, sans-serif',
-                  }}
-                  labelStyle={{ color: colors.text.muted, marginBottom: 4 }}
-                  formatter={(value: number, name: string) => [
-                    `${value.toFixed(6)}% (${(value * 24 * 365).toFixed(2)}% APR)`,
-                    name,
-                  ]}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="exchangeA"
-                  name={exchangeA.name}
-                  stroke={colors.long.DEFAULT}
-                  dot={false}
-                  strokeWidth={1.5}
-                  connectNulls
-                />
-                <Line
-                  type="monotone"
-                  dataKey="exchangeB"
-                  name={exchangeB.name}
-                  stroke={colors.accent.yellow}
-                  dot={false}
-                  strokeWidth={1.5}
-                  connectNulls
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <>
+              {/* Funding rate lines — top 65% */}
+              <div style={{ flex: '0 0 65%' }} className="min-h-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={merged} syncId="funding" margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                    {dayTicks.map((t) => (
+                      <ReferenceLine key={t} x={t} stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+                    ))}
+                    <XAxis type="number" dataKey="time" domain={['dataMin', 'dataMax']} tick={false} axisLine={false} tickLine={false} height={1} />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: colors.text.muted }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v.toFixed(4)}%`}
+                      width={70}
+                    />
+                    <Tooltip content={<FundingTooltip />} />
+                    <Line
+                      type="monotone"
+                      dataKey="exchangeA"
+                      name={exchangeA.name}
+                      stroke={colors.long.DEFAULT}
+                      dot={false}
+                      strokeWidth={1.5}
+                      connectNulls
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="exchangeB"
+                      name={exchangeB.name}
+                      stroke={colors.accent.yellow}
+                      dot={false}
+                      strokeWidth={1.5}
+                      connectNulls
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Delta histogram — bottom 35% */}
+              <div className="px-3 pt-1 shrink-0">
+                <span className="text-3xs font-semibold text-muted-foreground">DELTA (A−B)</span>
+              </div>
+              <div style={{ flex: '0 0 32%' }} className="min-h-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={merged} syncId="funding" margin={{ top: 0, right: 12, bottom: 4, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                    {dayTicks.map((t) => (
+                      <ReferenceLine key={`d${t}`} x={t} stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+                    ))}
+                    <XAxis
+                      type="number"
+                      dataKey="time"
+                      domain={['dataMin', 'dataMax']}
+                      ticks={dayTicks}
+                      tick={{ fontSize: 10, fill: colors.text.muted }}
+                      tickLine={false}
+                      axisLine={{ stroke: 'rgba(255,255,255,0.1)' }}
+                      tickFormatter={formatTick}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: colors.text.muted }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v.toFixed(4)}%`}
+                      width={70}
+                    />
+                    <Tooltip content={() => null} cursor={{ stroke: 'rgba(255,255,255,0.2)', strokeWidth: 1, fill: 'none' }} />
+                    <ReferenceLine y={0} stroke="rgba(255,255,255,0.15)" />
+                    <Bar dataKey="delta" name="Delta (A−B)" maxBarSize={3} isAnimationActive={false}>
+                      {merged.map((entry, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={(entry.delta ?? 0) >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -325,6 +426,23 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
             </div>
           </div>
         ))}
+
+        <div className="h-px bg-border" />
+
+        <div>
+          <div className="text-3xs font-semibold text-muted-foreground mb-0.5 flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: `linear-gradient(135deg, ${colors.long.DEFAULT}, ${colors.short.DEFAULT})` }} />
+            DELTA (A−B)
+          </div>
+          <div className="flex justify-between text-3xs leading-tight">
+            <span className="text-muted-foreground">Avg 1h</span>
+            <span className={`font-semibold tabular-nums ${deltaStats.avg1h >= 0 ? 'text-long' : 'text-short'}`}>{deltaStats.avg1h >= 0 ? '+' : ''}{deltaStats.avg1h.toFixed(6)}%</span>
+          </div>
+          <div className="flex justify-between text-3xs leading-tight">
+            <span className="text-muted-foreground">Spread APR</span>
+            <span className={`font-semibold tabular-nums ${deltaStats.apr >= 0 ? 'text-long' : 'text-short'}`}>{fmtApr(deltaStats.apr)}</span>
+          </div>
+        </div>
 
         <div className="h-px bg-border" />
 

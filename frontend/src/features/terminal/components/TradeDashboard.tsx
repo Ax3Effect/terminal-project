@@ -15,6 +15,8 @@ import ArbitrageOrderForm from './trade/ArbitrageOrderForm';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
 import FundingChart from './trade/FundingChart';
+import ArbChartTabBar from './trade/ArbChartTabBar';
+import type { ArbChartTab } from './trade/ArbChartTabBar';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
@@ -121,6 +123,42 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         setFundingModeRaw(v);
         try { localStorage.setItem('cent_funding_mode', String(v)); } catch {}
     }, []);
+
+    // Arb chart tab selector
+    const [arbChartTab, setArbChartTab] = useState<ArbChartTab>('combined');
+
+    // Reset tab when arb mode turns off
+    useEffect(() => {
+        if (!arbitrageMode || arbitrageExchanges.length < 2) setArbChartTab('combined');
+    }, [arbitrageMode, arbitrageExchanges.length]);
+
+    // Bidirectional fundingMode ↔ funding tab sync
+    useEffect(() => {
+        if (fundingMode && arbitrageMode && arbitrageExchanges.length === 2) {
+            setArbChartTab('funding');
+        }
+    }, [fundingMode, arbitrageMode, arbitrageExchanges.length]);
+
+    useEffect(() => {
+        if (arbChartTab === 'funding') {
+            if (!fundingMode) setFundingMode(true);
+        } else {
+            if (fundingMode) setFundingMode(false);
+        }
+    }, [arbChartTab]);
+
+    // Restore arbitrage exchanges from localStorage after exchangeAccounts loads
+    useEffect(() => {
+        if (!arbitrageMode || arbitrageExchanges.length > 0 || !exchangeAccounts.length) return;
+        try {
+            const savedIds = JSON.parse(localStorage.getItem('cent_arb_exchange_ids') ?? '[]') as string[];
+            if (!Array.isArray(savedIds) || savedIds.length === 0) return;
+            const restored = savedIds
+                .map(id => exchangeAccounts.find(e => e.id === id))
+                .filter((e): e is ExchangeAccount => e !== undefined);
+            if (restored.length > 0) setArbitrageExchanges(restored);
+        } catch {}
+    }, [arbitrageMode, exchangeAccounts, arbitrageExchanges.length]);
 
     // --- Tab Mode ---
     const terminalTabs = useTerminalTabs();
@@ -245,7 +283,11 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     const handleArbitrageModeChange = useCallback((enabled: boolean, exchanges: ExchangeAccount[]) => {
         setArbitrageMode(enabled);
         setArbitrageExchanges(exchanges);
-        if (!enabled) setFundingMode(false);
+        try { localStorage.setItem('cent_arb_exchange_ids', JSON.stringify(exchanges.map(e => e.id))); } catch {}
+        if (!enabled) {
+            setFundingMode(false);
+            try { localStorage.removeItem('cent_arb_exchange_ids'); } catch {}
+        }
         // Invalidate stale arb prices so new exchange pair fetches immediately
         queryClient.invalidateQueries({ queryKey: ['arb-prices'] });
     }, [queryClient, setArbitrageMode, setFundingMode]);
@@ -509,22 +551,56 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                     onTabSettingsChange={setTabSettings}
                                     renameTab={renameTab}
                                 />
-                                <TradeChart
-                                    activeExchange={safeExchange}
-                                    activeTicker={safeTicker}
-                                    credentialId={effectiveCredId}
-                                    gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
-                                    onGridLineMove={handleGridLineMove}
-                                    arbitrageMode={arbitrageMode}
-                                    arbitrageExchanges={arbitrageExchanges}
-                                />
-                                {fundingMode && arbitrageExchanges.length === 2 && (
-                                    <div className="shrink-0 h-[180px] bg-card border border-none rounded-xl overflow-hidden">
+                                {/* Arb chart tab bar — visually attached to chart via negative margin */}
+                                {arbitrageMode && arbitrageExchanges.length === 2 && (
+                                    <div className="-mb-1">
+                                        <ArbChartTabBar
+                                            activeTab={arbChartTab}
+                                            onTabChange={setArbChartTab}
+                                            exchangeA={arbitrageExchanges[0]}
+                                            exchangeB={arbitrageExchanges[1]}
+                                        />
+                                    </div>
+                                )}
+
+                                {/* Chart — hidden (not unmounted) when Tick/Funding active to preserve TV widget state */}
+                                <div className={
+                                    arbChartTab === 'tick' || arbChartTab === 'funding'
+                                        ? 'hidden'
+                                        : arbitrageMode && arbitrageExchanges.length === 2
+                                            ? 'contents [&>div]:rounded-t-none'
+                                            : 'contents'
+                                }>
+                                    <TradeChart
+                                        activeExchange={
+                                            arbChartTab === 'chartB' ? arbitrageExchanges[1] ?? safeExchange
+                                            : arbChartTab === 'chartA' ? arbitrageExchanges[0] ?? safeExchange
+                                            : safeExchange
+                                        }
+                                        activeTicker={safeTicker}
+                                        credentialId={effectiveCredId}
+                                        gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
+                                        onGridLineMove={handleGridLineMove}
+                                        arbitrageMode={arbitrageMode && arbChartTab === 'combined'}
+                                        arbitrageExchanges={arbitrageExchanges}
+                                    />
+                                </div>
+
+                                {/* Funding tab — full height */}
+                                {arbChartTab === 'funding' && arbitrageExchanges.length === 2 && (
+                                    <div className="flex-1 min-h-0 bg-card border border-none rounded-xl overflow-hidden">
                                         <FundingChart
                                             market={safeTicker.pair.replace('/', '-').replace('-PERP', '')}
                                             exchangeA={{ id: arbitrageExchanges[0].id, name: arbitrageExchanges[0].name }}
                                             exchangeB={{ id: arbitrageExchanges[1].id, name: arbitrageExchanges[1].name }}
                                         />
+                                    </div>
+                                )}
+
+                                {/* Tick tab — placeholder */}
+                                {arbChartTab === 'tick' && (
+                                    <div className="flex-1 min-h-0 bg-card rounded-xl flex items-center justify-center">
+                                        <span className="text-xs text-muted-foreground">Tick chart coming soon</span>
                                     </div>
                                 )}
                             </div>

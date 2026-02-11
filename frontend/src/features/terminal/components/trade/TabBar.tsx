@@ -84,7 +84,20 @@ const TabBar = ({
 
     // Use prop directly — single source of truth from parent
     const arbitrageMode = arbitrageModeProp ?? false;
-    const [arbTabIds, setArbTabIds] = useState<string[]>([]);
+    const [arbTabIds, setArbTabIdsRaw] = useState<string[]>(() => {
+        try {
+            const saved = localStorage.getItem('cent_arb_tab_ids');
+            if (saved) {
+                const parsed = JSON.parse(saved) as string[];
+                if (Array.isArray(parsed)) return parsed;
+            }
+        } catch {}
+        return [];
+    });
+    const setArbTabIds = useCallback((next: string[]) => {
+        setArbTabIdsRaw(next);
+        try { localStorage.setItem('cent_arb_tab_ids', JSON.stringify(next)); } catch {}
+    }, []);
     const prevArbModeRef = useRef(arbitrageMode);
 
     const getExchangeAccount = useCallback(
@@ -105,7 +118,9 @@ const TabBar = ({
         [tabs, getExchangeAccount],
     );
 
-    // Seed only on arbitrageMode transition (false→true or true→false)
+    // Seed on arbitrageMode transition (false→true or true→false)
+    // Mount restore of arbTabIds is handled by localStorage init above;
+    // TradeDashboard restores arbitrageExchanges separately.
     useEffect(() => {
         if (arbitrageMode === prevArbModeRef.current) return;
         prevArbModeRef.current = arbitrageMode;
