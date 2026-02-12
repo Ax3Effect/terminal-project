@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Inbox, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Inbox, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
@@ -322,6 +322,7 @@ const TradeBottomPanel = ({
     const [activePanel, setActivePanel] = useState('positions');
     const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
+    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
 
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
@@ -1372,6 +1373,7 @@ const TradeBottomPanel = ({
             {
                 header: 'Size',
                 accessor: 'size',
+                sortKey: 'size',
                 width: 'minmax(130px, 1.05fr)',
                 render: (row: Position) => renderDualRow(`${row.size.token} ${row.size.symbol}`, `$${row.size.usd}`)
             },
@@ -1388,6 +1390,7 @@ const TradeBottomPanel = ({
             {
                 header: 'P&L',
                 accessor: 'pnl',
+                sortKey: 'pnl',
                 render: (row: Position) => {
                     const currentPrice = prices[row.market];
                     const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
@@ -1421,10 +1424,11 @@ const TradeBottomPanel = ({
                 }
             },
             { header: 'Est. Liq. Price', accessor: 'liqPrice', className: 'text-accent-yellow ' },
-            { header: 'Funding', accessor: 'funding', className: 'text-muted-foreground ' },
+            { header: 'Funding', accessor: 'funding', sortKey: 'funding', className: 'text-muted-foreground ' },
             {
                 header: 'MM',
                 accessor: 'mm',
+                sortKey: 'mm',
                 className: 'text-muted-foreground ',
                 width: 'minmax(64px, 0.55fr)',
             },
@@ -1661,6 +1665,31 @@ const TradeBottomPanel = ({
         ]
     };
 
+    const getPositionPnlValue = (row: Position): number => {
+        const currentPrice = prices[row.market];
+        const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
+        const absSize = Math.abs(row.sizeValue ?? 0);
+        if (!currentPrice || isNaN(entryPrice) || !absSize) return 0;
+        const priceDiff = row.side === 'short' ? entryPrice - currentPrice : currentPrice - entryPrice;
+        return priceDiff * absSize;
+    };
+
+    const parseNumericString = (val: string): number => {
+        const cleaned = val.replace(/[^0-9.\-]/g, '');
+        const num = parseFloat(cleaned);
+        return isNaN(num) ? 0 : num;
+    };
+
+    const handleSort = (key: string) => {
+        setSortConfig(prev => {
+            if (prev?.key === key) {
+                if (prev.direction === 'desc') return { key, direction: 'asc' };
+                return null; // third click clears sort
+            }
+            return { key, direction: 'desc' };
+        });
+    };
+
     const getActiveData = () => {
         switch (activePanel) {
             case 'strategies': return currentData.strategies;
@@ -1675,7 +1704,36 @@ const TradeBottomPanel = ({
     };
 
     const activeColumns = columns[activePanel as keyof typeof columns] || [];
-    const activeData = getActiveData();
+    const rawActiveData = getActiveData();
+
+    const activeData = useMemo(() => {
+        if (activePanel !== 'positions' || !sortConfig) return rawActiveData;
+        const sorted = [...rawActiveData] as Position[];
+        const { key, direction } = sortConfig;
+        sorted.sort((a, b) => {
+            let aVal = 0, bVal = 0;
+            switch (key) {
+                case 'size':
+                    aVal = Math.abs(a.sizeValue ?? 0);
+                    bVal = Math.abs(b.sizeValue ?? 0);
+                    break;
+                case 'pnl':
+                    aVal = getPositionPnlValue(a);
+                    bVal = getPositionPnlValue(b);
+                    break;
+                case 'funding':
+                    aVal = parseNumericString(a.funding);
+                    bVal = parseNumericString(b.funding);
+                    break;
+                case 'mm':
+                    aVal = parseNumericString(a.mm);
+                    bVal = parseNumericString(b.mm);
+                    break;
+            }
+            return direction === 'asc' ? aVal - bVal : bVal - aVal;
+        });
+        return sorted;
+    }, [rawActiveData, sortConfig, activePanel, prices]);
     const showMissingCredentialState = activePanel === 'positions' && !credentialId;
 
     // Tab configuration for TablePanel
@@ -1740,14 +1798,26 @@ const TradeBottomPanel = ({
                     className="grid border-b border-border bg-card text-2xs text-muted-foreground"
                     style={{ gridTemplateColumns: gridTemplate }}
                 >
-                    {activeColumns.map((col: any, index: number) => (
-                        <div
-                            key={index}
-                            className={`px-4 py-2 font-normal whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'}`}
-                        >
-                            {col.header}
-                        </div>
-                    ))}
+                    {activeColumns.map((col: any, index: number) => {
+                        const isSortable = !!col.sortKey;
+                        const isActive = sortConfig?.key === col.sortKey;
+                        return (
+                            <div
+                                key={index}
+                                className={`px-4 py-2 font-normal whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'} ${isSortable ? 'cursor-pointer select-none hover:text-foreground transition-colors' : ''}`}
+                                onClick={isSortable ? () => handleSort(col.sortKey) : undefined}
+                            >
+                                <span className="inline-flex items-center gap-0.5">
+                                    {col.header}
+                                    {isSortable && isActive && (
+                                        sortConfig!.direction === 'desc'
+                                            ? <ChevronDown className="h-3 w-3" />
+                                            : <ChevronUp className="h-3 w-3" />
+                                    )}
+                                </span>
+                            </div>
+                        );
+                    })}
                 </div>
             </>
         );
