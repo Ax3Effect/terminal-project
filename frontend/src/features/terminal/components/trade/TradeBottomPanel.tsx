@@ -810,9 +810,12 @@ const TradeBottomPanel = ({
 
     const snapshotPositions: Position[] = useMemo(() => {
         if (mappedSnapshotPositions !== null) return mappedSnapshotPositions;
-        // If the credential id briefly resets (null/undefined), keep rendering the last
-        // successful positions to avoid flicker; the next successful snapshot will replace it.
-        return lastOkPositionsRef.current.items;
+        if (!credentialId) return [];
+        // Keep stale data only for the same credential to avoid cross-exchange bleed.
+        if (lastOkPositionsRef.current.credentialId === credentialId) {
+            return lastOkPositionsRef.current.items;
+        }
+        return [];
     }, [credentialId, mappedSnapshotPositions]);
 
     useEffect(() => {
@@ -1486,6 +1489,7 @@ const TradeBottomPanel = ({
 
     const activeColumns = columns[activePanel as keyof typeof columns] || [];
     const activeData = getActiveData();
+    const showMissingCredentialState = activePanel === 'positions' && !credentialId;
 
     // Tab configuration for TablePanel
     const tabs: TabConfig[] = [
@@ -1597,6 +1601,19 @@ const TradeBottomPanel = ({
                                 ))}
                             </div>
                         ))}
+                    </div>
+                ) : showMissingCredentialState ? (
+                    <div className="flex flex-col items-center justify-center flex-1 h-full text-muted-foreground pt-15">
+                        <Inbox className="w-10 h-10 mb-2 opacity-30" />
+                        <span className="text-xs text-muted-foreground/70">
+                            No configured API key for {activeExchange.name}
+                        </span>
+                        <span className="text-xs text-muted-foreground/70 mt-0.5 mb-3">
+                            Add credentials to view positions for this exchange
+                        </span>
+                        <Button asChild className="h-8 px-3 text-xs bg-primary text-black hover:bg-primary/80">
+                            <Link to="/keys">Add API Key</Link>
+                        </Button>
                     </div>
                 ) : (
                     <div className="flex flex-col items-center justify-center flex-1 h-full text-muted-foreground pt-15">

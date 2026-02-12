@@ -118,7 +118,7 @@ function calcStats(data: { rate: number }[]) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const FundingTooltip = ({ active, payload, label }: any) => {
+const FundingTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.length) return null;
   const point: FundingPoint = payload[0]?.payload;
   if (!point) return null;
