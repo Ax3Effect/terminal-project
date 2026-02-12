@@ -136,8 +136,10 @@ interface SnapshotPosition {
     entry_price?: number | string;
     mark_price?: number | string;
     liquidation_price?: number | string;
+    funding_usd?: number | string;
     unrealized_pnl?: number | string;
     leverage?: number | string;
+    raw?: Record<string, unknown>;
 }
 
 interface AccountSnapshot {
@@ -507,6 +509,11 @@ const TradeBottomPanel = ({
         return formatAdaptivePrice(parsed);
     };
 
+    const roundUpToTwoDecimals = (value: number): number => {
+        if (!Number.isFinite(value)) return 0;
+        return value >= 0 ? Math.ceil(value * 100) / 100 : Math.floor(value * 100) / 100;
+    };
+
     const parseSymbol = (market: string) => {
         if (!market) return 'USD';
         if (market.includes('/')) return market.split('/')[0];
@@ -742,6 +749,23 @@ const TradeBottomPanel = ({
             const size = toNumber(pos.size);
             const notional = size * markPrice;
             const symbol = parseSymbol(pos.market);
+            const raw = pos.raw as
+                | {
+                    funding_usd?: number | string;
+                    fundingUsd?: number | string;
+                    funding_accrued_usd?: number | string;
+                    fundingAccruedUsd?: number | string;
+                }
+                | undefined;
+            const fundingRaw =
+                pos.funding_usd
+                ?? raw?.funding_usd
+                ?? raw?.fundingUsd
+                ?? raw?.funding_accrued_usd
+                ?? raw?.fundingAccruedUsd;
+            const fundingValue = fundingRaw === undefined || fundingRaw === null
+                ? null
+                : roundUpToTwoDecimals(toNumber(fundingRaw));
             const pnlValue = toNumber(pos.unrealized_pnl);
             const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;
             const isPositive = pnlValue >= 0;
@@ -789,7 +813,10 @@ const TradeBottomPanel = ({
                     isPositive,
                 },
                 liqPrice: formatPrice(pos.liquidation_price),
-                funding: '-',
+                funding:
+                    fundingValue === null
+                        ? '-'
+                        : `${fundingValue >= 0 ? '+' : ''}${formatAmount(fundingValue, 2)}`,
                 mm: '-',
                 tpSl: null,
             };

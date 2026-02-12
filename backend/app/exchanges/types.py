@@ -173,6 +173,7 @@ class Position(BaseModel):
     entry_price: Decimal | None = None
     mark_price: Decimal | None = None
     liquidation_price: Decimal | None = None
+    funding_usd: Decimal | None = None
     unrealized_pnl: Decimal | None = None
     raw: dict[str, Any] | None = None
 

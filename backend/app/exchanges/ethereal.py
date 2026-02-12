@@ -528,6 +528,7 @@ class EtherealExchangeConnector(ExchangeConnector):
                     entry_price=entry_price,
                     mark_price=mark_price,
                     liquidation_price=self._as_decimal(position.liquidation_price),
+                    funding_usd=self._as_decimal(getattr(position, "funding_usd", None)),
                     unrealized_pnl=unrealized_pnl,
                     raw=position.model_dump(),
                 )
