@@ -31,6 +31,10 @@ interface Position {
     funding: string;
     mm: string;
     tpSl: { tp: string; sl: string } | null;
+    exchangeLogo?: string;
+    exchangeName?: string;
+    exchangeId?: string;
+    credentialId?: string;
 }
 
 interface OpenOrder {
@@ -46,6 +50,8 @@ interface OpenOrder {
     trigger: string;
     time: string;
     expires: string;
+    exchangeLogo?: string;
+    exchangeName?: string;
 }
 
 interface OrderHistory {
@@ -113,6 +119,13 @@ interface BackendStrategySummary {
     uptime?: string;
 }
 
+interface ExchangeCredential {
+    id: string;
+    exchange_slug: string;
+    label: string | null;
+    api_key_hint: string | null;
+}
+
 interface TradeBottomPanelProps {
     activeExchange: ExchangeAccount;
     credentialId?: string | null;
@@ -121,6 +134,8 @@ interface TradeBottomPanelProps {
     streamConnected?: boolean;
     onGridPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    arbitrageMode?: boolean;
+    arbitrageExchanges?: ExchangeAccount[];
 }
 
 interface SnapshotBalance {
@@ -278,6 +293,8 @@ const TradeBottomPanel = ({
     streamConnected = false,
     onGridPreviewLines,
     gridLineMoveRef,
+    arbitrageMode = false,
+    arbitrageExchanges = [],
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
 
@@ -401,9 +418,10 @@ const TradeBottomPanel = ({
     };
 
     const handleTpSlSave = async () => {
-        if (!credentialId || !tpSlModal.position) return;
         const position = tpSlModal.position;
-        const isEthereal = activeExchange.id === 'ethereal';
+        const cred = position?.credentialId || credentialId;
+        if (!cred || !position) return;
+        const isEthereal = (position.exchangeId || activeExchange.id) === 'ethereal';
         const size = Math.abs(position.sizeValue ?? 0);
         if (!size) {
             setTpSlError('Position size unavailable.');
@@ -447,12 +465,12 @@ const TradeBottomPanel = ({
                         size,
                         reduce_only: true,
                     };
-                await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                await requestWithAuth(`/api/v1/accounts/${cred}/orders`, {
                     method: 'POST',
                     body,
                 });
             }
-            refreshAfterTrade(credentialId);
+            refreshAfterTrade(cred);
             closeTpSlModal();
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to save TP/SL';
@@ -519,6 +537,57 @@ const TradeBottomPanel = ({
         queryKey: ['terminal', 'markets', activeExchange.id],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
         enabled: Boolean(activeExchange.id),
+        staleTime: 60_000,
+    });
+
+    // --- Arbitrage mode: second exchange data ---
+    const arbSecondExchange = arbitrageMode && arbitrageExchanges.length === 2
+        ? (arbitrageExchanges[0].id === activeExchange.id ? arbitrageExchanges[1] : arbitrageExchanges[0])
+        : null;
+
+    const credentialsQuery = useQuery<ExchangeCredential[], Error>({
+        queryKey: ['terminal', 'credentials'],
+        queryFn: () => fetchWithAuth('/api/v1/keys'),
+        staleTime: 30_000,
+        enabled: Boolean(arbSecondExchange),
+    });
+
+    const arbSecondCredentialId = useMemo(() => {
+        if (!arbSecondExchange) return null;
+        return (credentialsQuery.data || []).find(c => c.exchange_slug === arbSecondExchange.id)?.id ?? null;
+    }, [credentialsQuery.data, arbSecondExchange]);
+
+    const arbSecondSnapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', arbSecondCredentialId],
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(`/api/v1/accounts/${arbSecondCredentialId}/snapshot`);
+            if (!data.ok && data.is_temporary) {
+                const err: SnapshotError = new Error(data.reason || 'snapshot_unavailable');
+                err.snapshot = data;
+                throw err;
+            }
+            return data;
+        },
+        enabled: Boolean(arbSecondCredentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const arbSecondOrdersQuery = useQuery<OrdersResponse, Error>({
+        queryKey: ['terminal', 'open-orders', arbSecondCredentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${arbSecondCredentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
+            ),
+        enabled: Boolean(arbSecondCredentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const arbSecondMarketsQuery = useQuery<MarketsResponse, Error>({
+        queryKey: ['terminal', 'markets', arbSecondExchange?.id],
+        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${arbSecondExchange!.id}/markets`),
+        enabled: Boolean(arbSecondExchange?.id),
         staleTime: 60_000,
     });
 
@@ -594,7 +663,8 @@ const TradeBottomPanel = ({
     };
 
     const handleCloseMarket = async (row: Position) => {
-        if (!credentialId) return;
+        const cred = row.credentialId || credentialId;
+        if (!cred) return;
         const size = Math.abs(row.sizeValue ?? 0);
         if (!size) return;
         const pendingKey = getPositionPendingKey(row);
@@ -606,7 +676,7 @@ const TradeBottomPanel = ({
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
-            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+            await requestWithAuth(`/api/v1/accounts/${cred}/orders`, {
                 method: 'POST',
                 body: {
                     market: row.market,
@@ -616,7 +686,7 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
-            refreshAfterTrade(credentialId);
+            refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to close position';
             setCancelError(message);
@@ -631,7 +701,8 @@ const TradeBottomPanel = ({
     };
 
     const handleCloseLimit = async (row: Position, explicitPrice?: number) => {
-        if (!credentialId) return;
+        const cred = row.credentialId || credentialId;
+        if (!cred) return;
         const pendingKey = getPositionPendingKey(row);
         if (limitInFlightRef.current.has(pendingKey)) return;
         limitInFlightRef.current.add(pendingKey);
@@ -656,7 +727,7 @@ const TradeBottomPanel = ({
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
-            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+            await requestWithAuth(`/api/v1/accounts/${cred}/orders`, {
                 method: 'POST',
                 body: {
                     market: row.market,
@@ -667,7 +738,7 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
-            refreshAfterTrade(credentialId);
+            refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to place close limit';
             setCancelError(message);
@@ -683,7 +754,8 @@ const TradeBottomPanel = ({
     };
 
     const handleReverse = async (row: Position) => {
-        if (!credentialId) return;
+        const cred = row.credentialId || credentialId;
+        if (!cred) return;
         const pendingKey = getPositionPendingKey(row);
         if (reverseInFlightRef.current.has(pendingKey)) return;
         reverseInFlightRef.current.add(pendingKey);
@@ -701,7 +773,7 @@ const TradeBottomPanel = ({
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
-            await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+            await requestWithAuth(`/api/v1/accounts/${cred}/orders`, {
                 method: 'POST',
                 body: {
                     market: row.market,
@@ -711,7 +783,7 @@ const TradeBottomPanel = ({
                     reduce_only: false,
                 },
             });
-            refreshAfterTrade(credentialId);
+            refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to reverse position';
             setCancelError(message);
@@ -963,9 +1035,13 @@ const TradeBottomPanel = ({
                         : `${fundingValue >= 0 ? '+' : ''}${formatAmount(fundingValue, 2)}`,
                 mm: mmValue && mmValue > 0 ? `$${formatAmount(mmValue, 2)}` : '-',
                 tpSl: null,
+                exchangeLogo: activeExchange.logoFile,
+                exchangeName: activeExchange.name,
+                exchangeId: activeExchange.id,
+                credentialId: credentialId ?? undefined,
             };
         });
-    }, [snapshotQuery.data, activeExchange.id, marketsQuery.data]);
+    }, [snapshotQuery.data, activeExchange.id, marketsQuery.data, activeExchange.logoFile, activeExchange.name, credentialId]);
 
     // Keep last known-good positions per credential to avoid UI flicker when credentialId
     // or snapshot briefly goes unavailable (e.g. transient auth/network).
@@ -979,7 +1055,7 @@ const TradeBottomPanel = ({
         lastOkPositionsRef.current = { credentialId, items: mappedSnapshotPositions };
     }, [credentialId, mappedSnapshotPositions]);
 
-    const snapshotPositions: Position[] = useMemo(() => {
+    const primaryPositions: Position[] = useMemo(() => {
         if (mappedSnapshotPositions !== null) return mappedSnapshotPositions;
         if (!credentialId) return [];
         // Keep stale data only for the same credential to avoid cross-exchange bleed.
@@ -988,6 +1064,77 @@ const TradeBottomPanel = ({
         }
         return [];
     }, [credentialId, mappedSnapshotPositions]);
+
+    // Second exchange positions (arb mode)
+    const arbSecondPositions: Position[] = useMemo(() => {
+        if (!arbSecondExchange || !arbSecondSnapshotQuery.data?.ok) return [];
+        const isEthereal = arbSecondExchange.id === 'ethereal';
+        const marketItems = arbSecondMarketsQuery.data?.items || [];
+        const riskByMarket = new Map<string, { maxLeverage: number | null }>();
+        marketItems.forEach((item) => {
+            const raw = (item.raw || {}) as Record<string, unknown>;
+            const trading = (raw.trading_config as Record<string, unknown> | undefined) || (raw.tradingConfig as Record<string, unknown> | undefined) || {};
+            const maxLeverage = parseNumberSafe(
+                (raw.max_leverage as string | number | undefined) ?? (raw.maxLeverage as string | number | undefined) ?? (raw.maxLeverageInitial as string | number | undefined) ?? (trading.max_leverage as string | number | undefined) ?? (trading.maxLeverage as string | number | undefined) ?? undefined,
+            ) ?? null;
+            [item.symbol, raw.display_ticker, raw.displayTicker, raw.ticker, raw.product_id, raw.productId].forEach((c) => {
+                if (c && typeof c === 'string') riskByMarket.set(normalizeSymbolKey(c), { maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null });
+            });
+        });
+        const positions = arbSecondSnapshotQuery.data.positions || [];
+        const totalBalance = (arbSecondSnapshotQuery.data.balances || []).reduce((acc, bal) => acc + toNumber(bal.total), 0);
+        const totalUnrealized = positions.reduce((acc, pos) => acc + toNumber(pos.unrealized_pnl), 0);
+        const notionalByIndex = positions.map((pos) => Math.abs(toNumber(pos.size)) * toNumber(pos.mark_price ?? pos.entry_price));
+        const mmrByIndex = positions.map((pos) => { const risk = riskByMarket.get(normalizeSymbolKey(pos.market)); const ml = risk?.maxLeverage ?? null; return ml && ml > 0 ? 1 / (2 * ml) : 0.005; });
+        const mmByIndex = positions.map((_, idx) => isEthereal ? notionalByIndex[idx] * mmrByIndex[idx] : 0);
+        const totalMM = mmByIndex.reduce((acc, v) => acc + v, 0);
+        return positions.map((pos, idx) => {
+            const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
+            const size = toNumber(pos.size);
+            const notional = size * markPrice;
+            const symbol = parseSymbol(pos.market);
+            const raw = pos.raw as { funding_usd?: number | string; fundingUsd?: number | string; funding_accrued_usd?: number | string; fundingAccruedUsd?: number | string } | undefined;
+            const fundingRaw = pos.funding_usd ?? raw?.funding_usd ?? raw?.fundingUsd ?? raw?.funding_accrued_usd ?? raw?.fundingAccruedUsd;
+            const fundingValue = fundingRaw == null ? null : roundUpToTwoDecimals(toNumber(fundingRaw));
+            const pnlValue = toNumber(pos.unrealized_pnl);
+            const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;
+            const isPositive = pnlValue >= 0;
+            const side = typeof pos.side === 'string' ? (pos.side.toLowerCase().includes('short') || pos.side.toLowerCase().includes('sell') ? 'short' : 'long') : size < 0 ? 'short' : 'long';
+            const mmr = mmrByIndex[idx]; const mmValue = isEthereal ? mmByIndex[idx] : null;
+            const entry = toNumber(pos.entry_price); const sizeAbs = Math.abs(size);
+            const upnlOthers = totalUnrealized - pnlValue; const mmOthers = totalMM - mmByIndex[idx];
+            const balanceAdjustedOthers = totalBalance + upnlOthers;
+            const liqComputed = isEthereal && entry > 0 && sizeAbs > 0
+                ? (side === 'long' ? (mmOthers - balanceAdjustedOthers + sizeAbs * entry) / (sizeAbs * (1 - mmr)) : (balanceAdjustedOthers + sizeAbs * entry - mmOthers) / (sizeAbs * (1 + mmr)))
+                : null;
+            const liqForDisplay = toNumber(pos.liquidation_price) > 0 ? pos.liquidation_price : (liqComputed && Number.isFinite(liqComputed) && liqComputed > 0 ? liqComputed : undefined);
+            let leverage: string = '-';
+            const backendLev = toNumber(pos.leverage);
+            if (backendLev > 0) { leverage = `${backendLev.toFixed(1)}x`; } else { const liq = toNumber(liqForDisplay); if (entry > 0 && liq > 0) { const diff = side === 'long' ? entry - liq : liq - entry; if (diff > 0) leverage = `${(entry / diff).toFixed(1)}x`; } }
+            return {
+                id: `arb-b-${pos.market}-${idx}`, market: pos.market, side, leverage,
+                sizeValue: size, markPriceValue: markPrice,
+                size: { token: formatAmount(size, 4), symbol, usd: formatAmount(Math.abs(notional), 2) },
+                entryPrice: formatPrice(pos.entry_price), oraclePrice: formatPrice(pos.mark_price),
+                pnl: { value: `${isPositive ? '+' : ''}${formatAmount(pnlValue, 2)}`, percent: `${isPositive ? '+' : ''}${pnlPercent.toFixed(2)}%`, isPositive },
+                liqPrice: formatPrice(liqForDisplay),
+                funding: fundingValue === null ? '-' : `${fundingValue >= 0 ? '+' : ''}${formatAmount(fundingValue, 2)}`,
+                mm: mmValue && mmValue > 0 ? `$${formatAmount(mmValue, 2)}` : '-',
+                tpSl: null,
+                exchangeLogo: arbSecondExchange.logoFile,
+                exchangeName: arbSecondExchange.name,
+                exchangeId: arbSecondExchange.id,
+                credentialId: arbSecondCredentialId ?? undefined,
+            } as Position;
+        });
+    }, [arbSecondSnapshotQuery.data, arbSecondExchange, arbSecondMarketsQuery.data, arbSecondCredentialId]);
+
+    const snapshotPositions: Position[] = useMemo(() => {
+        if (arbitrageMode && arbSecondExchange) {
+            return [...primaryPositions, ...arbSecondPositions];
+        }
+        return primaryPositions;
+    }, [arbitrageMode, arbSecondExchange, primaryPositions, arbSecondPositions]);
 
     useEffect(() => {
         setMarketClosePendingKeys((prev) => {
@@ -1073,9 +1220,44 @@ const TradeBottomPanel = ({
                 trigger: '-',
                 time: createdAt,
                 expires: '-',
+                exchangeLogo: activeExchange.logoFile,
+                exchangeName: activeExchange.name,
             };
         });
-    }, [openOrdersQuery.data]);
+    }, [openOrdersQuery.data, activeExchange.logoFile, activeExchange.name]);
+
+    // Second exchange open orders (arb mode)
+    const arbSecondOpenOrders: OpenOrder[] = useMemo(() => {
+        if (!arbSecondExchange || !arbSecondOrdersQuery.data?.ok) return [];
+        const items = (arbSecondOrdersQuery.data.items || []).filter(
+            (order): order is BackendOrder => Boolean(order && typeof order === 'object'),
+        );
+        return items.map((order, idx) => {
+            const market = typeof order.market === 'string' ? order.market : '';
+            const price = toNumber(order.price ?? 0);
+            const totalSize = toNumber(order.size ?? 0);
+            const filledSize = toNumber(order.filled_size ?? order.filledSize ?? 0);
+            const symbol = parseSymbol(market);
+            const side = String(order.side || '').toLowerCase();
+            const isLong = side === 'buy';
+            return {
+                id: order.id || `arb-b-${market}-${idx}`,
+                market,
+                type: String(order.order_type ?? order.orderType ?? '').toUpperCase() || 'LIMIT',
+                direction: isLong ? 'Buy' : 'Sell',
+                directionType: (isLong ? 'long' : 'short') as 'long' | 'short',
+                filled: { token: formatAmount(filledSize, 4), symbol, usd: formatAmount(price * filledSize, 2) },
+                total: { token: formatAmount(totalSize, 4), symbol, usd: formatAmount(price * totalSize, 2) },
+                price: formatPrice(price),
+                reduceOnly: Boolean(order.reduce_only ?? order.reduceOnly) ? 'Yes' : 'No',
+                trigger: '-',
+                time: formatTimestamp(order.created_at),
+                expires: '-',
+                exchangeLogo: arbSecondExchange.logoFile,
+                exchangeName: arbSecondExchange.name,
+            };
+        });
+    }, [arbSecondOrdersQuery.data, arbSecondExchange]);
 
     const handleCancelOrder = async (orderId: string) => {
         if (!credentialId) {
@@ -1159,14 +1341,21 @@ const TradeBottomPanel = ({
         });
     }, [tradesQuery.data]);
 
+    const mergedOpenOrders = useMemo(() => {
+        if (arbitrageMode && arbSecondExchange) {
+            return [...openOrdersFromApi, ...arbSecondOpenOrders];
+        }
+        return openOrdersFromApi;
+    }, [arbitrageMode, arbSecondExchange, openOrdersFromApi, arbSecondOpenOrders]);
+
     const snapshotData = useMemo(() => ({
         strategies: normalizedStrategies,
         positions: snapshotPositions,
-        openOrders: openOrdersFromApi,
+        openOrders: mergedOpenOrders,
         orderHistory: [] as OrderHistory[],
         tradeHistory: tradeHistoryFromApi,
         pnl: [] as PnL[],
-    }), [normalizedStrategies, snapshotPositions, openOrdersFromApi, tradeHistoryFromApi]);
+    }), [normalizedStrategies, snapshotPositions, mergedOpenOrders, tradeHistoryFromApi]);
 
     // 1. Select Data Source
     const currentData = snapshotData;
@@ -1181,17 +1370,19 @@ const TradeBottomPanel = ({
             let symbol = pos.market;
             if (symbol.includes(':')) symbol = symbol.split(':')[1];
 
+            // In arb mode, use the position's own exchange; otherwise use activeExchange
+            const exchangeId = pos.exchangeId || activeExchange.id;
+
             // SUBSCRIBE TO ORDERBOOK INSTEAD OF TICKER - SAME AS TradeOrderbook.tsx
-            const uid = ExtendedDatafeed.subscribeOrderbook(activeExchange.id, symbol, (orderbook: Orderbook) => {
+            const uid = ExtendedDatafeed.subscribeOrderbook(exchangeId, symbol, (orderbook: Orderbook) => {
                 // Calculate mid price from best bid and ask
                 const bestBid = orderbook.bids?.[0]?.price || 0;
                 const bestAsk = orderbook.asks?.[0]?.price || 0;
                 const midPrice = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
 
-
                 setPrices(prev => ({ ...prev, [pos.market]: midPrice }));
             });
-            subs.push({ exchange: activeExchange.id, uid });
+            subs.push({ exchange: exchangeId, uid });
         });
 
         return () => {
@@ -1350,6 +1541,9 @@ const TradeBottomPanel = ({
                     const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';
                     return (
                         <div className="flex items-center gap-1.5 min-w-0">
+                            {arbitrageMode && row.exchangeLogo && (
+                                <img src={row.exchangeLogo} alt={row.exchangeName || ''} className="w-4 h-4 rounded-full shrink-0" title={row.exchangeName} />
+                            )}
                             {onSelectMarket ? (
                                 <Button
                                     onClick={() => onSelectMarket(market)}
@@ -1510,7 +1704,17 @@ const TradeBottomPanel = ({
             }
         ],
         'open-orders': [
-            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            {
+                header: 'Market',
+                accessor: 'market',
+                className: 'text-foreground font-medium',
+                render: arbitrageMode ? (row: OpenOrder) => (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        {row.exchangeLogo && <img src={row.exchangeLogo} alt={row.exchangeName || ''} className="w-4 h-4 rounded-full shrink-0" title={row.exchangeName} />}
+                        <span className="truncate">{row.market}</span>
+                    </div>
+                ) : undefined,
+            },
             { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
@@ -1714,8 +1918,8 @@ const TradeBottomPanel = ({
             let aVal = 0, bVal = 0;
             switch (key) {
                 case 'size':
-                    aVal = Math.abs(a.sizeValue ?? 0);
-                    bVal = Math.abs(b.sizeValue ?? 0);
+                    aVal = parseFloat(a.size.usd.replace(/,/g, '')) || 0;
+                    bVal = parseFloat(b.size.usd.replace(/,/g, '')) || 0;
                     break;
                 case 'pnl':
                     aVal = getPositionPnlValue(a);

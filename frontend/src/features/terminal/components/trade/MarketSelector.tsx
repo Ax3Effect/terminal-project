@@ -38,6 +38,7 @@ interface MarketSelectorProps {
     arbitragePrices?: Map<string, ArbitragePrice>;
     arbitrageFunding?: Map<string, { rateA: number; rateB: number; diff: number; arb: number }>;
     arbPricesLoading?: boolean;
+    warningMessage?: string | null;
 }
 
 const parseMetric = (value: string | undefined): number => {
@@ -89,6 +90,7 @@ const MarketSelector = ({
     arbitragePrices,
     arbitrageFunding,
     arbPricesLoading,
+    warningMessage,
 }: MarketSelectorProps) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategory, setActiveCategory] = useState<Category>('all');
@@ -294,6 +296,12 @@ const MarketSelector = ({
 
     return (
         <div className="absolute top-[64px] left-0 w-[800px] bg-background border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+            {/* Warning Banner */}
+            {warningMessage && (
+                <div className="px-4 py-2.5 bg-accent-yellow/10 border-b border-accent-yellow/30 flex items-center gap-2">
+                    <span className="text-accent-yellow text-xs font-medium">{warningMessage}</span>
+                </div>
+            )}
             {/* Search Bar */}
             <div className="p-3 border-b border-border">
                 <div className="relative">

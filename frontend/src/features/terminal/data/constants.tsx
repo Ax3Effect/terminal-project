@@ -48,7 +48,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     balance: '$0.00',
     apiKey: 'ext_def9876543210xyz',
     bias: { side: 'SHORT', percentage: 42 },
-    logoFile: '/exchanges/ExtendedTerminalLogoMini.png'
+    logoFile: '/exchanges/extended_mini.svg'
   },
   {
     id: 'variational-omni',
@@ -63,7 +63,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     balance: '$0.00',
     apiKey: 'vox_main_72a9b01c',
     bias: { side: 'LONG', percentage: 58 },
-    logoFile: '/exchanges/VariationalTerminalLogoMini.png'
+    logoFile: '/exchanges/vari_mini.svg'
   },
   {
     id: 'ethereal',
@@ -78,7 +78,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     balance: '$0.00',
     apiKey: null,
     bias: { side: 'LONG', percentage: 50 },
-    logoFile: '/exchanges/etherealTerminalLogoMini.jpg'
+    logoFile: '/exchanges/ethereal_mini.svg'
   },
   {
     id: 'hype',
@@ -93,7 +93,7 @@ export const EXCHANGE_ACCOUNTS: ExchangeAccount[] = [
     balance: '$0.00',
     apiKey: null,
     bias: { side: 'LONG', percentage: 50 },
-    logoFile: '/exchanges/hypeTerminalLogoMini.png'
+    logoFile: '/exchanges/hyperliquid_mini.svg'
   }
 ];
 

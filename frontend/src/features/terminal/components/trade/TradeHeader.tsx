@@ -44,6 +44,9 @@ interface TradeHeaderProps {
     tabSettings?: { showLabel: boolean; showTicker: boolean };
     onTabSettingsChange?: (settings: { showLabel: boolean; showTicker: boolean }) => void;
     renameTab?: (tabId: string, newLabel: string) => void;
+    forceMarketSelectorOpen?: boolean;
+    onForceMarketSelectorHandled?: () => void;
+    arbPairWarning?: string | null;
 }
 
 const TradeHeader = ({
@@ -77,9 +80,21 @@ const TradeHeader = ({
     tabSettings,
     onTabSettingsChange,
     renameTab,
+    forceMarketSelectorOpen,
+    onForceMarketSelectorHandled,
+    arbPairWarning,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
+
+    // Force-open market selector when arb pair is unavailable
+    useEffect(() => {
+        if (forceMarketSelectorOpen && !tickerDropdownOpen) {
+            setTickerDropdownOpen(true);
+            onForceMarketSelectorHandled?.();
+        }
+    }, [forceMarketSelectorOpen]);
+
     // Real-time Market Data State
     const [tickerData, setTickerData] = useState<Ticker | null>(null);
     const [extraStats, setExtraStats] = useState<any>(null);
@@ -332,6 +347,7 @@ const TradeHeader = ({
                                 arbitragePrices={arbitragePrices}
                                 arbitrageFunding={arbitrageFunding}
                                 arbPricesLoading={arbPricesLoading}
+                                warningMessage={arbPairWarning}
                             />
                         )}
                     </div>

@@ -267,6 +267,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
             }
             return next;
         });
+        setArbPairWarning(null);
     }, [tabMode, setTabTicker]);
 
     useEffect(() => {
@@ -303,6 +304,42 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         // Invalidate stale arb prices so new exchange pair fetches immediately
         queryClient.invalidateQueries({ queryKey: ['arb-prices'] });
     }, [queryClient, setArbitrageMode, setFundingMode]);
+
+    // Detect when current ticker is unavailable for arb pair trading
+    const [forceMarketSelectorOpen, setForceMarketSelectorOpen] = useState(false);
+    const [arbPairWarning, setArbPairWarning] = useState<string | null>(null);
+    const arbPairCheckedRef = useRef<string>('');
+
+    useEffect(() => {
+        if (!arbitrageMode || arbitrageExchanges.length < 2) {
+            setArbPairWarning(null);
+            arbPairCheckedRef.current = '';
+            return;
+        }
+
+        // Wait for both ticker lists to load
+        if (!arbTickersA.length || !arbTickersB.length) return;
+
+        const currentPair = activeTicker?.pair;
+        if (!currentPair) return;
+
+        // Build a unique key for this check so we only trigger once per combination
+        const checkKey = `${arbitrageExchanges[0].id}:${arbitrageExchanges[1].id}:${currentPair}`;
+        if (arbPairCheckedRef.current === checkKey) return;
+        arbPairCheckedRef.current = checkKey;
+
+        const setB = new Set(arbTickersB.map(t => t.pair));
+        const isCommon = setB.has(currentPair);
+
+        if (!isCommon) {
+            const exA = arbitrageExchanges[0]?.name ?? arbitrageExchanges[0]?.id;
+            const exB = arbitrageExchanges[1]?.name ?? arbitrageExchanges[1]?.id;
+            setArbPairWarning(`${currentPair} is not available for pair trading between ${exA} and ${exB}. Select a common market.`);
+            setForceMarketSelectorOpen(true);
+        } else {
+            setArbPairWarning(null);
+        }
+    }, [arbitrageMode, arbitrageExchanges, arbTickersA, arbTickersB, activeTicker?.pair]);
 
     // Tab mode toggle handler
     const handleTabModeEnable = useCallback(() => {
@@ -561,6 +598,9 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                     tabSettings={tabSettings}
                                     onTabSettingsChange={setTabSettings}
                                     renameTab={renameTab}
+                                    forceMarketSelectorOpen={forceMarketSelectorOpen}
+                                    onForceMarketSelectorHandled={() => setForceMarketSelectorOpen(false)}
+                                    arbPairWarning={arbPairWarning}
                                 />
                                 {/* Arb chart tab bar — visually attached to chart via negative margin */}
                                 {arbitrageMode && arbitrageExchanges.length === 2 && (
@@ -678,6 +718,8 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                 streamConnected={tradingStream.isConnected}
                                 onGridPreviewLines={handleGridPreviewLines}
                                 gridLineMoveRef={gridLineMoveRef}
+                                arbitrageMode={arbitrageMode}
+                                arbitrageExchanges={arbitrageExchanges}
                             />
                         </div>
                     </Panel>

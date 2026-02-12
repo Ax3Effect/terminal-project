@@ -54,7 +54,7 @@ const EXCHANGES: ExchangeInfo[] = [
     {
         slug: 'extended',
         name: 'Extended',
-        logo: '/exchanges/ExtendedTerminalLogoMini.png',
+        logo: '/exchanges/extended_mini.svg',
         description: 'Hyperliquid-based perp DEX with points rewards',
         requiredFields: ['api_key', 'public_key', 'private_key', 'vault'],
         docUrl: '#'
@@ -62,7 +62,7 @@ const EXCHANGES: ExchangeInfo[] = [
     {
         slug: 'variational-omni',
         name: 'Variational',
-        logo: '/exchanges/VariationalTerminalLogoMini.png',
+        logo: '/exchanges/vari_mini.svg',
         description: 'Multi-venue execution with omni points',
         requiredFields: ['api_key'],
         docUrl: '#'
@@ -70,7 +70,7 @@ const EXCHANGES: ExchangeInfo[] = [
     {
         slug: 'ethereal',
         name: 'Ethereal',
-        logo: '/exchanges/etherealTerminalLogoMini.jpg',
+        logo: '/exchanges/ethereal_mini.svg',
         description: 'Ethena-based perp DEX',
         requiredFields: ['public_key', 'private_key'],
         docUrl: '#'

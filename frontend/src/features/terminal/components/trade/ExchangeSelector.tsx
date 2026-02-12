@@ -210,7 +210,7 @@ const ExchangeSelector = ({
                                         </span>
                                     )}
                                     <img
-                                        src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"}
+                                        src={ex.logoFile || "/exchanges/extended_mini.svg"}
                                         alt={ex.name}
                                         className={`w-4 h-4 object-contain transition-opacity ${active ? 'opacity-100' : 'opacity-60 group-hover/btn:opacity-100'}`}
                                     />
@@ -286,7 +286,7 @@ const ExchangeSelector = ({
                                                 className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                             >
                                                 <div className="flex items-center gap-2 flex-1">
-                                                    <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain" />
+                                                    <img src={ex.logoFile || "/exchanges/extended_mini.svg"} alt={ex.name} className="w-4 h-4 object-contain" />
                                                     <span>{ex.name}</span>
                                                     {ex.status === 'connected' && (
                                                         <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)] ml-auto" />
@@ -312,7 +312,7 @@ const ExchangeSelector = ({
                                                     className="text-xs text-muted-foreground hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                                 >
                                                     <div className="flex items-center gap-2 flex-1">
-                                                        <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-50" />
+                                                        <img src={ex.logoFile || "/exchanges/extended_mini.svg"} alt={ex.name} className="w-4 h-4 object-contain opacity-50" />
                                                         <span>{ex.name}</span>
                                                         <div className="w-1.5 h-1.5 rounded-full bg-green-500/50 ml-auto" />
                                                     </div>
@@ -337,7 +337,7 @@ const ExchangeSelector = ({
                                                     className="text-xs text-muted-foreground/60 hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
                                                 >
                                                     <div className="flex items-center gap-2 flex-1">
-                                                        <img src={ex.logoFile || "/exchanges/ExtendedTerminalLogoMini.png"} alt={ex.name} className="w-4 h-4 object-contain opacity-30" />
+                                                        <img src={ex.logoFile || "/exchanges/extended_mini.svg"} alt={ex.name} className="w-4 h-4 object-contain opacity-30" />
                                                         <span>{ex.name}</span>
                                                     </div>
                                                 </DropdownMenuCheckboxItem>
