@@ -176,12 +176,16 @@ const TradeOrderForm = ({
     const [marginMode, setMarginMode] = useState<'CROSS' | 'ISOLATED'>('CROSS');
     const [leverage, setLeverage] = useState(20);
     const [orderType, setOrderType] = useState('LIMIT');
-    const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>('ASSET'); // Default to Asset (BTC)
+    const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>(() => {
+        const saved = localStorage.getItem('trade-amount-mode');
+        return saved === 'USD' ? 'USD' : 'ASSET';
+    });
     const [price, setPrice] = useState('');
     const [amount, setAmount] = useState('');
     const [sliderVal, setSliderVal] = useState(0);
     const lastAmountSource = useRef<'input' | 'slider' | null>(null);
     const sliderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pricePrefilled = useRef(false);
     const [, startTransition] = useTransition();
     const [isLeverageModalOpen, setIsLeverageModalOpen] = useState(false);
 
@@ -220,6 +224,8 @@ const TradeOrderForm = ({
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+
+    useEffect(() => { localStorage.setItem('trade-amount-mode', amountMode); }, [amountMode]);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
@@ -483,7 +489,17 @@ const TradeOrderForm = ({
         setTpPrice('');
         setSlPrice('');
         onScaledPreviewLines?.([]);
+        pricePrefilled.current = false;
     }, [activePair]);
+
+    // Prefill price with mid on ticker change
+    useEffect(() => {
+        if (!pricePrefilled.current && bestBid != null && bestAsk != null) {
+            const mid = parseFloat(((bestBid + bestAsk) / 2).toPrecision(12));
+            setPrice(formatInput(mid.toString()));
+            pricePrefilled.current = true;
+        }
+    }, [bestBid, bestAsk]);
 
     // Apply orderbook price click
     useEffect(() => {
@@ -840,7 +856,7 @@ const TradeOrderForm = ({
     // Set price to mid (average of best bid and ask)
     const handleSetMidPrice = useCallback(() => {
         if (bestBid != null && bestAsk != null) {
-            const mid = (bestBid + bestAsk) / 2;
+            const mid = parseFloat(((bestBid + bestAsk) / 2).toPrecision(12));
             setPrice(formatInput(mid.toString()));
         }
         setAutoBid(false);
@@ -871,7 +887,7 @@ const TradeOrderForm = ({
             } else if (autoAsk && bestAsk != null) {
                 setPrice(formatInput(bestAsk.toString()));
             } else if (autoMid && bestBid != null && bestAsk != null) {
-                const mid = (bestBid + bestAsk) / 2;
+                const mid = parseFloat(((bestBid + bestAsk) / 2).toPrecision(12));
                 setPrice(formatInput(mid.toString()));
             }
         }, 10);
@@ -1273,10 +1289,10 @@ const TradeOrderForm = ({
                                                     type="text"
                                                     value={amount}
                                                     onChange={e => handleAmountChange(e.target.value)}
-                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl pl-3 pr-12 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                                     placeholder="0.00"
                                                 />
-                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
                                                     {amountMode === 'USD' ? 'USD' : asset}
                                                 </span>
                                             </div>
@@ -1389,10 +1405,10 @@ const TradeOrderForm = ({
                                                     type="text"
                                                     value={amount}
                                                     onChange={e => handleAmountChange(e.target.value)}
-                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl pl-3 pr-12 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                                     placeholder="0.00"
                                                 />
-                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
                                                     {amountMode === 'USD' ? 'USD' : asset}
                                                 </span>
                                             </div>
@@ -1572,10 +1588,10 @@ const TradeOrderForm = ({
                                                     type="text"
                                                     value={amount}
                                                     onChange={e => handleAmountChange(e.target.value)}
-                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl pl-3 pr-12 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                                     placeholder="0.00"
                                                 />
-                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
                                                     {amountMode === 'USD' ? 'USD' : asset}
                                                 </span>
                                             </div>
@@ -1733,10 +1749,10 @@ const TradeOrderForm = ({
                                         type="text"
                                         value={amount}
                                         onChange={e => handleAmountChange(e.target.value)}
-                                        className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                        className="w-full border border-input group-hover:border-white/20 rounded-xl pl-3 pr-12 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                         placeholder="0.00"
                                     />
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2  text-2xs text-muted-foreground font-bold">
+                                    <span className="absolute right-3 top-1/2 -translate-y-1/2  text-2xs text-muted-foreground font-bold">
                                         {amountMode === 'USD' ? 'USD' : asset}
                                     </span>
                                 </div>

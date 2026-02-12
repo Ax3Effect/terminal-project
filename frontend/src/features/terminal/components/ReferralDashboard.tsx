@@ -1,170 +1,210 @@
-import { useState } from 'react';
-import { ClipboardCopy, Fingerprint, Users, Lock } from 'lucide-react';
-import { REFERRAL_TIERS } from '../data/constants';
+import { useState, useMemo } from 'react';
+import { Copy, Check, Users, Plus } from 'lucide-react';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardAction,
+  CardContent,
+} from '@/components/ui/card';
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import type { InviteCode } from '../types/types';
 
+// ── Mock data (replace with API calls when backend is ready) ────────────────
+
+const EARNINGS_RATE = 20;
+
+const MOCK_INVITE_CODES: InviteCode[] = [
+  { code: 'CENT-A1B2C3', status: 'active', generatedAt: '2025-12-01' },
+  { code: 'CENT-D4E5F6', status: 'active', generatedAt: '2026-01-15' },
+  { code: 'CENT-G7H8I9', status: 'used', generatedAt: '2025-11-10' },
+];
+
+interface Referral {
+  id: string;
+  username: string;
+  joinedAt: string;
+  volume30d: number;
+  status: 'active' | 'inactive';
+}
+
+const MOCK_REFERRALS: Referral[] = [
+  { id: '1', username: 'trader_alpha', joinedAt: '2025-12-05', volume30d: 2_340_000, status: 'active' },
+  { id: '2', username: 'degen_mike', joinedAt: '2026-01-02', volume30d: 870_000, status: 'active' },
+  { id: '3', username: 'whale_99', joinedAt: '2026-01-20', volume30d: 1_020_000, status: 'active' },
+  { id: '4', username: 'paper_hands', joinedAt: '2025-11-18', volume30d: 0, status: 'inactive' },
+];
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+const formatVolume = (v: number): string => {
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}k`;
+  return `$${v.toFixed(0)}`;
+};
+
+// ── Component ───────────────────────────────────────────────────────────────
+
 const ReferralDashboard = () => {
-    const [simulatorVol, setSimulatorVol] = useState(10000000); // 10M default
-    const protocolFee = 0.0005; // 5 bps
-    const inviteCodes: InviteCode[] = [];
+  const [copiedText, copy] = useCopyToClipboard();
+  const [inviteCodes] = useState<InviteCode[]>(MOCK_INVITE_CODES);
+  const [referrals] = useState<Referral[]>(MOCK_REFERRALS);
 
-    return (
-        <div className="page-container-padded">
-            <div className="max-w-5xl mx-auto">
-                <div className="mb-8 flex justify-between items-end">
-                    <div>
-                        <h2 className="page-title">The Agency</h2>
-                        <p className="page-subtitle max-w-2xl">
-                            Build your Squad. Mine access codes. Dominate the volume leaderboards.
-                        </p>
+  const totalVolume = useMemo(
+    () => referrals.reduce((sum, r) => sum + r.volume30d, 0),
+    [referrals],
+  );
+
+  return (
+    <div className="page-container-padded">
+      <div className="max-w-5xl mx-auto">
+        {/* Header */}
+        <div className="mb-8">
+          <h2 className="page-title">Referrals</h2>
+          <p className="page-subtitle">
+            Invite traders and earn 20% of the protocol fees they generate.
+          </p>
+        </div>
+
+        {/* Stats Row */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+          {/* Earnings Rate */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm text-muted-foreground">Your Earnings Rate</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <span className="text-2xl font-bold text-primary">{EARNINGS_RATE}%</span>
+              <span className="ml-2 text-sm text-muted-foreground">of referral fees</span>
+            </CardContent>
+          </Card>
+
+          {/* Total Volume */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm text-muted-foreground">Total Referral Volume</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <span className="text-2xl font-bold">{formatVolume(totalVolume)}</span>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Invite Codes */}
+        <Card className="mb-8">
+          <CardHeader>
+            <CardTitle>Invite Codes</CardTitle>
+            <CardAction>
+              <Button variant="outline" size="sm">
+                <Plus className="h-4 w-4 mr-1" />
+                Generate
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            {inviteCodes.length === 0 ? (
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                No invite codes yet. Generate one to get started.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {inviteCodes
+                  .filter((invite) => invite.status === 'active')
+                  .map((invite) => (
+                    <div
+                      key={invite.code}
+                      className="flex items-center justify-between rounded-lg border px-4 py-3"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-sm font-mono">
+                          {invite.code}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Generated {invite.generatedAt}
+                        </span>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => copy(invite.code)}
+                      >
+                        {copiedText === invite.code ? (
+                          <Check className="h-3.5 w-3.5 mr-1 text-primary" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 mr-1" />
+                        )}
+                        Copy
+                      </Button>
                     </div>
-                    <div className="px-4 py-2 bg-primary/20 border border-primary/20 text-primary text-sm font-bold">
-                        SQUAD TIER: OPERATOR
-                    </div>
-                </div>
+                  ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-                {/* Mining Progress */}
-                <div className="bg-card border border-border rounded-xl p-8 mb-8 relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
-                        <Fingerprint className="w-48 h-48" />
-                    </div>
-
-                    <div className="relative z-10">
-                        <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                            <Lock className="w-4 h-4 text-primary" /> Access Code Mining
-                        </h3>
-
-                        <div className="flex justify-between text-sm mb-2 text-foreground  ">
-                            <span>Current Volume: $840,000</span>
-                            <span>Target: $1,000,000</span>
-                        </div>
-
-                        <div className="h-4 bg-card rounded-full overflow-hidden border border-border mb-4">
-                            <div className="h-full bg-primary w-[84%]"></div>
-                        </div>
-
-                        <p className="text-xs text-muted-foreground">
-                            Generate 1 new invite code for every $1M volume traded by your Squad.
-                        </p>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-
-                    {/* Left Col: Invites */}
-                    <div className="lg:col-span-2 space-y-8">
-                        {/* Invite Codes */}
-                        <div className="bg-card border border-border rounded-xl overflow-hidden">
-                            <div className="p-4 border-b border-border flex justify-between items-center bg-input">
-                                <h3 className="font-bold text-white flex items-center gap-2">
-                                    <Users className="h-4 w-4 text-primary" />
-                                    Available Assets (Codes)
-                                </h3>
-                            </div>
-                            <div className="p-4 space-y-3">
-                                {inviteCodes.length === 0 ? (
-                                    <div className="p-6 text-center text-xs text-muted-foreground">
-                                        No invite codes yet.
-                                    </div>
-                                ) : (
-                                    inviteCodes.map((invite, idx) => (
-                                        <div key={idx} className="flex items-center justify-between p-4 border border-border   bg-card hover:border-primary/30 transition-colors group">
-                                            <div className="flex flex-col">
-                                                <code className={`  text-sm  ${invite.status === 'used' ? 'text-muted-foreground line-through' : 'text-white'}`}>
-                                                    {invite.code}
-                                                </code>
-                                                <span className=" text-2xs text-muted-foreground mt-1">Generated: {invite.generatedAt}</span>
-                                            </div>
-                                            {invite.status === 'active' ? (
-                                                <button className="text-xs bg-primary/20 text-primary hover:bg-primary hover:text-black px-4 py-2 rounded-xl flex items-center gap-2 transition-all font-bold">
-                                                    <ClipboardCopy className="h-3 w-3" /> Copy
-                                                </button>
-                                            ) : (
-                                                <span className="text-xs text-gray-700   uppercase border border-border px-3 py-1 rounded">Expired</span>
-                                            )}
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Business Model Calculator */}
-                        <div className="bg-gradient-to-br from-dark-900 to-dark-800 border border-border rounded-xl p-6">
-                            <div className="mb-6">
-                                <h3 className="font-bold text-white mb-1">Squad Kickback Simulator</h3>
-                                <p className="text-sm text-muted-foreground">Projected passive income based on squad volume.</p>
-                            </div>
-
-                            <div className="mb-8">
-                                <div className="flex justify-between text-xs text-foreground mb-2  ">
-                                    <span>Squad Volume</span>
-                                    <span>${(simulatorVol / 1000000).toFixed(0)}M / month</span>
-                                </div>
-                                <input
-                                    type="range"
-                                    min="1000000"
-                                    max="200000000"
-                                    step="1000000"
-                                    value={simulatorVol}
-                                    onChange={(e) => setSimulatorVol(Number(e.target.value))}
-                                    className="w-full h-2 bg-gray-800   appearance-none cursor-pointer accent-primary"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-4">
-                                {REFERRAL_TIERS.map((tier) => {
-                                    const monthlyFees = simulatorVol * protocolFee; // Total fees generated
-                                    const kickback = monthlyFees * (tier.kickback / 100);
-                                    return (
-                                        <div key={tier.name} className={`p-4   border ${tier.name === 'SQUAD II' ? 'bg-primary/10 border-primary/50' : 'bg-primary/40 border-border opacity-50'}`}>
-                                            <div className={`text-xs font-bold mb-2 ${tier.color}`}>{tier.name}</div>
-                                            <div className="text-xl font-bold text-white  ">
-                                                ${kickback.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                                            </div>
-                                            <div className=" text-2xs text-muted-foreground mt-1">
-                                                / month
-                                            </div>
-                                        </div>
-                                    )
-                                })}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Right Col: Tiers */}
-                    <div className="space-y-6">
-                        <div className="bg-card border border-border rounded-xl p-6">
-                            <h3 className="font-bold text-white mb-6">Clearance Levels</h3>
-                            <div className="space-y-6 relative">
-                                <div className="absolute left-3.5 top-2 bottom-2 w-0.5 bg-gray-800" />
-
-                                {REFERRAL_TIERS.map((tier, idx) => (
-                                    <div key={idx} className="relative flex gap-4 group">
-                                        <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center bg-card z-10 ${tier.name === 'SQUAD II' ? 'border-primary text-primary' :
-                                            tier.name === 'SQUAD III' ? 'border-gray-700 text-gray-700' : 'border-border text-muted-foreground'
-                                            }`}>
-                                            <span className="text-xs font-bold">{idx + 1}</span>
-                                        </div>
-                                        <div>
-                                            <h4 className={`font-bold text-sm ${tier.color}`}>{tier.name}</h4>
-                                            <div className="text-white   text-sm mt-1">{tier.kickback}% Kickback</div>
-                                            <div className="text-xs text-muted-foreground mt-1 mb-2">Req: {tier.minVol} Vol</div>
-                                            <div className="flex flex-wrap gap-1">
-                                                {tier.perks.map(perk => (
-                                                    <span key={perk} className=" text-2xs bg-input px-2 py-0.5 rounded-xl text-foreground">
-                                                        {perk}
-                                                    </span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>);
+        {/* Referrals Table */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Your Referrals</CardTitle>
+            <CardDescription>{referrals.length} traders referred</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {referrals.length === 0 ? (
+              <div className="py-12 text-center">
+                <Users className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
+                <p className="text-sm text-muted-foreground">
+                  No referrals yet. Share your invite codes to start earning.
+                </p>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Trader</TableHead>
+                    <TableHead>Joined</TableHead>
+                    <TableHead className="text-right">30d Volume</TableHead>
+                    <TableHead className="text-right">Your Earnings</TableHead>
+                    <TableHead className="text-right">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {referrals.map((r) => {
+                    const earnings = r.volume30d * 0.0005 * (EARNINGS_RATE / 100);
+                    return (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-medium">{r.username}</TableCell>
+                        <TableCell className="text-muted-foreground">{r.joinedAt}</TableCell>
+                        <TableCell className="text-right">{formatVolume(r.volume30d)}</TableCell>
+                        <TableCell className="text-right">{formatVolume(earnings)}</TableCell>
+                        <TableCell className="text-right">
+                          {r.status === 'active' ? (
+                            <Badge>Active</Badge>
+                          ) : (
+                            <Badge variant="secondary">Inactive</Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
 };
 
 export default ReferralDashboard;

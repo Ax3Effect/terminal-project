@@ -231,13 +231,19 @@ const ArbitrageOrderForm = ({
 
     const [leverage, setLeverage] = useState(20);
     const [isLeverageModalOpen, setIsLeverageModalOpen] = useState(false);
-    const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>('ASSET');
+    const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>(() => {
+        const saved = localStorage.getItem('trade-amount-mode');
+        return saved === 'USD' ? 'USD' : 'ASSET';
+    });
     const [amount, setAmount] = useState('');
     const [priceA, setPriceA] = useState('');
     const [priceB, setPriceB] = useState('');
     const [sliderVal, setSliderVal] = useState(0);
     const lastAmountSource = useRef<'input' | 'slider' | null>(null);
     const sliderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pricePrefilled = useRef(false);
+
+    useEffect(() => { localStorage.setItem('trade-amount-mode', amountMode); }, [amountMode]);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [resultA, setResultA] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -410,7 +416,18 @@ const ArbitrageOrderForm = ({
         setChaseEnabled(false);
         setPostOnly(false);
         setReduceOnly(false);
+        pricePrefilled.current = false;
     }, [activePair]);
+
+    /* ── Prefill price with mid on ticker change ── */
+    useEffect(() => {
+        if (!pricePrefilled.current && _bestBid != null && _bestAsk != null) {
+            const mid = formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString());
+            setPriceA(mid);
+            setPriceB(mid);
+            pricePrefilled.current = true;
+        }
+    }, [_bestBid, _bestAsk]);
 
     /* ── Orderbook price click ── */
     useEffect(() => {
@@ -456,7 +473,7 @@ const ArbitrageOrderForm = ({
             } else if (autoAsk && _bestAsk != null) {
                 value = formatInput(_bestAsk.toString());
             } else if (autoMid && _bestBid != null && _bestAsk != null) {
-                value = formatInput(((_bestBid + _bestAsk) / 2).toString());
+                value = formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString());
             }
             if (value !== null) {
                 if (orderTypeA === 'limit') setPriceA(value);
@@ -772,7 +789,7 @@ const ArbitrageOrderForm = ({
                                                         size="sm"
                                                         className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
                                                         onClick={() => {
-                                                            if (_bestBid != null && _bestAsk != null) setP(formatInput(((_bestBid + _bestAsk) / 2).toString()));
+                                                            if (_bestBid != null && _bestAsk != null) setP(formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString()));
                                                             setAutoBid(false); setAutoAsk(false); setAutoMid(false);
                                                         }}
                                                     >
@@ -844,10 +861,10 @@ const ArbitrageOrderForm = ({
                                     type="text"
                                     value={amount}
                                     onChange={(e) => handleAmountChange(e.target.value)}
-                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                    className="w-full border border-input group-hover:border-white/20 rounded-xl pl-3 pr-12 py-2.5 text-right font-bold text-sm text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
                                     placeholder="0.00"
                                 />
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">
                                     {amountMode === 'USD' ? 'USD' : asset}
                                 </span>
                             </div>
