@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, Settings } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
@@ -14,6 +14,11 @@ const COLOR_MAP: Record<string, string> = {
     'text-emerald-400': '#34d399',
     'text-sky-400': '#38bdf8',
     'text-purple-400': '#a78bfa',
+    'text-amber-400': '#fbbf24',
+    'text-rose-400': '#fb7185',
+    'text-cyan-400': '#22d3ee',
+    'text-orange-400': '#fb923c',
+    'text-teal-400': '#2dd4bf',
     'text-primary': '#f5f5f5',
 };
 const resolveHex = (twClass: string) => COLOR_MAP[twClass] ?? '#888';
@@ -24,11 +29,21 @@ const ARB_PREFS_KEY = 'terminal:arb-orderbook-prefs';
 interface ArbPrefs {
     denomination: 'BTC' | 'USD';
     updateInterval: number;
+    showSizeBg: boolean;
+    showTotalBg: boolean;
+    feeBpsA: number;
+    feeBpsB: number;
+    showArbHighlight: boolean;
 }
 
 const defaultPrefs: ArbPrefs = {
     denomination: 'USD',
     updateInterval: 0,
+    showSizeBg: false,
+    showTotalBg: true,
+    feeBpsA: 0,
+    feeBpsB: 0,
+    showArbHighlight: true,
 };
 
 const loadPrefs = (): ArbPrefs => {
@@ -40,6 +55,47 @@ const loadPrefs = (): ArbPrefs => {
     }
 };
 const savePrefs = (p: ArbPrefs) => localStorage.setItem(ARB_PREFS_KEY, JSON.stringify(p));
+
+/* ── BPS text input — commits on Enter / blur ── */
+function BpsInput({ value, onChange, presets }: { value: number; onChange: (v: number) => void; presets: number[] }) {
+    const [draft, setDraft] = useState(String(value));
+    const prev = useRef(value);
+
+    // sync draft when external value changes (e.g. preset click)
+    useEffect(() => {
+        if (value !== prev.current) { setDraft(String(value)); prev.current = value; }
+    }, [value]);
+
+    const commit = useCallback(() => {
+        const n = parseFloat(draft);
+        const v = Number.isFinite(n) && n >= 0 ? n : 0;
+        prev.current = v;
+        onChange(v);
+        setDraft(String(v));
+    }, [draft, onChange]);
+
+    return (
+        <>
+            <input
+                type="text"
+                inputMode="decimal"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commit}
+                onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+                className="w-full bg-input border border-border rounded-lg px-2 py-1 text-2xs text-foreground outline-none focus:border-accent"
+            />
+            <div className="flex gap-1 mt-1.5 flex-wrap">
+                {presets.map((v) => (
+                    <button key={v} onClick={() => { prev.current = v; onChange(v); setDraft(String(v)); }}
+                        className={`px-1.5 py-0.5 rounded text-3xs transition-colors ${value === v ? 'bg-accent text-white' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}>
+                        {v}
+                    </button>
+                ))}
+            </div>
+        </>
+    );
+}
 
 /* ── Types ── */
 interface RawBook {
@@ -67,6 +123,7 @@ interface ArbitrageOrderbookProps {
     activeTicker: { pair?: string | null };
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
+    arbColors?: { colorA: string; colorB: string };
 }
 
 /* ── Helper: process one side of a single book ── */
@@ -94,10 +151,18 @@ const ArbitrageOrderbook = ({
     activeTicker,
     onPriceClick,
     onBestPrices,
+    arbColors,
 }: ArbitrageOrderbookProps) => {
+    const colorA = arbColors?.colorA ?? exchangeA.color;
+    const colorB = arbColors?.colorB ?? exchangeB.color;
     const [prefs] = useState(loadPrefs);
     const [denomination, setDenomination] = useState<'BTC' | 'USD'>(prefs.denomination);
     const [updateInterval, setUpdateInterval] = useState(prefs.updateInterval);
+    const [showSizeBg, setShowSizeBg] = useState(prefs.showSizeBg);
+    const [showTotalBg, setShowTotalBg] = useState(prefs.showTotalBg);
+    const [feeBpsA, setFeeBpsA] = useState(prefs.feeBpsA);
+    const [feeBpsB, setFeeBpsB] = useState(prefs.feeBpsB);
+    const [showArbHighlight, setShowArbHighlight] = useState(prefs.showArbHighlight);
     const [precision, setPrecision] = useState<string | null>(null);
     const [isPrecisionOpen, setIsPrecisionOpen] = useState(false);
     const [isGearOpen, setIsGearOpen] = useState(false);
@@ -106,8 +171,8 @@ const ArbitrageOrderbook = ({
     const updateIntervalRef = useRef(0);
 
     useEffect(() => {
-        savePrefs({ denomination, updateInterval });
-    }, [denomination, updateInterval]);
+        savePrefs({ denomination, updateInterval, showSizeBg, showTotalBg, feeBpsA, feeBpsB, showArbHighlight });
+    }, [denomination, updateInterval, showSizeBg, showTotalBg, feeBpsA, feeBpsB, showArbHighlight]);
     useEffect(() => { updateIntervalRef.current = updateInterval; }, [updateInterval]);
 
     /* ── Subscriptions ── */
@@ -261,6 +326,10 @@ const ArbitrageOrderbook = ({
         );
     }, [merged.bestBidA, merged.bestBidB, merged.bestAskA, merged.bestAskB, onBestPrices]);
 
+    /* ── Fee multipliers ── */
+    const feeMultA = 1 + feeBpsA / 10000;
+    const feeMultB = 1 + feeBpsB / 10000;
+
     /* ── Cross spread (%) ── */
     const crossSpread = useMemo(() => {
         const aToB = merged.bestAskA && merged.bestBidB
@@ -299,13 +368,26 @@ const ArbitrageOrderbook = ({
             {/* ── Header ── */}
             <div className="px-3 py-1.5 border-b border-border space-y-1.5">
                 <div className="flex items-center justify-between text-3xs font-bold select-none">
-                    <span className={exchangeA.color}>{exchangeA.name}</span>
+                    <span className={colorA}>{exchangeA.name}</span>
                     <span className="text-muted-foreground">ARB BOOK</span>
-                    <span className={exchangeB.color}>{exchangeB.name}</span>
+                    <span className={colorB}>{exchangeB.name}</span>
                 </div>
 
                 <div className="flex justify-end items-center">
                     <div className="flex items-center gap-3">
+                        {/* Total / Size toggles */}
+                        <div className="flex items-center gap-2 text-3xs font-bold text-muted-foreground uppercase select-none">
+                            <label className="flex items-center gap-1 cursor-pointer group">
+                                <input type="checkbox" checked={showTotalBg} onChange={() => setShowTotalBg(!showTotalBg)} className="sr-only" />
+                                <span className={`w-2 h-2 rounded-sm border transition-colors ${showTotalBg ? 'bg-accent border-accent' : 'border-muted-foreground/40 group-hover:border-muted-foreground'}`} />
+                                <span className={showTotalBg ? 'text-foreground' : ''}>Total</span>
+                            </label>
+                            <label className="flex items-center gap-1 cursor-pointer group">
+                                <input type="checkbox" checked={showSizeBg} onChange={() => setShowSizeBg(!showSizeBg)} className="sr-only" />
+                                <span className={`w-2 h-2 rounded-sm border transition-colors ${showSizeBg ? 'bg-accent border-accent' : 'border-muted-foreground/40 group-hover:border-muted-foreground'}`} />
+                                <span className={showSizeBg ? 'text-foreground' : ''}>Size</span>
+                            </label>
+                        </div>
                         {/* Denomination */}
                         <div className="flex items-center gap-2 text-2xs font-bold cursor-pointer select-none">
                             <span className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-muted-foreground'}`} onClick={() => setDenomination('BTC')}>BTC</span>
@@ -332,25 +414,48 @@ const ArbitrageOrderbook = ({
                         {/* Gear */}
                         <div className="relative">
                             <button onClick={() => setIsGearOpen(!isGearOpen)}
-                                className={`p-0.5 rounded transition-colors ${updateInterval > 0 ? 'text-accent' : 'text-muted-foreground hover:text-foreground'}`} title="Update frequency">
+                                className={`p-0.5 rounded transition-colors ${updateInterval > 0 || feeBpsA > 0 || feeBpsB > 0 || !showArbHighlight ? 'text-accent' : 'text-muted-foreground hover:text-foreground'}`} title="Settings">
                                 <Settings className="w-3 h-3" />
                             </button>
                             {isGearOpen && (
                                 <>
                                     <div className="fixed inset-0 z-40" onClick={() => setIsGearOpen(false)} />
-                                    <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-xl p-2 z-50 w-28">
-                                        <div className="text-3xs text-muted-foreground mb-1">Throttle (ms)</div>
-                                        <input type="number" min={0} max={5000} step={50} value={updateInterval}
-                                            onChange={(e) => setUpdateInterval(Math.max(0, Number(e.target.value)))}
-                                            className="w-full bg-input border border-border rounded-lg px-2 py-1 text-2xs text-foreground outline-none focus:border-accent" />
-                                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                                            {[0, 100, 250, 500, 1000].map((v) => (
-                                                <button key={v} onClick={() => setUpdateInterval(v)}
-                                                    className={`px-1.5 py-0.5 rounded text-3xs transition-colors ${updateInterval === v ? 'bg-accent text-white' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}>
-                                                    {v === 0 ? 'live' : `${v}`}
-                                                </button>
-                                            ))}
+                                    <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-xl p-2 z-50 w-36 space-y-2.5">
+                                        {/* Throttle */}
+                                        <div>
+                                            <div className="text-3xs text-muted-foreground mb-1">Throttle (ms)</div>
+                                            <input type="number" min={0} max={5000} step={50} value={updateInterval}
+                                                onChange={(e) => setUpdateInterval(Math.max(0, Number(e.target.value)))}
+                                                className="w-full bg-input border border-border rounded-lg px-2 py-1 text-2xs text-foreground outline-none focus:border-accent" />
+                                            <div className="flex gap-1 mt-1.5 flex-wrap">
+                                                {[0, 100, 250, 500, 1000].map((v) => (
+                                                    <button key={v} onClick={() => setUpdateInterval(v)}
+                                                        className={`px-1.5 py-0.5 rounded text-3xs transition-colors ${updateInterval === v ? 'bg-accent text-white' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}>
+                                                        {v === 0 ? 'live' : `${v}`}
+                                                    </button>
+                                                ))}
+                                            </div>
                                         </div>
+                                        {/* Arb highlight toggle */}
+                                        <div>
+                                            <label className="flex items-center gap-1.5 cursor-pointer group">
+                                                <input type="checkbox" checked={showArbHighlight} onChange={() => setShowArbHighlight(!showArbHighlight)} className="sr-only" />
+                                                <span className={`w-2.5 h-2.5 rounded-sm border transition-colors ${showArbHighlight ? 'bg-yellow-400 border-yellow-400' : 'border-muted-foreground/40 group-hover:border-muted-foreground'}`} />
+                                                <span className={`text-3xs ${showArbHighlight ? 'text-foreground' : 'text-muted-foreground'}`}>Arb highlight</span>
+                                            </label>
+                                        </div>
+                                        {/* Fee offset A & B */}
+                                        {([
+                                            { label: 'A', color: colorA, val: feeBpsA, set: setFeeBpsA },
+                                            { label: 'B', color: colorB, val: feeBpsB, set: setFeeBpsB },
+                                        ] as const).map((f) => (
+                                            <div key={f.label}>
+                                                <div className="text-3xs text-muted-foreground mb-1">
+                                                    Fee <span className={f.color}>{f.label}</span> (bps)
+                                                </div>
+                                                <BpsInput value={f.val} onChange={f.set} presets={[0, 2, 2.25, 5, 10]} />
+                                            </div>
+                                        ))}
                                     </div>
                                 </>
                             )}
@@ -366,6 +471,13 @@ const ArbitrageOrderbook = ({
                     bookDataB={bookDataB}
                     exchangeA={exchangeA}
                     exchangeB={exchangeB}
+                    colorA={colorA}
+                    colorB={colorB}
+                    showSizeBg={showSizeBg}
+                    showTotalBg={showTotalBg}
+                    showArbHighlight={showArbHighlight}
+                    feeMultA={feeMultA}
+                    feeMultB={feeMultB}
                     formatPrice={formatPrice}
                     formatValue={formatValue}
                     onPriceClick={onPriceClick}
@@ -375,11 +487,11 @@ const ArbitrageOrderbook = ({
 
             {/* ── Spread Card ── */}
             <div className="mx-2 my-1 bg-card border border-border rounded-xl py-1 px-2 grid grid-cols-[1fr_auto_1fr_auto_auto_auto_auto] items-center gap-x-1.5 shrink-0">
-                <span className={`text-2xs font-medium ${exchangeA.color} text-center`} title={`${exchangeA.name} mid price`}>
+                <span className={`text-2xs font-medium ${colorA} text-center`} title={`${exchangeA.name} mid price`}>
                     {merged.midA !== null ? formatPrice(merged.midA) : '-'}
                 </span>
                 <span className="text-muted-foreground text-3xs">←→</span>
-                <span className={`text-2xs font-medium ${exchangeB.color} text-center`} title={`${exchangeB.name} mid price`}>
+                <span className={`text-2xs font-medium ${colorB} text-center`} title={`${exchangeB.name} mid price`}>
                     {merged.midB !== null ? formatPrice(merged.midB) : '-'}
                 </span>
                 <span className="text-muted-foreground text-3xs">|</span>
@@ -398,8 +510,8 @@ const ArbitrageOrderbook = ({
 
             {/* ── Footer ── */}
             <div className="px-3 py-1.5 border-t border-border bg-card space-y-1">
-                <RatioBar label={exchangeA.name} barColor={resolveHex(exchangeA.color)} textColor={exchangeA.color} ratio={ratioA} />
-                <RatioBar label={exchangeB.name} barColor={resolveHex(exchangeB.color)} textColor={exchangeB.color} ratio={ratioB} />
+                <RatioBar label={exchangeA.name} barColor={resolveHex(colorA)} textColor={colorA} ratio={ratioA} />
+                <RatioBar label={exchangeB.name} barColor={resolveHex(colorB)} textColor={colorB} ratio={ratioB} />
             </div>
         </div>
     );
@@ -421,6 +533,13 @@ function SplitView({
     bookDataB,
     exchangeA,
     exchangeB,
+    colorA,
+    colorB,
+    showSizeBg,
+    showTotalBg,
+    showArbHighlight,
+    feeMultA,
+    feeMultB,
     formatPrice,
     formatValue,
     onPriceClick,
@@ -430,20 +549,36 @@ function SplitView({
     bookDataB: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
     exchangeA: ExchangeAccount;
     exchangeB: ExchangeAccount;
+    colorA: string;
+    colorB: string;
+    showSizeBg: boolean;
+    showTotalBg: boolean;
+    showArbHighlight: boolean;
+    feeMultA: number;
+    feeMultB: number;
     formatPrice: (v: number) => string;
     formatValue: (v: number) => string;
     onPriceClick?: (price: number) => void;
     loading: boolean;
 }) {
-    const hasArbAtoB = bookDataA?.bestAsk != null && bookDataB?.bestBid != null && bookDataA.bestAsk < bookDataB.bestBid;
-    const hasArbBtoA = bookDataB?.bestAsk != null && bookDataA?.bestBid != null && bookDataB.bestAsk < bookDataA.bestBid;
+    // A→B: buy A ask (pay feeA), sell B bid (pay feeB)
+    const hasArbAtoB = showArbHighlight && bookDataA?.bestAsk != null && bookDataB?.bestBid != null
+        && bookDataA.bestAsk * feeMultA < bookDataB.bestBid / feeMultB;
+    // B→A: buy B ask (pay feeB), sell A bid (pay feeA)
+    const hasArbBtoA = showArbHighlight && bookDataB?.bestAsk != null && bookDataA?.bestBid != null
+        && bookDataB.bestAsk * feeMultB < bookDataA.bestBid / feeMultA;
 
     return (
         <div className="flex-1 flex gap-px overflow-hidden min-h-0">
             <SplitBookColumn
                 data={bookDataA}
                 exchange={exchangeA}
-                barColor={resolveHex(exchangeA.color)}
+                exchangeColor={colorA}
+                showSizeBg={showSizeBg}
+                showTotalBg={showTotalBg}
+                showArbHighlight={showArbHighlight}
+                thisFeeMult={feeMultA}
+                otherFeeMult={feeMultB}
                 formatPrice={formatPrice}
                 formatValue={formatValue}
                 onPriceClick={onPriceClick}
@@ -465,7 +600,12 @@ function SplitView({
             <SplitBookColumn
                 data={bookDataB}
                 exchange={exchangeB}
-                barColor={resolveHex(exchangeB.color)}
+                exchangeColor={colorB}
+                showSizeBg={showSizeBg}
+                showTotalBg={showTotalBg}
+                showArbHighlight={showArbHighlight}
+                thisFeeMult={feeMultB}
+                otherFeeMult={feeMultA}
                 formatPrice={formatPrice}
                 formatValue={formatValue}
                 onPriceClick={onPriceClick}
@@ -481,7 +621,12 @@ function SplitView({
 function SplitBookColumn({
     data,
     exchange,
-    barColor,
+    exchangeColor,
+    showSizeBg,
+    showTotalBg,
+    showArbHighlight,
+    thisFeeMult,
+    otherFeeMult,
     formatPrice,
     formatValue,
     onPriceClick,
@@ -492,7 +637,12 @@ function SplitBookColumn({
 }: {
     data: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
     exchange: ExchangeAccount;
-    barColor: string;
+    exchangeColor: string;
+    showSizeBg: boolean;
+    showTotalBg: boolean;
+    showArbHighlight: boolean;
+    thisFeeMult: number;
+    otherFeeMult: number;
     formatPrice: (v: number) => string;
     formatValue: (v: number) => string;
     onPriceClick?: (price: number) => void;
@@ -510,14 +660,17 @@ function SplitBookColumn({
         level: { price: number; size: number; total: number },
         side: 'ask' | 'bid',
         maxTotal: number,
+        maxSize: number,
         idx: number,
     ) => {
-        const pctBar = (level.total / maxTotal) * 100;
         const priceColor = side === 'ask' ? 'text-short' : 'text-long';
+        const barBg = side === 'ask' ? 'bg-short' : 'bg-long';
 
-        const isArb = side === 'ask'
-            ? otherBestBid !== null && level.price < otherBestBid
-            : otherBestAsk !== null && level.price > otherBestAsk;
+        // ask: buy here (pay thisFee), sell other bid (pay otherFee)
+        // bid: buy other ask (pay otherFee), sell here (pay thisFee)
+        const isArb = showArbHighlight && (side === 'ask'
+            ? otherBestBid !== null && level.price * thisFeeMult < otherBestBid / otherFeeMult
+            : otherBestAsk !== null && level.price / thisFeeMult > otherBestAsk * otherFeeMult);
 
         const arbTitle = isArb
             ? side === 'ask'
@@ -532,10 +685,18 @@ function SplitBookColumn({
                 onClick={() => onPriceClick?.(level.price)}
                 title={arbTitle}
             >
-                <div
-                    className="absolute inset-y-0 right-0 rounded-l-sm transition-all duration-200"
-                    style={{ width: `${pctBar}%`, backgroundColor: barColor, opacity: 0.12 }}
-                />
+                {showTotalBg && (
+                    <div
+                        className={`absolute right-0 top-0 bottom-0 ${barBg} opacity-[0.15] z-0 rounded-l-sm transition-all duration-300`}
+                        style={{ width: `${(level.total / maxTotal) * 100}%` }}
+                    />
+                )}
+                {showSizeBg && (
+                    <div
+                        className={`absolute right-0 top-0 bottom-0 ${barBg} z-0 rounded-l-sm transition-all duration-300`}
+                        style={{ width: `${(level.size / maxSize) * 100}%`, opacity: 0.1 + (level.size / maxSize) * 0.4 }}
+                    />
+                )}
                 <span className={`${priceColor} text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap`}>
                     {formatPrice(level.price)}
                 </span>
@@ -557,22 +718,22 @@ function SplitBookColumn({
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             {/* Header */}
-            <div className="px-2 py-0.5 text-3xs font-bold select-none border-b border-border flex justify-between">
-                <span className={exchange.color}>{exchange.name}</span>
-                <span className="text-muted-foreground uppercase">Size</span>
+            <div className="grid grid-cols-[1fr_1fr] px-2 py-0.5 text-3xs font-bold select-none border-b border-border text-muted-foreground uppercase">
+                <span className={exchangeColor}>{exchange.name}</span>
+                <span className="text-right">Size</span>
             </div>
 
             {/* Asks */}
             <div className="flex-1 flex flex-col justify-end overflow-hidden">
                 {(loading || !data) && skel(10, 'ask')}
                 {data && [...data.asks.levels].reverse().map((l, i) =>
-                    renderLevel(l, 'ask', data.asks.maxTotal, i)
+                    renderLevel(l, 'ask', data.asks.maxTotal, data.asks.maxSize, i)
                 )}
             </div>
 
             {/* Mid */}
             <div className="px-2 py-0.5 flex items-center justify-between border-y border-border/50 shrink-0">
-                <span className={`text-2xs font-medium ${exchange.color}`}>
+                <span className={`text-2xs font-medium ${exchangeColor}`}>
                     {midPrice !== null ? formatPrice(midPrice) : '-'}
                 </span>
                 <span className="text-3xs text-muted-foreground">
@@ -584,7 +745,7 @@ function SplitBookColumn({
             <div className="flex-1 flex flex-col overflow-hidden">
                 {(loading || !data) && skel(10, 'bid')}
                 {data?.bids.levels.map((l, i) =>
-                    renderLevel(l, 'bid', data.bids.maxTotal, i)
+                    renderLevel(l, 'bid', data.bids.maxTotal, data.bids.maxSize, i)
                 )}
             </div>
         </div>

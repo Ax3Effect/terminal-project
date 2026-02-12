@@ -14,6 +14,17 @@ import {
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 
+const ARB_COLOR_PRESETS: { tw: string; hex: string }[] = [
+    { tw: 'text-emerald-400', hex: '#34d399' },
+    { tw: 'text-sky-400', hex: '#38bdf8' },
+    { tw: 'text-purple-400', hex: '#a78bfa' },
+    { tw: 'text-amber-400', hex: '#fbbf24' },
+    { tw: 'text-rose-400', hex: '#fb7185' },
+    { tw: 'text-cyan-400', hex: '#22d3ee' },
+    { tw: 'text-orange-400', hex: '#fb923c' },
+    { tw: 'text-teal-400', hex: '#2dd4bf' },
+];
+
 interface ExchangeSelectorProps {
     activeExchange: ExchangeAccount;
     setActiveExchange: (exchange: ExchangeAccount) => void;
@@ -24,6 +35,8 @@ interface ExchangeSelectorProps {
     onFundingModeChange?: (enabled: boolean) => void;
     elevated?: boolean;
     onTabModeChange?: (enabled: boolean) => void;
+    arbColors?: { colorA: string; colorB: string };
+    onArbColorsChange?: (colors: { colorA: string; colorB: string }) => void;
 }
 
 const STORAGE_KEY = 'terminal:visibleExchangeIds';
@@ -38,6 +51,8 @@ const ExchangeSelector = ({
     onFundingModeChange,
     elevated,
     onTabModeChange,
+    arbColors,
+    onArbColorsChange,
 }: ExchangeSelectorProps) => {
     const [visibleExchangeIds, setVisibleExchangeIds] = useState<string[]>(() => {
         try {
@@ -205,7 +220,7 @@ const ExchangeSelector = ({
                                 >
                                     {/* Arbitrage A/B badge */}
                                     {arbitrageMode && arbIndex !== -1 && (
-                                        <span className="text-3xs font-bold text-accent-yellow">
+                                        <span className={`text-3xs font-bold ${arbColors ? (arbIndex === 0 ? arbColors.colorA : arbColors.colorB) : 'text-accent-yellow'}`}>
                                             {arbIndex === 0 ? 'A' : 'B'}
                                         </span>
                                     )}
@@ -342,6 +357,45 @@ const ExchangeSelector = ({
                                                     </div>
                                                 </DropdownMenuCheckboxItem>
                                             ))}
+                                        </DropdownMenuGroup>
+                                    </>
+                                )}
+
+                                {/* Arb A/B Colors */}
+                                {arbitrageMode && arbColors && onArbColorsChange && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuLabel className="text-2xs text-accent-yellow uppercase">Arb Colors</DropdownMenuLabel>
+                                            {(['A', 'B'] as const).map((label) => {
+                                                const currentColor = label === 'A' ? arbColors.colorA : arbColors.colorB;
+                                                const currentHex = ARB_COLOR_PRESETS.find(p => p.tw === currentColor)?.hex ?? '#888';
+                                                return (
+                                                    <div key={label} className="px-2 py-1.5">
+                                                        <div className="flex items-center gap-2 mb-1.5">
+                                                            <div className="w-3 h-3 rounded-full border border-border shrink-0" style={{ backgroundColor: currentHex }} />
+                                                            <span className="text-2xs font-bold text-foreground">{label}</span>
+                                                        </div>
+                                                        <div className="flex gap-1 flex-wrap">
+                                                            {ARB_COLOR_PRESETS.map((preset) => (
+                                                                <button
+                                                                    key={preset.tw}
+                                                                    onClick={() => {
+                                                                        onArbColorsChange(
+                                                                            label === 'A'
+                                                                                ? { ...arbColors, colorA: preset.tw }
+                                                                                : { ...arbColors, colorB: preset.tw },
+                                                                        );
+                                                                    }}
+                                                                    className={`w-5 h-5 rounded-full border-2 transition-all hover:scale-110 ${currentColor === preset.tw ? 'border-white scale-110' : 'border-transparent hover:border-white/40'}`}
+                                                                    style={{ backgroundColor: preset.hex }}
+                                                                    title={preset.tw.replace('text-', '').replace('-400', '')}
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
                                         </DropdownMenuGroup>
                                     </>
                                 )}

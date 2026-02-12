@@ -14,6 +14,7 @@ import ArbitrageOrderbook from './trade/ArbitrageOrderbook';
 import ArbitrageOrderForm from './trade/ArbitrageOrderForm';
 import TradeOrderForm from './trade/TradeOrderForm';
 import TradeBalance from './trade/TradeBalance';
+import ArbitrageBalance from './trade/ArbitrageBalance';
 import FundingChart from './trade/FundingChart';
 import ArbChartTabBar from './trade/ArbChartTabBar';
 import type { ArbChartTab } from './trade/ArbChartTabBar';
@@ -75,6 +76,27 @@ const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: str
     return null;
 };
 
+/* ── Arb color presets ── */
+const ARB_COLOR_PRESETS: { tw: string; hex: string }[] = [
+    { tw: 'text-emerald-400', hex: '#34d399' },
+    { tw: 'text-sky-400', hex: '#38bdf8' },
+    { tw: 'text-purple-400', hex: '#a78bfa' },
+    { tw: 'text-amber-400', hex: '#fbbf24' },
+    { tw: 'text-rose-400', hex: '#fb7185' },
+    { tw: 'text-cyan-400', hex: '#22d3ee' },
+    { tw: 'text-orange-400', hex: '#fb923c' },
+    { tw: 'text-teal-400', hex: '#2dd4bf' },
+];
+
+export interface ArbColors {
+    colorA: string; // Tailwind text class
+    colorB: string;
+}
+
+export { ARB_COLOR_PRESETS };
+
+const ARB_COLORS_KEY = 'cent_arb_colors';
+
 const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeDashboardProps) => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -121,6 +143,18 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     const setFundingMode = useCallback((v: boolean) => {
         setFundingModeRaw(v);
         try { localStorage.setItem('cent_funding_mode', String(v)); } catch {}
+    }, []);
+
+    // Arb A/B colors
+    const [arbColors, setArbColorsRaw] = useState<ArbColors | null>(() => {
+        try {
+            const raw = localStorage.getItem(ARB_COLORS_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch { return null; }
+    });
+    const setArbColors = useCallback((colors: ArbColors) => {
+        setArbColorsRaw(colors);
+        try { localStorage.setItem(ARB_COLORS_KEY, JSON.stringify(colors)); } catch {}
     }, []);
 
     // Arb chart tab selector
@@ -235,6 +269,16 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         }
         return map;
     }, [arbitrageMode, arbitrageExchanges, fundingRows]);
+
+    // Effective arb colors (fallback to exchange default colors)
+    const effectiveArbColors = useMemo<ArbColors>(() => {
+        const defaultA = arbitrageExchanges[0]?.color ?? 'text-emerald-400';
+        const defaultB = arbitrageExchanges[1]?.color ?? 'text-purple-400';
+        return {
+            colorA: arbColors?.colorA ?? defaultA,
+            colorB: arbColors?.colorB ?? defaultB,
+        };
+    }, [arbColors, arbitrageExchanges]);
 
     const [activeTicker, setActiveTicker] = useState<TickerRow | null>(() =>
         routePair
@@ -601,6 +645,8 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                     forceMarketSelectorOpen={forceMarketSelectorOpen}
                                     onForceMarketSelectorHandled={() => setForceMarketSelectorOpen(false)}
                                     arbPairWarning={arbPairWarning}
+                                    arbColors={effectiveArbColors}
+                                    onArbColorsChange={setArbColors}
                                 />
                                 {/* Arb chart tab bar — visually attached to chart via negative margin */}
                                 {arbitrageMode && arbitrageExchanges.length === 2 && (
@@ -673,6 +719,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                         activeTicker={safeTicker}
                                         onPriceClick={handleOrderbookPriceClick}
                                         onBestPrices={handleBestPrices}
+                                        arbColors={effectiveArbColors}
                                     />
                                 ) : (
                                     <TradeOrderbook
@@ -720,6 +767,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                 gridLineMoveRef={gridLineMoveRef}
                                 arbitrageMode={arbitrageMode}
                                 arbitrageExchanges={arbitrageExchanges}
+                                arbColors={effectiveArbColors}
                             />
                         </div>
                     </Panel>
@@ -741,6 +789,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                             bestBid={bestPrices.bid}
                             bestAsk={bestPrices.ask}
                             orderbookPrice={orderbookPrice}
+                            arbColors={effectiveArbColors}
                         />
                     ) : (
                         <TradeOrderForm
@@ -758,13 +807,21 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
 
                 {/* Balance - fixed height at bottom */}
                 <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
-                    <TradeBalance
-                        activeExchange={safeExchange}
-                        selectedCredentialId={effectiveCredId}
-                        onCredentialChange={tabMode ? setActiveTabCredentialId : setSelectedCredentialId}
-                        streamConnected={tradingStream.isConnected}
-                        tabMode={tabMode}
-                    />
+                    {arbitrageMode && arbitrageExchanges.length === 2 ? (
+                        <ArbitrageBalance
+                            exchangeA={arbitrageExchanges[0]}
+                            exchangeB={arbitrageExchanges[1]}
+                            arbColors={effectiveArbColors}
+                        />
+                    ) : (
+                        <TradeBalance
+                            activeExchange={safeExchange}
+                            selectedCredentialId={effectiveCredId}
+                            onCredentialChange={tabMode ? setActiveTabCredentialId : setSelectedCredentialId}
+                            streamConnected={tradingStream.isConnected}
+                            tabMode={tabMode}
+                        />
+                    )}
                 </div>
             </div>
         </div>

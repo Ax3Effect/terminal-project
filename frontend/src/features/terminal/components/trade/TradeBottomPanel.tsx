@@ -52,6 +52,7 @@ interface OpenOrder {
     expires: string;
     exchangeLogo?: string;
     exchangeName?: string;
+    exchangeId?: string;
 }
 
 interface OrderHistory {
@@ -136,6 +137,7 @@ interface TradeBottomPanelProps {
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
     arbitrageMode?: boolean;
     arbitrageExchanges?: ExchangeAccount[];
+    arbColors?: { colorA: string; colorB: string };
 }
 
 interface SnapshotBalance {
@@ -295,6 +297,7 @@ const TradeBottomPanel = ({
     gridLineMoveRef,
     arbitrageMode = false,
     arbitrageExchanges = [],
+    arbColors,
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
 
@@ -1222,9 +1225,10 @@ const TradeBottomPanel = ({
                 expires: '-',
                 exchangeLogo: activeExchange.logoFile,
                 exchangeName: activeExchange.name,
+                exchangeId: activeExchange.id,
             };
         });
-    }, [openOrdersQuery.data, activeExchange.logoFile, activeExchange.name]);
+    }, [openOrdersQuery.data, activeExchange.logoFile, activeExchange.name, activeExchange.id]);
 
     // Second exchange open orders (arb mode)
     const arbSecondOpenOrders: OpenOrder[] = useMemo(() => {
@@ -1255,6 +1259,7 @@ const TradeBottomPanel = ({
                 expires: '-',
                 exchangeLogo: arbSecondExchange.logoFile,
                 exchangeName: arbSecondExchange.name,
+                exchangeId: arbSecondExchange.id,
             };
         });
     }, [arbSecondOrdersQuery.data, arbSecondExchange]);
@@ -1380,7 +1385,8 @@ const TradeBottomPanel = ({
                 const bestAsk = orderbook.asks?.[0]?.price || 0;
                 const midPrice = (bestBid && bestAsk) ? (bestBid + bestAsk) / 2 : (bestBid || bestAsk || 0);
 
-                setPrices(prev => ({ ...prev, [pos.market]: midPrice }));
+                const priceKey = pos.exchangeId ? `${pos.exchangeId}:${pos.market}` : pos.market;
+                setPrices(prev => ({ ...prev, [priceKey]: midPrice }));
             });
             subs.push({ exchange: exchangeId, uid });
         });
@@ -1389,6 +1395,8 @@ const TradeBottomPanel = ({
             subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
     }, [activeExchange.id, activeExchange.name, currentData.positions]); // re-sub if exchange changes
+
+    const getPriceKey = (row: Position) => row.exchangeId ? `${row.exchangeId}:${row.market}` : row.market;
 
     // Helper to render dual-row cells (Value + SubValue)
     const renderDualRow = (top: string, bottom: string, bottomClass: string = "text-muted-foreground") => (
@@ -1541,6 +1549,11 @@ const TradeBottomPanel = ({
                     const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';
                     return (
                         <div className="flex items-center gap-1.5 min-w-0">
+                            {arbitrageMode && row.exchangeId && (() => {
+                                const isA = arbitrageExchanges[0]?.id === row.exchangeId;
+                                const badgeColor = arbColors ? (isA ? arbColors.colorA : arbColors.colorB) : 'text-accent-yellow';
+                                return <span className={`text-3xs font-bold shrink-0 ${badgeColor}`}>{isA ? 'A' : 'B'}</span>;
+                            })()}
                             {arbitrageMode && row.exchangeLogo && (
                                 <img src={row.exchangeLogo} alt={row.exchangeName || ''} className="w-4 h-4 rounded-full shrink-0" title={row.exchangeName} />
                             )}
@@ -1577,7 +1590,7 @@ const TradeBottomPanel = ({
                 accessor: 'midPrice',
                 className: 'text-foreground font-medium',
                 render: (row: Position) => {
-                    const price = prices[row.market];
+                    const price = prices[getPriceKey(row)];
                     return price ? price.toFixed(2) : <span className="animate-pulse">Loading...</span>;
                 }
             },
@@ -1586,7 +1599,7 @@ const TradeBottomPanel = ({
                 accessor: 'pnl',
                 sortKey: 'pnl',
                 render: (row: Position) => {
-                    const currentPrice = prices[row.market];
+                    const currentPrice = prices[getPriceKey(row)];
                     const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
                     const absSize = Math.abs(row.sizeValue ?? 0);
 
@@ -1710,6 +1723,11 @@ const TradeBottomPanel = ({
                 className: 'text-foreground font-medium',
                 render: arbitrageMode ? (row: OpenOrder) => (
                     <div className="flex items-center gap-1.5 min-w-0">
+                        {row.exchangeId && (() => {
+                            const isA = arbitrageExchanges[0]?.id === row.exchangeId;
+                            const badgeColor = arbColors ? (isA ? arbColors.colorA : arbColors.colorB) : 'text-accent-yellow';
+                            return <span className={`text-3xs font-bold shrink-0 ${badgeColor}`}>{isA ? 'A' : 'B'}</span>;
+                        })()}
                         {row.exchangeLogo && <img src={row.exchangeLogo} alt={row.exchangeName || ''} className="w-4 h-4 rounded-full shrink-0" title={row.exchangeName} />}
                         <span className="truncate">{row.market}</span>
                     </div>
@@ -1870,7 +1888,7 @@ const TradeBottomPanel = ({
     };
 
     const getPositionPnlValue = (row: Position): number => {
-        const currentPrice = prices[row.market];
+        const currentPrice = prices[getPriceKey(row)];
         const entryPrice = parseFloat(row.entryPrice.replace(/,/g, ''));
         const absSize = Math.abs(row.sizeValue ?? 0);
         if (!currentPrice || isNaN(entryPrice) || !absSize) return 0;

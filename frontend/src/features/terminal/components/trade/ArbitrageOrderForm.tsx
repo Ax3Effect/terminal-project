@@ -19,6 +19,7 @@ interface ArbitrageOrderFormProps {
     bestBid?: number | null;
     bestAsk?: number | null;
     orderbookPrice?: { price: number; ts: number } | null;
+    arbColors?: { colorA: string; colorB: string };
 }
 
 interface ExchangeCredential {
@@ -196,6 +197,7 @@ const ArbitrageOrderForm = ({
     bestBid: _bestBid,
     bestAsk: _bestAsk,
     orderbookPrice,
+    arbColors,
 }: ArbitrageOrderFormProps) => {
     const queryClient = useQueryClient();
     const [, startTransition] = useTransition();
@@ -704,14 +706,14 @@ const ArbitrageOrderForm = ({
 
                         {/* ── Exchange Leg Cards ── */}
                         {[
-                            { ex: exchangeA, cred: credentialA, snapshot: snapshotQueryA.data, balance: balanceA, orderType: orderTypeA, price: priceA, setPrice: setPriceA, label: 'A', result: resultA },
-                            { ex: exchangeB, cred: credentialB, snapshot: snapshotQueryB.data, balance: balanceB, orderType: orderTypeB, price: priceB, setPrice: setPriceB, label: 'B', result: resultB },
-                        ].map(({ ex, cred, balance, orderType: ot, price: p, setPrice: setP, label, result }) => (
+                            { ex: exchangeA, cred: credentialA, snapshot: snapshotQueryA.data, balance: balanceA, orderType: orderTypeA, price: priceA, setPrice: setPriceA, label: 'A', result: resultA, labelColor: arbColors?.colorA ?? exchangeA.color },
+                            { ex: exchangeB, cred: credentialB, snapshot: snapshotQueryB.data, balance: balanceB, orderType: orderTypeB, price: priceB, setPrice: setPriceB, label: 'B', result: resultB, labelColor: arbColors?.colorB ?? exchangeB.color },
+                        ].map(({ ex, cred, balance, orderType: ot, price: p, setPrice: setP, label, result, labelColor }) => (
                             <div key={label} className="bg-secondary/50 rounded-xl p-2.5 space-y-2 border border-border">
                                 {/* Header */}
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-1.5">
-                                        <span className={`text-2xs font-bold ${ex.color}`}>{label}</span>
+                                        <span className={`text-2xs font-bold ${labelColor}`}>{label}</span>
                                         <span className="text-2xs font-medium text-foreground">{ex.name}</span>
                                     </div>
                                     <div className="flex items-center gap-1.5">

@@ -47,6 +47,8 @@ interface TradeHeaderProps {
     forceMarketSelectorOpen?: boolean;
     onForceMarketSelectorHandled?: () => void;
     arbPairWarning?: string | null;
+    arbColors?: { colorA: string; colorB: string };
+    onArbColorsChange?: (colors: { colorA: string; colorB: string }) => void;
 }
 
 const TradeHeader = ({
@@ -83,6 +85,8 @@ const TradeHeader = ({
     forceMarketSelectorOpen,
     onForceMarketSelectorHandled,
     arbPairWarning,
+    arbColors,
+    onArbColorsChange,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -288,6 +292,8 @@ const TradeHeader = ({
                     tabSettings={tabSettings}
                     onTabSettingsChange={onTabSettingsChange}
                     renameTab={renameTab}
+                    arbColors={arbColors}
+                    onArbColorsChange={onArbColorsChange}
                 />
             ) : (
                 <ExchangeSelector
@@ -302,6 +308,8 @@ const TradeHeader = ({
                     onTabModeChange={(enabled) => {
                         if (enabled && onTabModeEnable) onTabModeEnable();
                     }}
+                    arbColors={arbColors}
+                    onArbColorsChange={onArbColorsChange}
                 />
             )}
 
