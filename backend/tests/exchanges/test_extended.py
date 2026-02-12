@@ -9,6 +9,7 @@ import pytest
 from app.exchanges.extended import ExtendedExchangeConnector
 from app.exchanges.types import (
     ExtendedExchangeCredentials,
+    Market,
     OrderRequest,
     OrderSide,
     OrderType,
@@ -46,6 +47,19 @@ def test_apply_size_rules_zero_after_rounding_raises() -> None:
             step=Decimal("0.001"),
             precision=6,
         )
+
+
+def test_apply_price_rules_rounds_by_side() -> None:
+    assert ExtendedExchangeConnector._apply_price_rules(
+        price=Decimal("100.123"),
+        tick_size=Decimal("0.05"),
+        side=OrderSide.BUY,
+    ) == Decimal("100.15")
+    assert ExtendedExchangeConnector._apply_price_rules(
+        price=Decimal("100.123"),
+        tick_size=Decimal("0.05"),
+        side=OrderSide.SELL,
+    ) == Decimal("100.10")
 
 
 class _FakeTradingClient:
@@ -251,3 +265,37 @@ def test_place_order_limit_uses_sdk_place_order() -> None:
     assert placed.id == "limit-order-1"
     assert placed.order_type == OrderType.LIMIT
     assert placed.time_in_force == TimeInForce.GTC
+
+
+def test_place_order_limit_normalizes_price_to_tick_size() -> None:
+    connector, client = _connector_with_fake_client()
+
+    async def _fake_load_markets() -> list[Market]:
+        return [
+            Market(
+                symbol="BTC-USD",
+                base_asset="BTC",
+                quote_asset="USD",
+                tick_size=Decimal("0.1"),
+                lot_size=Decimal("0.001"),
+                raw={},
+            )
+        ]
+
+    connector._load_markets = _fake_load_markets  # type: ignore[method-assign]
+
+    placed = asyncio.run(
+        connector.place_order(
+            OrderRequest(
+                market="BTC-USD",
+                side=OrderSide.SELL,
+                order_type=OrderType.LIMIT,
+                price=Decimal("50010.123456"),
+                size=Decimal("0.02"),
+            )
+        )
+    )
+
+    assert len(client.place_order_calls) == 1
+    assert client.place_order_calls[0]["price"] == Decimal("50010.1")
+    assert placed.price == Decimal("50010.1")

@@ -234,7 +234,17 @@ const requestWithAuth = async <T,>(
     if (!response.ok) {
         throw new Error(`Request failed with ${response.status}`);
     }
-    return response.json() as Promise<T>;
+    const payload = await response.json() as T;
+    if (payload && typeof payload === 'object' && 'ok' in payload) {
+        const maybeResult = payload as { ok?: boolean; reason?: string; detail?: string };
+        if (maybeResult.ok === false) {
+            const reason = maybeResult.detail
+                ?? maybeResult.reason?.replace(/_/g, ' ')
+                ?? 'request failed';
+            throw new Error(reason);
+        }
+    }
+    return payload;
 };
 
 const TradeBottomPanel = ({
@@ -326,6 +336,10 @@ const TradeBottomPanel = ({
     const [strategyError, setStrategyError] = useState<string | null>(null);
     const [closeLoadingId, setCloseLoadingId] = useState<string | null>(null);
     const [marketClosePendingKeys, setMarketClosePendingKeys] = useState<Set<string>>(new Set());
+    const [limitPendingKeys, setLimitPendingKeys] = useState<Set<string>>(new Set());
+    const limitInFlightRef = useRef<Set<string>>(new Set());
+    const [reversePendingKeys, setReversePendingKeys] = useState<Set<string>>(new Set());
+    const reverseInFlightRef = useRef<Set<string>>(new Set());
     const [strategyActionId, setStrategyActionId] = useState<string | null>(null);
     const [reverseConfirm, setReverseConfirm] = useState<{ open: boolean; row: Position | null }>({
         open: false,
@@ -548,10 +562,31 @@ const TradeBottomPanel = ({
 
     const handleCloseLimit = async (row: Position) => {
         if (!credentialId) return;
+        const pendingKey = getPositionPendingKey(row);
+        if (limitInFlightRef.current.has(pendingKey)) return;
+        limitInFlightRef.current.add(pendingKey);
         const size = Math.abs(row.sizeValue ?? 0);
-        if (!size) return;
-        const price = row.markPriceValue ?? toNumber(row.oraclePrice);
-        if (!price) return;
+        if (!size) {
+            limitInFlightRef.current.delete(pendingKey);
+            setCancelError('Position size unavailable');
+            return;
+        }
+        const priceCandidates = [
+            row.markPriceValue,
+            toNumber(row.oraclePrice),
+            toNumber(row.entryPrice),
+        ];
+        const price = priceCandidates.find((value) => Number.isFinite(value) && Number(value) > 0) ?? 0;
+        if (!price || !Number.isFinite(price) || price <= 0) {
+            limitInFlightRef.current.delete(pendingKey);
+            setCancelError('Reference price unavailable for close limit');
+            return;
+        }
+        setLimitPendingKeys((prev) => {
+            const next = new Set(prev);
+            next.add(pendingKey);
+            return next;
+        });
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
@@ -571,14 +606,32 @@ const TradeBottomPanel = ({
             const message = err instanceof Error ? err.message : 'Failed to place close limit';
             setCancelError(message);
         } finally {
+            limitInFlightRef.current.delete(pendingKey);
+            setLimitPendingKeys((prev) => {
+                const next = new Set(prev);
+                next.delete(pendingKey);
+                return next;
+            });
             setCloseLoadingId(null);
         }
     };
 
     const handleReverse = async (row: Position) => {
         if (!credentialId) return;
+        const pendingKey = getPositionPendingKey(row);
+        if (reverseInFlightRef.current.has(pendingKey)) return;
+        reverseInFlightRef.current.add(pendingKey);
         const size = Math.abs(row.sizeValue ?? 0);
-        if (!size) return;
+        if (!size) {
+            reverseInFlightRef.current.delete(pendingKey);
+            setCancelError('Position size unavailable');
+            return;
+        }
+        setReversePendingKeys((prev) => {
+            const next = new Set(prev);
+            next.add(pendingKey);
+            return next;
+        });
         setCloseLoadingId(row.id);
         setCancelError(null);
         try {
@@ -596,7 +649,13 @@ const TradeBottomPanel = ({
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to reverse position';
             setCancelError(message);
+            setReversePendingKeys((prev) => {
+                const next = new Set(prev);
+                next.delete(pendingKey);
+                return next;
+            });
         } finally {
+            reverseInFlightRef.current.delete(pendingKey);
             setCloseLoadingId(null);
         }
     };
@@ -769,7 +828,35 @@ const TradeBottomPanel = ({
     }, [snapshotPositions]);
 
     useEffect(() => {
+        setLimitPendingKeys((prev) => {
+            if (prev.size === 0) return prev;
+            const activeKeys = new Set(snapshotPositions.map((row) => getPositionPendingKey(row)));
+            const next = new Set<string>();
+            prev.forEach((key) => {
+                if (activeKeys.has(key)) next.add(key);
+            });
+            return next.size === prev.size ? prev : next;
+        });
+    }, [snapshotPositions]);
+
+    useEffect(() => {
+        setReversePendingKeys((prev) => {
+            if (prev.size === 0) return prev;
+            const activeKeys = new Set(snapshotPositions.map((row) => getPositionPendingKey(row)));
+            const next = new Set<string>();
+            prev.forEach((key) => {
+                if (activeKeys.has(key)) next.add(key);
+            });
+            return next.size === prev.size ? prev : next;
+        });
+    }, [snapshotPositions]);
+
+    useEffect(() => {
         setMarketClosePendingKeys(new Set());
+        setLimitPendingKeys(new Set());
+        limitInFlightRef.current.clear();
+        setReversePendingKeys(new Set());
+        reverseInFlightRef.current.clear();
     }, [credentialId]);
 
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
@@ -1197,7 +1284,9 @@ const TradeBottomPanel = ({
                 width: 'minmax(220px, 1.9fr)',
                 render: (row: Position) => {
                     const isMarketPending = marketClosePendingKeys.has(getPositionPendingKey(row));
-                    const isBusy = closeLoadingId === row.id || isMarketPending;
+                    const isLimitPending = limitPendingKeys.has(getPositionPendingKey(row));
+                    const isReversePending = reversePendingKeys.has(getPositionPendingKey(row));
+                    const isBusy = closeLoadingId === row.id || isMarketPending || isLimitPending || isReversePending;
                     return (
                         <div className="flex gap-1">
                             <Button
@@ -1205,7 +1294,7 @@ const TradeBottomPanel = ({
                                 disabled={isBusy}
                                 className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                Limit
+                                {isLimitPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Limit'}
                             </Button>
                             <Button
                                 onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
@@ -1219,7 +1308,7 @@ const TradeBottomPanel = ({
                                 disabled={isBusy}
                                 className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                Reverse
+                                {isReversePending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Reverse'}
                             </Button>
                         </div>
                     );
@@ -1725,11 +1814,11 @@ const TradeBottomPanel = ({
                         </Button>
                         <Button
                             className="h-8 text-xs bg-short text-black hover:bg-short/80"
-                            onClick={async () => {
-                                if (reverseConfirm.row) {
-                                    await handleReverse(reverseConfirm.row);
-                                }
+                            onClick={() => {
+                                const row = reverseConfirm.row;
                                 setReverseConfirm({ open: false, row: null });
+                                if (!row) return;
+                                void handleReverse(row);
                             }}
                         >
                             Reverse

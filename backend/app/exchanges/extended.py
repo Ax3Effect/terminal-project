@@ -189,6 +189,19 @@ class ExtendedExchangeConnector(ExchangeConnector):
         return adjusted
 
     @classmethod
+    def _apply_price_rules(
+        cls,
+        *,
+        price: Decimal,
+        tick_size: Decimal | None,
+        side: OrderSide,
+    ) -> Decimal:
+        adjusted = cls._round_by_side(price, tick_size, side=side)
+        if adjusted <= 0:
+            raise ValueError("Order price is too small")
+        return adjusted
+
+    @classmethod
     def _is_retryable_market_reject(cls, exc: Exception) -> bool:
         return cls.MARKET_IOC_RETRYABLE_ERROR in str(exc).lower()
 
@@ -655,6 +668,12 @@ class ExtendedExchangeConnector(ExchangeConnector):
             if settings.MM_BOT_DEBUG:
                 logger.exception("x10.place_order size normalization failed")
         tick_size = market_info.tick_size if market_info else None
+        if order.order_type != OrderType.MARKET:
+            order_price = self._apply_price_rules(
+                price=order_price,
+                tick_size=tick_size,
+                side=order.side,
+            )
         try:
             amount = normalized_size
             if order.order_type == OrderType.MARKET:
