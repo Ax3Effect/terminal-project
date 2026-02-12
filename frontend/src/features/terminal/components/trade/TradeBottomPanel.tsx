@@ -200,6 +200,20 @@ interface BackendFill {
     timestamp?: string | null;
 }
 
+interface CloseConfirmState {
+    open: boolean;
+    row: Position | null;
+    mode: 'market' | 'limit';
+    limitPrice: string;
+}
+
+const getInitialCloseConfirmState = (): CloseConfirmState => ({
+    open: false,
+    row: null,
+    mode: 'market',
+    limitPrice: '',
+});
+
 const fetchWithAuth = async <T,>(path: string): Promise<T> => {
     const token =
         typeof OpenAPI.TOKEN === 'function'
@@ -354,15 +368,7 @@ const TradeBottomPanel = ({
         open: false,
         row: null,
     });
-    const [closeConfirm, setCloseConfirm] = useState<{
-        open: boolean;
-        row: Position | null;
-        mode: 'market' | 'limit';
-    }>({
-        open: false,
-        row: null,
-        mode: 'market',
-    });
+    const [closeConfirm, setCloseConfirm] = useState<CloseConfirmState>(getInitialCloseConfirmState);
 
     // TP/SL Modal State
     const [tpSlModal, setTpSlModal] = useState<{
@@ -531,6 +537,12 @@ const TradeBottomPanel = ({
         return formatAdaptivePrice(parsed);
     };
 
+    const formatLimitPriceInputValue = (value: number): string => {
+        if (!Number.isFinite(value) || value <= 0) return '';
+        // Reuse adaptive price formatting, then strip separators for editable input.
+        return formatAdaptivePrice(value).replace(/,/g, '');
+    };
+
     const roundUpToTwoDecimals = (value: number): number => {
         if (!Number.isFinite(value)) return 0;
         return value >= 0 ? Math.ceil(value * 100) / 100 : Math.floor(value * 100) / 100;
@@ -554,6 +566,19 @@ const TradeBottomPanel = ({
 
     const getPositionPendingKey = (row: Pick<Position, 'market' | 'side'>): string =>
         `${row.market}:${row.side ?? 'long'}`;
+
+    const getCloseLimitReferencePrice = (row: Position): number | null => {
+        const priceCandidates = [
+            row.markPriceValue,
+            toNumber(row.oraclePrice),
+            toNumber(row.entryPrice),
+        ];
+        const price = priceCandidates.find((value) => Number.isFinite(value) && Number(value) > 0);
+        if (!price || !Number.isFinite(price) || price <= 0) {
+            return null;
+        }
+        return price;
+    };
 
     const handleCloseMarket = async (row: Position) => {
         if (!credentialId) return;
@@ -592,7 +617,7 @@ const TradeBottomPanel = ({
         }
     };
 
-    const handleCloseLimit = async (row: Position) => {
+    const handleCloseLimit = async (row: Position, explicitPrice?: number) => {
         if (!credentialId) return;
         const pendingKey = getPositionPendingKey(row);
         if (limitInFlightRef.current.has(pendingKey)) return;
@@ -603,12 +628,8 @@ const TradeBottomPanel = ({
             setCancelError('Position size unavailable');
             return;
         }
-        const priceCandidates = [
-            row.markPriceValue,
-            toNumber(row.oraclePrice),
-            toNumber(row.entryPrice),
-        ];
-        const price = priceCandidates.find((value) => Number.isFinite(value) && Number(value) > 0) ?? 0;
+        const fallbackPrice = getCloseLimitReferencePrice(row) ?? 0;
+        const price = explicitPrice && Number.isFinite(explicitPrice) && explicitPrice > 0 ? explicitPrice : fallbackPrice;
         if (!price || !Number.isFinite(price) || price <= 0) {
             limitInFlightRef.current.delete(pendingKey);
             setCancelError('Reference price unavailable for close limit');
@@ -1430,14 +1451,31 @@ const TradeBottomPanel = ({
                     return (
                         <div className="flex gap-1">
                             <Button
-                                onClick={() => setCloseConfirm({ open: true, row, mode: 'limit' })}
+                                onClick={() => {
+                                    const defaultPrice = getCloseLimitReferencePrice(row);
+                                    setCancelError(null);
+                                    setCloseConfirm({
+                                        open: true,
+                                        row,
+                                        mode: 'limit',
+                                        limitPrice: defaultPrice ? formatLimitPriceInputValue(defaultPrice) : '',
+                                    });
+                                }}
                                 disabled={isBusy}
                                 className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {isLimitPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Limit'}
                             </Button>
                             <Button
-                                onClick={() => setCloseConfirm({ open: true, row, mode: 'market' })}
+                                onClick={() => {
+                                    setCancelError(null);
+                                    setCloseConfirm({
+                                        open: true,
+                                        row,
+                                        mode: 'market',
+                                        limitPrice: '',
+                                    });
+                                }}
                                 disabled={isBusy}
                                 className="h-7 px-1.5 py-1 bg-accent hover:bg-accent rounded-lg text-2xs text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
@@ -1869,7 +1907,7 @@ const TradeBottomPanel = ({
             {/* Close Position Confirmation */}
             <Dialog
                 open={closeConfirm.open}
-                onOpenChange={(open) => !open && setCloseConfirm({ open: false, row: null, mode: 'market' })}
+                onOpenChange={(open) => !open && setCloseConfirm(getInitialCloseConfirmState())}
             >
                 <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
                     <DialogHeader>
@@ -1885,11 +1923,28 @@ const TradeBottomPanel = ({
                     <div className="text-2xs text-muted-foreground">
                         This will submit a reduce-only {closeConfirm.mode} close for the full position size.
                     </div>
+                    {closeConfirm.mode === 'limit' && (
+                        <div className="space-y-1.5">
+                            <label className="text-2xs text-muted-foreground">Limit Price</label>
+                            <Input
+                                value={closeConfirm.limitPrice}
+                                onChange={(event) =>
+                                    setCloseConfirm((prev) => ({
+                                        ...prev,
+                                        limitPrice: event.target.value,
+                                    }))
+                                }
+                                placeholder="Enter limit price"
+                                className="h-8 text-xs bg-input border-border text-foreground"
+                                inputMode="decimal"
+                            />
+                        </div>
+                    )}
                     <div className="flex justify-end gap-2 pt-3">
                         <Button
                             variant="secondary"
                             className="h-8 text-xs bg-input text-muted-foreground hover:text-white hover:bg-accent"
-                            onClick={() => setCloseConfirm({ open: false, row: null, mode: 'market' })}
+                            onClick={() => setCloseConfirm(getInitialCloseConfirmState())}
                         >
                             Cancel
                         </Button>
@@ -1898,12 +1953,18 @@ const TradeBottomPanel = ({
                             onClick={() => {
                                 const row = closeConfirm.row;
                                 const mode = closeConfirm.mode;
-                                setCloseConfirm({ open: false, row: null, mode: 'market' });
                                 if (!row) return;
                                 if (mode === 'market') {
+                                    setCloseConfirm(getInitialCloseConfirmState());
                                     void handleCloseMarket(row);
                                 } else {
-                                    void handleCloseLimit(row);
+                                    const price = Number(closeConfirm.limitPrice.trim().replace(/,/g, ''));
+                                    if (!Number.isFinite(price) || price <= 0) {
+                                        setCancelError('Enter a valid limit price');
+                                        return;
+                                    }
+                                    setCloseConfirm(getInitialCloseConfirmState());
+                                    void handleCloseLimit(row, price);
                                 }
                             }}
                         >
