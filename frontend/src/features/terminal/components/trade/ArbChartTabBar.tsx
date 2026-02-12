@@ -36,11 +36,15 @@ const ArbChartTabBar = ({ activeTab, onTabChange, exchangeA, exchangeB }: ArbCha
                             }`}
                         >
                             {exchange && (
-                                <img
-                                    src={exchange.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
-                                    alt={exchange.name}
-                                    className="w-3 h-3 object-contain"
-                                />
+                                exchange.logoFile ? (
+                                    <img
+                                        src={exchange.logoFile}
+                                        alt={exchange.name}
+                                        className="w-3 h-3 object-contain"
+                                    />
+                                ) : (
+                                    <div className="w-3 h-3 rounded-sm bg-muted" />
+                                )
                             )}
                             {tab.label}
                         </button>

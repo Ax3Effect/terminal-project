@@ -98,7 +98,6 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                 balance: '$0.00',
                 apiKey: null,
                 bias: undefined,
-                logoFile: '/exchanges/ExtendedTerminalLogoMini.png',
             };
         }
         const savedId = localStorage.getItem('cent_active_exchange');
@@ -176,7 +175,20 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     // Derive effective exchange from tab when tabMode is on
     const tabDerivedExchange = useMemo(() => {
         if (!tabMode || !tabExchangeId) return null;
-        return exchangeAccounts.find((e) => e.id === tabExchangeId) ?? null;
+        return exchangeAccounts.find((e) => e.id === tabExchangeId) ?? {
+            id: tabExchangeId,
+            name: tabExchangeId,
+            status: 'disconnected' as const,
+            equity: 0,
+            uPnl: 0,
+            rPnl: 0,
+            pointsLabel: '',
+            pointsValue: '',
+            color: 'text-muted-foreground',
+            balance: '$0.00',
+            apiKey: null,
+            bias: undefined,
+        };
     }, [tabMode, tabExchangeId, exchangeAccounts]);
 
     const effectiveExchange = tabMode ? tabDerivedExchange : activeExchange;
@@ -447,7 +459,6 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         balance: '$0.00',
         apiKey: null,
         bias: undefined,
-        logoFile: '/exchanges/ExtendedTerminalLogoMini.png',
     }), []);
 
     const fallbackTicker = useMemo<TickerRow>(() => ({

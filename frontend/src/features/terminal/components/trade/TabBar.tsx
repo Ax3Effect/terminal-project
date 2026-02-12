@@ -345,11 +345,15 @@ const TabBar = ({
                                     {arbIdx === 0 ? 'A' : 'B'}
                                 </span>
                             )}
-                            <img
-                                src={ex?.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
-                                alt={tab.label}
-                                className={`w-4 h-4 object-contain transition-opacity ${highlighted ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
-                            />
+                            {ex?.logoFile ? (
+                                <img
+                                    src={ex.logoFile}
+                                    alt={tab.label}
+                                    className={`w-4 h-4 object-contain transition-opacity ${highlighted ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`}
+                                />
+                            ) : (
+                                <div className={`w-4 h-4 rounded-sm bg-muted transition-opacity ${highlighted ? 'opacity-100' : 'opacity-60 group-hover/tab:opacity-100'}`} />
+                            )}
                             {editingTabId === tab.id ? (
                                 <input
                                     ref={editInputRef}
@@ -438,11 +442,15 @@ const TabBar = ({
                                         onClick={() => handleExchangeSelect(ex.id)}
                                         className="w-full flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-accent transition-colors"
                                     >
-                                        <img
-                                            src={ex.logoFile || '/exchanges/ExtendedTerminalLogoMini.png'}
-                                            alt={ex.name}
-                                            className="w-4 h-4 object-contain"
-                                        />
+                                        {ex.logoFile ? (
+                                            <img
+                                                src={ex.logoFile}
+                                                alt={ex.name}
+                                                className="w-4 h-4 object-contain"
+                                            />
+                                        ) : (
+                                            <div className="w-4 h-4 rounded-sm bg-muted" />
+                                        )}
                                         <span className="font-medium">{ex.name}</span>
                                         {ex.status === 'connected' && (
                                             <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_rgba(34,197,94,0.5)] ml-auto" />
