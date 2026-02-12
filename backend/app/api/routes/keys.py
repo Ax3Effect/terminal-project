@@ -49,7 +49,7 @@ def _get_or_create_exchange(session: SessionDep, slug: str) -> Exchange:
 
 
 @router.get("", response_model=list[ExchangeCredentialPublic])
-def list_credentials(
+async def list_credentials(
     session: SessionDep, current_user: CurrentPrivyUser
 ) -> list[ExchangeCredentialPublic]:
     statement = (
@@ -60,6 +60,17 @@ def list_credentials(
     results = session.exec(statement).all()
     response: list[ExchangeCredentialPublic] = []
     for credential, exchange in results:
+        # Backfill stale/null validation state so /keys does not stay "Pending"
+        # when credentials are already working in active trading flows.
+        raw_status = (credential.validation_status or "").strip().lower()
+        if not raw_status or raw_status == "pending":
+            try:
+                await validate_with_mm(str(credential.id))
+                session.refresh(credential)
+            except MmBotError:
+                # Keep existing pending state when validator service is temporarily unavailable.
+                pass
+
         decrypted_key = decrypt_secret(credential.api_key_encrypted)
         response.append(
             ExchangeCredentialPublic(
