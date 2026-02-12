@@ -165,6 +165,13 @@ interface TradesResponse {
     reason?: string;
 }
 
+interface MarketsResponse {
+    items?: Array<{
+        symbol: string;
+        raw?: Record<string, unknown>;
+    }>;
+}
+
 interface BackendOrder {
     id: string;
     market: string;
@@ -489,12 +496,27 @@ const TradeBottomPanel = ({
         refetchInterval: 30_000,
     });
 
+    const marketsQuery = useQuery<MarketsResponse, Error>({
+        queryKey: ['terminal', 'markets', activeExchange.id],
+        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
+        enabled: Boolean(activeExchange.id),
+        staleTime: 60_000,
+    });
+
     const toNumber = (value: number | string | null | undefined): number => {
         if (value === undefined || value === null) return 0;
         if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
         return Number.isFinite(parsed) ? parsed : 0;
+    };
+
+    const parseNumberSafe = (value: number | string | null | undefined): number | null => {
+        if (value === undefined || value === null) return null;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+        const cleaned = value.replace(/[$,]/g, '');
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : null;
     };
 
     const formatAmount = (value: number, decimals: number) =>
@@ -513,6 +535,9 @@ const TradeBottomPanel = ({
         if (!Number.isFinite(value)) return 0;
         return value >= 0 ? Math.ceil(value * 100) / 100 : Math.floor(value * 100) / 100;
     };
+
+    const normalizeSymbolKey = (value: string): string =>
+        value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
 
     const parseSymbol = (market: string) => {
         if (!market) return 'USD';
@@ -744,7 +769,66 @@ const TradeBottomPanel = ({
 
     const mappedSnapshotPositions: Position[] | null = useMemo(() => {
         if (!snapshotQuery.data?.ok) return null;
-        return (snapshotQuery.data.positions || []).map((pos, idx) => {
+        const isEthereal = activeExchange.id === 'ethereal';
+        const marketItems = marketsQuery.data?.items || [];
+        const riskByMarket = new Map<string, { maxLeverage: number | null }>();
+
+        marketItems.forEach((item) => {
+            const raw = (item.raw || {}) as Record<string, unknown>;
+            const trading =
+                (raw.trading_config as Record<string, unknown> | undefined) ||
+                (raw.tradingConfig as Record<string, unknown> | undefined) ||
+                {};
+            const maxLeverage =
+                parseNumberSafe(
+                    (raw.max_leverage as string | number | undefined) ??
+                    (raw.maxLeverage as string | number | undefined) ??
+                    (raw.maxLeverageInitial as string | number | undefined) ??
+                    (trading.max_leverage as string | number | undefined) ??
+                    (trading.maxLeverage as string | number | undefined) ??
+                    undefined,
+                ) ?? null;
+            const candidates = [
+                item.symbol,
+                raw.display_ticker as string | undefined,
+                raw.displayTicker as string | undefined,
+                raw.ticker as string | undefined,
+                raw.product_id as string | undefined,
+                raw.productId as string | undefined,
+            ];
+            candidates.forEach((candidate) => {
+                if (!candidate || typeof candidate !== 'string') return;
+                riskByMarket.set(normalizeSymbolKey(candidate), {
+                    maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
+                });
+            });
+        });
+
+        const snapshotPositions = snapshotQuery.data.positions || [];
+        const totalBalance = (snapshotQuery.data.balances || []).reduce(
+            (acc, bal) => acc + toNumber(bal.total),
+            0,
+        );
+        const totalUnrealized = snapshotPositions.reduce(
+            (acc, pos) => acc + toNumber(pos.unrealized_pnl),
+            0,
+        );
+        const notionalByIndex = snapshotPositions.map((pos) => {
+            const sizeAbs = Math.abs(toNumber(pos.size));
+            const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
+            return sizeAbs * markPrice;
+        });
+        const mmrByIndex = snapshotPositions.map((pos) => {
+            const risk = riskByMarket.get(normalizeSymbolKey(pos.market));
+            const maxLeverage = risk?.maxLeverage ?? null;
+            return maxLeverage && maxLeverage > 0 ? 1 / (2 * maxLeverage) : 0.005;
+        });
+        const mmByIndex = snapshotPositions.map(
+            (_, idx) => (isEthereal ? notionalByIndex[idx] * mmrByIndex[idx] : 0),
+        );
+        const totalMM = mmByIndex.reduce((acc, value) => acc + value, 0);
+
+        return snapshotPositions.map((pos, idx) => {
             const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
             const size = toNumber(pos.size);
             const notional = size * markPrice;
@@ -778,14 +862,40 @@ const TradeBottomPanel = ({
                 : size < 0
                     ? 'short'
                     : 'long';
+            const mmr = mmrByIndex[idx];
+            const mmValue = isEthereal ? mmByIndex[idx] : null;
+            const entry = toNumber(pos.entry_price);
+            const sizeAbs = Math.abs(size);
+            const upnlOthers = totalUnrealized - pnlValue;
+            const mmOthers = totalMM - mmByIndex[idx];
+            const balanceAdjustedOthers = totalBalance + upnlOthers;
+            const liqComputed =
+                isEthereal &&
+                entry > 0 &&
+                sizeAbs > 0
+                    ? (side === 'long'
+                        ? (
+                            (mmOthers - balanceAdjustedOthers + sizeAbs * entry) /
+                            (sizeAbs * (1 - mmr))
+                        )
+                        : (
+                            (balanceAdjustedOthers + sizeAbs * entry - mmOthers) /
+                            (sizeAbs * (1 + mmr))
+                        ))
+                    : null;
+            const liqForDisplay =
+                toNumber(pos.liquidation_price) > 0
+                    ? pos.liquidation_price
+                    : (liqComputed && Number.isFinite(liqComputed) && liqComputed > 0
+                        ? liqComputed
+                        : undefined);
             // Leverage: use backend value if available, otherwise estimate from entry/liq price
             let leverage: string = '-';
             const backendLev = toNumber(pos.leverage);
             if (backendLev > 0) {
                 leverage = `${backendLev.toFixed(1)}x`;
             } else {
-                const entry = toNumber(pos.entry_price);
-                const liq = toNumber(pos.liquidation_price);
+                const liq = toNumber(liqForDisplay);
                 if (entry > 0 && liq > 0) {
                     const diff = side === 'long' ? entry - liq : liq - entry;
                     if (diff > 0) {
@@ -812,16 +922,16 @@ const TradeBottomPanel = ({
                     percent: `${isPositive ? '+' : ''}${pnlPercent.toFixed(2)}%`,
                     isPositive,
                 },
-                liqPrice: formatPrice(pos.liquidation_price),
+                liqPrice: formatPrice(liqForDisplay),
                 funding:
                     fundingValue === null
                         ? '-'
                         : `${fundingValue >= 0 ? '+' : ''}${formatAmount(fundingValue, 2)}`,
-                mm: '-',
+                mm: mmValue && mmValue > 0 ? `$${formatAmount(mmValue, 2)}` : '-',
                 tpSl: null,
             };
         });
-    }, [snapshotQuery.data]);
+    }, [snapshotQuery.data, activeExchange.id, marketsQuery.data]);
 
     // Keep last known-good positions per credential to avoid UI flicker when credentialId
     // or snapshot briefly goes unavailable (e.g. transient auth/network).
