@@ -347,7 +347,11 @@ const Keys = () => {
     };
 
     const getTotalBalance = (creds: ExchangeCredential[]) => {
-        return creds.reduce((sum, c) => sum + (c.balance || 0), 0);
+        const known = creds
+            .map((c) => c.balance)
+            .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+        if (!known.length) return undefined;
+        return known.reduce((sum, value) => sum + value, 0);
     };
 
     const getValidationMeta = (cred: ExchangeCredential) => {

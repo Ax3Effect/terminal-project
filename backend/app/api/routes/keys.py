@@ -1,12 +1,16 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
-from app.bots.mm_client import MmBotError, validate_credential as validate_with_mm
+from app.bots.mm_client import (
+    MmBotError,
+    get_account_snapshot as snapshot_with_mm,
+    validate_credential as validate_with_mm,
+)
 from app.core.encryption import decrypt_secret, encrypt_secret
 from app.exchanges.catalog import get_exchange_seed
 from app.models import (
@@ -20,6 +24,12 @@ from app.models import (
 
 router = APIRouter(prefix="/keys", tags=["keys"])
 
+_KEY_HYDRATION_CACHE_TTL = timedelta(seconds=60)
+_KEY_HYDRATION_CACHE: dict[
+    uuid.UUID,
+    tuple[datetime, tuple[object, object, object, object], dict[str, Any]],
+] = {}
+
 
 def _mask_secret(value: str | None) -> str | None:
     if not value:
@@ -27,6 +37,87 @@ def _mask_secret(value: str | None) -> str | None:
     if len(value) <= 8:
         return "*" * len(value)
     return f"{value[:4]}...{value[-4:]}"
+
+
+def _to_float(value: object) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _cache_stamp(credential: ExchangeCredential) -> tuple[object, object, object, object]:
+    return (
+        credential.updated_at,
+        credential.last_validated_at,
+        credential.validation_status,
+        credential.validation_error,
+    )
+
+
+def _cache_get(credential: ExchangeCredential) -> dict[str, Any] | None:
+    cached = _KEY_HYDRATION_CACHE.get(credential.id)
+    if not cached:
+        return None
+    cached_at, stamp, payload = cached
+    now = datetime.now(timezone.utc)
+    if now - cached_at >= _KEY_HYDRATION_CACHE_TTL:
+        _KEY_HYDRATION_CACHE.pop(credential.id, None)
+        return None
+    if stamp != _cache_stamp(credential):
+        _KEY_HYDRATION_CACHE.pop(credential.id, None)
+        return None
+    return payload
+
+
+def _cache_set(credential: ExchangeCredential, payload: dict[str, Any]) -> None:
+    _KEY_HYDRATION_CACHE[credential.id] = (
+        datetime.now(timezone.utc),
+        _cache_stamp(credential),
+        payload,
+    )
+
+
+def _cache_invalidate(credential_id: uuid.UUID) -> None:
+    _KEY_HYDRATION_CACHE.pop(credential_id, None)
+
+
+async def _hydrate_credential_state(
+    session: SessionDep, credential: ExchangeCredential
+) -> dict[str, Any]:
+    cached = _cache_get(credential)
+    if cached is not None:
+        return cached
+
+    raw_status = (credential.validation_status or "").strip().lower()
+    if not raw_status or raw_status == "pending":
+        try:
+            await validate_with_mm(str(credential.id))
+            session.refresh(credential)
+        except MmBotError:
+            pass
+
+    balance: float | None = None
+    raw_status = (credential.validation_status or "").strip().lower()
+    if raw_status == "valid":
+        try:
+            snapshot = await snapshot_with_mm(str(credential.id))
+        except MmBotError:
+            snapshot = None
+        if snapshot and snapshot.get("ok"):
+            balances = snapshot.get("balances", [])
+            balance = sum(
+                _to_float(item.get("total")) for item in balances if isinstance(item, dict)
+            )
+
+    payload = {
+        "balance": balance,
+        "validation_status": credential.validation_status,
+        "validation_error": credential.validation_error,
+        "last_validated_at": credential.last_validated_at,
+    }
+    _cache_set(credential, payload)
+    return payload
 
 
 def _get_or_create_exchange(session: SessionDep, slug: str) -> Exchange:
@@ -60,16 +151,7 @@ async def list_credentials(
     results = session.exec(statement).all()
     response: list[ExchangeCredentialPublic] = []
     for credential, exchange in results:
-        # Backfill stale/null validation state so /keys does not stay "Pending"
-        # when credentials are already working in active trading flows.
-        raw_status = (credential.validation_status or "").strip().lower()
-        if not raw_status or raw_status == "pending":
-            try:
-                await validate_with_mm(str(credential.id))
-                session.refresh(credential)
-            except MmBotError:
-                # Keep existing pending state when validator service is temporarily unavailable.
-                pass
+        hydrated = await _hydrate_credential_state(session, credential)
 
         decrypted_key = decrypt_secret(credential.api_key_encrypted)
         response.append(
@@ -79,9 +161,10 @@ async def list_credentials(
                 exchange_slug=exchange.slug,
                 label=credential.label,
                 api_key_hint=_mask_secret(decrypted_key),
-                last_validated_at=credential.last_validated_at,
-                validation_status=credential.validation_status,
-                validation_error=credential.validation_error,
+                balance=hydrated["balance"],
+                last_validated_at=hydrated["last_validated_at"],
+                validation_status=hydrated["validation_status"],
+                validation_error=hydrated["validation_error"],
                 created_at=credential.created_at,
             )
         )
@@ -119,6 +202,7 @@ def create_credential(
     session.add(credential)
     session.commit()
     session.refresh(credential)
+    _cache_invalidate(credential.id)
     return ExchangeCredentialPublic(
         id=credential.id,
         exchange_id=exchange.id,
@@ -143,6 +227,7 @@ def delete_credential(
         raise HTTPException(status_code=404, detail="Credential not found")
     if credential.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not enough permissions")
+    _cache_invalidate(credential.id)
     session.delete(credential)
     session.commit()
     return Message(message="Credential deleted")
@@ -220,6 +305,7 @@ async def validate_credential(
     session.add(credential)
     session.commit()
     session.refresh(credential)
+    _cache_invalidate(credential.id)
     return {
         "ok": ok,
         "missing": [],
@@ -257,6 +343,7 @@ def update_credential(
     session.add(credential)
     session.commit()
     session.refresh(credential)
+    _cache_invalidate(credential.id)
     return ExchangeCredentialPublic(
         id=credential.id,
         exchange_id=credential.exchange_id,

@@ -248,6 +248,7 @@ class ExchangeCredentialPublic(SQLModel):
     exchange_slug: str
     label: str | None
     api_key_hint: str | None
+    balance: float | None = None
     last_validated_at: datetime | None
     validation_status: str | None
     validation_error: str | None
