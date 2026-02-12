@@ -622,7 +622,9 @@ const TradeOrderForm = ({
 
         setIsSubmitting(true);
         try {
-            const isExtendedExchange = activeExchange.id === 'extended';
+            const exchangeIdNormalized = String(activeExchange.id ?? '').toLowerCase();
+            const isExtendedExchange = exchangeIdNormalized === 'extended';
+            const isEtherealExchange = exchangeIdNormalized === 'ethereal';
             const entryPayload: Record<string, unknown> = {
                 market,
                 side,
@@ -673,9 +675,9 @@ const TradeOrderForm = ({
                 if (tpSlEnabled && !isExtendedExchange) {
                     const closeSide = side === 'buy' ? 'sell' : 'buy';
                     const bracketOrders = [
-                        tpValue !== null ? { label: 'take profit', price: tpValue } : null,
-                        slValue !== null ? { label: 'stop loss', price: slValue } : null,
-                    ].filter((item): item is { label: string; price: number } => item !== null);
+                        tpValue !== null ? { kind: 'tp' as const, label: 'take profit', price: tpValue } : null,
+                        slValue !== null ? { kind: 'sl' as const, label: 'stop loss', price: slValue } : null,
+                    ].filter((item): item is { kind: 'tp' | 'sl'; label: string; price: number } => item !== null);
 
                     for (const bracket of bracketOrders) {
                         const maxAttempts = 6;
@@ -687,16 +689,26 @@ const TradeOrderForm = ({
                                     `/api/v1/accounts/${selectedCredentialId}/orders`,
                                     {
                                         method: 'POST',
-                                        body: {
-                                            market,
-                                            side: closeSide,
-                                            order_type: 'limit',
-                                            price: bracket.price,
-                                            size: bracketSize,
-                                            time_in_force: 'gtc',
-                                            post_only: false,
-                                            reduce_only: true,
-                                        },
+                                        body: isEtherealExchange
+                                            ? {
+                                                market,
+                                                side: closeSide,
+                                                order_type: 'market',
+                                                size: bracketSize,
+                                                reduce_only: true,
+                                                stop_price: bracket.price,
+                                                stop_type: bracket.kind === 'tp' ? 0 : 1,
+                                            }
+                                            : {
+                                                market,
+                                                side: closeSide,
+                                                order_type: 'limit',
+                                                price: bracket.price,
+                                                size: bracketSize,
+                                                time_in_force: 'gtc',
+                                                post_only: false,
+                                                reduce_only: true,
+                                            },
                                     },
                                 );
                                 if (bracketResponse.ok) {
@@ -736,6 +748,10 @@ const TradeOrderForm = ({
                     response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.';
                 if (tpSlEnabled && isExtendedExchange) {
                     setSubmitSuccess(`${baseSuccess} TP/SL submitted.`);
+                } else if (tpSlEnabled && isEtherealExchange && bracketPlacedCount > 0 && bracketErrors.length === 0) {
+                    setSubmitSuccess(`${baseSuccess} TP/SL stop orders submitted.`);
+                } else if (tpSlEnabled && isEtherealExchange && bracketPlacedCount > 0 && bracketErrors.length > 0) {
+                    setSubmitSuccess(`${baseSuccess} TP/SL stop orders partially submitted.`);
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {

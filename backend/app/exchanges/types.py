@@ -68,6 +68,35 @@ class TpSlType(str, Enum):
         return None
 
 
+class StopType(int, Enum):
+    TAKE_PROFIT = 0
+    STOP_LOSS = 1
+
+    @classmethod
+    def _missing_(cls, value: object) -> "StopType | None":
+        if isinstance(value, str):
+            lowered = value.strip().lower().replace("-", "_")
+            aliases = {
+                "0": cls.TAKE_PROFIT,
+                "take_profit": cls.TAKE_PROFIT,
+                "takeprofit": cls.TAKE_PROFIT,
+                "tp": cls.TAKE_PROFIT,
+                "gain": cls.TAKE_PROFIT,
+                "1": cls.STOP_LOSS,
+                "stop_loss": cls.STOP_LOSS,
+                "stoploss": cls.STOP_LOSS,
+                "sl": cls.STOP_LOSS,
+                "loss": cls.STOP_LOSS,
+            }
+            return aliases.get(lowered)
+        if isinstance(value, int):
+            if value == 0:
+                return cls.TAKE_PROFIT
+            if value == 1:
+                return cls.STOP_LOSS
+        return None
+
+
 class OrderStatus(str, Enum):
     QUEUED = "queued"
     SUBMITTED = "submitted"
@@ -190,6 +219,16 @@ class OrderRequest(BaseModel):
     time_in_force: TimeInForce = TimeInForce.GTC
     post_only: bool = False
     reduce_only: bool = False
+    stop_price: Decimal | None = Field(
+        default=None,
+        validation_alias=AliasChoices("stop_price", "stopPrice"),
+        serialization_alias="stopPrice",
+    )
+    stop_type: StopType | None = Field(
+        default=None,
+        validation_alias=AliasChoices("stop_type", "stopType"),
+        serialization_alias="stopType",
+    )
     tp_sl_type: TpSlType | None = Field(
         default=None,
         validation_alias=AliasChoices("tp_sl_type", "tpSlType"),

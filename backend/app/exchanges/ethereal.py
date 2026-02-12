@@ -35,6 +35,7 @@ from app.exchanges.types import (
     OrderType,
     Position,
     RateLimit,
+    StopType,
     Ticker,
     TimeInForce,
     Trade,
@@ -640,7 +641,43 @@ class EtherealExchangeConnector(ExchangeConnector):
         order_type = "MARKET" if order.order_type == OrderType.MARKET else "LIMIT"
         post_only = bool(order.post_only or order.order_type == OrderType.POST_ONLY)
         price_value: Decimal | None = None
+        stop_price_value: Decimal | None = None
+        stop_type_value: int | None = None
         time_in_force: str | None = None
+
+        if order.stop_price is not None or order.stop_type is not None:
+            if order.stop_price is None or order.stop_type is None:
+                raise ValueError(
+                    "Both stop_price and stop_type are required for Ethereal stop orders."
+                )
+            stop_price_value = self._as_decimal(order.stop_price) or Decimal("0")
+            stop_price_value = self._apply_price_rules(
+                price=stop_price_value,
+                tick_size=self._as_decimal(product.tick_size),
+                min_price=self._as_decimal(product.min_price),
+                max_price=self._as_decimal(product.max_price),
+            )
+            stop_type_value = int(order.stop_type.value)
+        elif order.take_profit is not None or order.stop_loss is not None:
+            if order.take_profit is not None and order.stop_loss is not None:
+                raise ValueError(
+                    "Ethereal supports one stop trigger per order; submit TP and SL as separate orders."
+                )
+            trigger = order.take_profit or order.stop_loss
+            if trigger is not None:
+                stop_price_value = self._as_decimal(trigger.trigger_price) or Decimal("0")
+                stop_price_value = self._apply_price_rules(
+                    price=stop_price_value,
+                    tick_size=self._as_decimal(product.tick_size),
+                    min_price=self._as_decimal(product.min_price),
+                    max_price=self._as_decimal(product.max_price),
+                )
+                stop_type_value = (
+                    int(StopType.TAKE_PROFIT.value)
+                    if order.take_profit is not None
+                    else int(StopType.STOP_LOSS.value)
+                )
+
         if order_type == "LIMIT":
             if order.price is None:
                 raise ValueError("Order price is required.")
@@ -668,6 +705,8 @@ class EtherealExchangeConnector(ExchangeConnector):
                 time_in_force=time_in_force,
                 post_only=post_only if order_type == "LIMIT" else False,
                 reduce_only=order.reduce_only,
+                stop_price=stop_price_value,
+                stop_type=stop_type_value,
                 include_signature=True,
             )
             created = await self._client.submit_order(order_payload)

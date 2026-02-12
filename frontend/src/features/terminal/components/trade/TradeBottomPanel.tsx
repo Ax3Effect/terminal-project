@@ -402,6 +402,7 @@ const TradeBottomPanel = ({
     const handleTpSlSave = async () => {
         if (!credentialId || !tpSlModal.position) return;
         const position = tpSlModal.position;
+        const isEthereal = activeExchange.id === 'ethereal';
         const size = Math.abs(position.sizeValue ?? 0);
         if (!size) {
             setTpSlError('Position size unavailable.');
@@ -410,14 +411,14 @@ const TradeBottomPanel = ({
         const side = getCloseSide(position);
         const tp = tpSlModal.tp ? Number(tpSlModal.tp) : null;
         const sl = tpSlModal.sl ? Number(tpSlModal.sl) : null;
-        const orders: Array<{ price: number; label: string }> = [];
+        const orders: Array<{ price: number; kind: 'tp' | 'sl' }> = [];
 
         if (tp !== null && Number.isFinite(tp)) {
-            orders.push({ price: tp, label: 'TP' });
+            orders.push({ price: tp, kind: 'tp' });
         }
 
         if (sl !== null && Number.isFinite(sl)) {
-            orders.push({ price: sl, label: 'SL' });
+            orders.push({ price: sl, kind: 'sl' });
         }
 
         if (orders.length === 0) {
@@ -427,16 +428,27 @@ const TradeBottomPanel = ({
 
         try {
             for (const order of orders) {
-                await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
-                    method: 'POST',
-                    body: {
+                const body = isEthereal
+                    ? {
                         market: position.market,
                         side,
-                        order_type: 'limit',
+                        order_type: 'market' as const,
+                        size,
+                        reduce_only: true,
+                        stop_price: order.price,
+                        stop_type: order.kind === 'tp' ? 0 : 1,
+                    }
+                    : {
+                        market: position.market,
+                        side,
+                        order_type: 'limit' as const,
                         price: order.price,
                         size,
                         reduce_only: true,
-                    },
+                    };
+                await requestWithAuth(`/api/v1/accounts/${credentialId}/orders`, {
+                    method: 'POST',
+                    body,
                 });
             }
             refreshAfterTrade(credentialId);
