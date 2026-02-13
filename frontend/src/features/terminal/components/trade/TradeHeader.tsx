@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import MarketSelector from './MarketSelector';
-import ExchangeSelector from './ExchangeSelector';
 import TabBar from './TabBar';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -13,7 +12,6 @@ import { formatAdaptivePrice, parseNumberLoose } from '../../utils/format';
 
 interface TradeHeaderProps {
     activeExchange: ExchangeAccount;
-    setActiveExchange: (exchange: ExchangeAccount) => void;
     activeTicker: TickerRow;
     setActiveTicker: (ticker: TickerRow) => void;
     exchangeAccounts: ExchangeAccount[];
@@ -27,10 +25,7 @@ interface TradeHeaderProps {
     arbitragePrices?: Map<string, ArbitragePrice>;
     arbitrageFunding?: Map<string, { rateA: number; rateB: number; diff: number; arb: number }>;
     arbPricesLoading?: boolean;
-    // Tab mode props
-    tabMode?: boolean;
-    onTabModeEnable?: () => void;
-    onTabModeDisable?: () => void;
+    // Tab props
     tabs?: TerminalTab[];
     activeTabId?: string;
     switchTab?: (tabId: string) => void;
@@ -53,7 +48,6 @@ interface TradeHeaderProps {
 
 const TradeHeader = ({
     activeExchange,
-    setActiveExchange,
     activeTicker,
     setActiveTicker,
     exchangeAccounts,
@@ -67,9 +61,6 @@ const TradeHeader = ({
     arbitragePrices,
     arbitrageFunding,
     arbPricesLoading,
-    tabMode,
-    onTabModeEnable,
-    onTabModeDisable,
     tabs,
     activeTabId,
     switchTab,
@@ -269,7 +260,7 @@ const TradeHeader = ({
             )}
 
             {/* --- Quick Exchange Choice Bar --- */}
-            {tabMode && tabs && activeTabId && switchTab && closeTab && addTab ? (
+            {tabs && activeTabId && switchTab && closeTab && addTab && (
                 <TabBar
                     tabs={tabs}
                     activeTabId={activeTabId}
@@ -283,31 +274,12 @@ const TradeHeader = ({
                     onArbitrageModeChange={onArbitrageModeChange}
                     fundingMode={fundingMode}
                     onFundingModeChange={onFundingModeChange}
-                    onTabModeChange={(enabled) => {
-                        if (!enabled && onTabModeDisable) onTabModeDisable();
-                    }}
                     elevated={tickerDropdownOpen}
                     reorderTabs={reorderTabs}
                     getTabTicker={getTabTicker}
                     tabSettings={tabSettings}
                     onTabSettingsChange={onTabSettingsChange}
                     renameTab={renameTab}
-                    arbColors={arbColors}
-                    onArbColorsChange={onArbColorsChange}
-                />
-            ) : (
-                <ExchangeSelector
-                    activeExchange={activeExchange}
-                    setActiveExchange={setActiveExchange}
-                    exchangeAccounts={exchangeAccounts}
-                    arbitrageMode={arbitrageMode}
-                    onArbitrageModeChange={onArbitrageModeChange}
-                    fundingMode={fundingMode}
-                    onFundingModeChange={onFundingModeChange}
-                    elevated={tickerDropdownOpen}
-                    onTabModeChange={(enabled) => {
-                        if (enabled && onTabModeEnable) onTabModeEnable();
-                    }}
                     arbColors={arbColors}
                     onArbColorsChange={onArbColorsChange}
                 />

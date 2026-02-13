@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Checkbox } from '@/components/ui/checkbox';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
@@ -340,9 +341,9 @@ const TradeBottomPanel = ({
         [queryClient],
     );
     const [activePanel, setActivePanel] = useState('positions');
-    const [activeView, setActiveView] = useState<'grid' | 'list'>('list');
     const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
+    const [allMarkets, setAllMarkets] = useState(false);
 
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
@@ -499,9 +500,10 @@ const TradeBottomPanel = ({
         refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
     });
 
-    const marketParam = activeTicker?.pair
+    const marketParamRaw = activeTicker?.pair
         ? activeTicker.pair.replace('/', '-').replace('-PERP', '')
         : undefined;
+    const marketParam = allMarkets ? undefined : marketParamRaw;
 
     const openOrdersQuery = useQuery<OrdersResponse, Error>({
         queryKey: ['terminal', 'open-orders', credentialId, marketParam],
@@ -1915,7 +1917,11 @@ const TradeBottomPanel = ({
     const getActiveData = () => {
         switch (activePanel) {
             case 'strategies': return currentData.strategies;
-            case 'positions': return currentData.positions;
+            case 'positions': {
+                if (allMarkets || !marketParamRaw) return currentData.positions;
+                const key = normalizeSymbolKey(marketParamRaw);
+                return currentData.positions.filter(p => normalizeSymbolKey(p.market) === key);
+            }
             case 'open-orders': return currentData.openOrders;
             // For now share history or split it too if needed
             case 'order-history': return currentData.orderHistory;
@@ -1958,10 +1964,16 @@ const TradeBottomPanel = ({
     }, [rawActiveData, sortConfig, activePanel, prices]);
     const showMissingCredentialState = activePanel === 'positions' && !credentialId;
 
+    const filteredPositionsCount = (() => {
+        if (allMarkets || !marketParamRaw) return currentData.positions.length;
+        const key = normalizeSymbolKey(marketParamRaw);
+        return currentData.positions.filter(p => normalizeSymbolKey(p.market) === key).length;
+    })();
+
     // Tab configuration for TablePanel
     const tabs: TabConfig[] = [
         { id: 'strategies', label: 'Strategies', count: currentData.strategies.length },
-        { id: 'positions', label: 'Positions', count: currentData.positions.length },
+        { id: 'positions', label: 'Positions', count: filteredPositionsCount },
         { id: 'open-orders', label: 'Open Orders', count: currentData.openOrders.length },
         { id: 'order-history', label: 'Order History' },
         { id: 'trade-history', label: 'Trade History' },
@@ -2051,10 +2063,20 @@ const TradeBottomPanel = ({
                 tabs={tabs}
                 activeTab={activePanel}
                 onTabChange={setActivePanel}
-                activeView={activeView}
-                onViewChange={setActiveView}
-                showViewToggle={true}
                 tableHeader={activeConfigurator ? undefined : renderTableHeader()}
+                headerExtra={['positions', 'open-orders', 'trade-history'].includes(activePanel) ? (
+                    <div className="flex items-center gap-1.5">
+                        <Checkbox
+                            id="all-markets"
+                            checked={allMarkets}
+                            onCheckedChange={(v) => setAllMarkets(v === true)}
+                            className="size-3"
+                        />
+                        <label htmlFor="all-markets" className="text-2xs text-muted-foreground cursor-pointer select-none">
+                            All Markets
+                        </label>
+                    </div>
+                ) : undefined}
                 className="h-full"
                 strategyButtons={strategyButtons}
                 activeConfigurator={activeConfigurator}
@@ -2067,7 +2089,7 @@ const TradeBottomPanel = ({
                         {activeData.map((row: any) => (
                             <div
                                 key={row.id}
-                                className="grid border-b border-border/50 hover:bg-accent/50 transition-colors"
+                                className="grid items-center border-b border-border/50 hover:bg-accent/50 transition-colors"
                                 style={{ gridTemplateColumns: gridTemplate }}
                             >
                                 {activeColumns.map((col: any, index: number) => (

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { LayoutGrid, List } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 export interface TabConfig {
@@ -17,10 +16,11 @@ interface TablePanelProps {
     tabs: TabConfig[];
     activeTab: string;
     onTabChange: (tabId: string) => void;
+    showViewToggle?: boolean;
     activeView?: 'grid' | 'list';
     onViewChange?: (view: 'grid' | 'list') => void;
-    showViewToggle?: boolean;
     tableHeader?: ReactNode;
+    headerExtra?: ReactNode;
     children: ReactNode;
     className?: string;
     strategyButtons?: StrategyButtonConfig[];
@@ -32,10 +32,8 @@ const TablePanel = ({
     tabs,
     activeTab,
     onTabChange,
-    activeView = 'list',
-    onViewChange,
-    showViewToggle = true,
     tableHeader,
+    headerExtra,
     children,
     className = '',
     strategyButtons,
@@ -106,23 +104,9 @@ const TablePanel = ({
                         )}
                     </div>
 
-                    {/* Иконки чуть приподнимаем, так как у хедера теперь нет нижнего паддинга */}
-                    {showViewToggle && onViewChange && (
-                        <div className="flex gap-2 ml-4">
-                            <LayoutGrid
-                                onClick={() => onViewChange('grid')}
-                                className={`w-4 h-4 cursor-pointer transition-colors ${activeView === 'grid'
-                                    ? 'text-foreground'
-                                    : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                            />
-                            <List
-                                onClick={() => onViewChange('list')}
-                                className={`w-4 h-4 cursor-pointer transition-colors ${activeView === 'list'
-                                    ? 'text-foreground'
-                                    : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                            />
+                    {headerExtra && (
+                        <div className="flex items-center ml-4">
+                            {headerExtra}
                         </div>
                     )}
                 </div>

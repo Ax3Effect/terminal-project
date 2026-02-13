@@ -47,8 +47,6 @@ interface TabBarProps {
     onArbitrageModeChange?: (enabled: boolean, selectedExchanges: ExchangeAccount[]) => void;
     fundingMode?: boolean;
     onFundingModeChange?: (enabled: boolean) => void;
-    // Tab mode toggle
-    onTabModeChange: (enabled: boolean) => void;
     elevated?: boolean;
     reorderTabs?: (fromIndex: number, toIndex: number) => void;
     // New props
@@ -73,7 +71,6 @@ const TabBar = ({
     onArbitrageModeChange,
     fundingMode,
     onFundingModeChange,
-    onTabModeChange,
     elevated,
     reorderTabs,
     getTabTicker,
@@ -550,24 +547,8 @@ const TabBar = ({
                             </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-[220px] border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0">
-                            <DropdownMenuGroup>
-                                <DropdownMenuLabel className="text-2xs text-primary uppercase">Mode</DropdownMenuLabel>
-                                <DropdownMenuCheckboxItem
-                                    checked={true}
-                                    onCheckedChange={() => onTabModeChange(false)}
-                                    onSelect={(e) => e.preventDefault()}
-                                    className="text-xs hover:bg-secondary data-[highlighted]:bg-secondary focus:bg-secondary focus:text-inherit focus-visible:ring-0 focus:ring-0 focus:outline-none"
-                                >
-                                    <div className="flex flex-col gap-0.5">
-                                        <span>Tab Mode</span>
-                                        <span className="text-3xs text-muted-foreground">Multiple exchanges in tabs</span>
-                                    </div>
-                                </DropdownMenuCheckboxItem>
-                            </DropdownMenuGroup>
                             {tabSettings && onTabSettingsChange && (
-                                <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuGroup>
+                                <DropdownMenuGroup>
                                         <DropdownMenuLabel className="text-2xs text-primary uppercase">Display</DropdownMenuLabel>
                                         <DropdownMenuCheckboxItem
                                             checked={tabSettings.showLabel !== false}
@@ -596,7 +577,6 @@ const TabBar = ({
                                             </div>
                                         </DropdownMenuCheckboxItem>
                                     </DropdownMenuGroup>
-                                </>
                             )}
                             {/* Arb A/B Colors */}
                             {arbitrageMode && arbColors && onArbColorsChange && (

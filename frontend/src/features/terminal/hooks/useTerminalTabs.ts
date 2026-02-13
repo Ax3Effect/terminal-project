@@ -4,7 +4,6 @@ import { OpenAPI } from '@/client';
 import type { TerminalTab, ExchangeCredential } from '../types/types';
 
 const STORAGE_KEYS = {
-    tabMode: 'cent_tab_mode',
     tabs: 'cent_tabs',
     activeTab: 'cent_active_tab',
     tabTicker: (tabId: string) => `cent_tab_ticker:${tabId}`,
@@ -44,9 +43,6 @@ const readJson = <T,>(key: string, fallback: T): T => {
 };
 
 export function useTerminalTabs() {
-    const [tabMode, setTabModeRaw] = useState<boolean>(() =>
-        readJson(STORAGE_KEYS.tabMode, true),
-    );
     const [tabs, setTabsRaw] = useState<TerminalTab[]>(() => {
         const saved = readJson<TerminalTab[]>(STORAGE_KEYS.tabs, []);
         if (saved.length > 0) return saved;
@@ -75,11 +71,6 @@ export function useTerminalTabs() {
     const setActiveTabId = useCallback((id: string) => {
         setActiveTabIdRaw(id);
         try { localStorage.setItem(STORAGE_KEYS.activeTab, id); } catch {}
-    }, []);
-
-    const setTabMode = useCallback((enabled: boolean) => {
-        setTabModeRaw(enabled);
-        try { localStorage.setItem(STORAGE_KEYS.tabMode, JSON.stringify(enabled)); } catch {}
     }, []);
 
     const setTabSettings = useCallback((next: TabSettings | ((prev: TabSettings) => TabSettings)) => {
@@ -113,31 +104,6 @@ export function useTerminalTabs() {
     );
     const activeExchangeId = activeTab?.exchangeId ?? null;
     const activeCredentialId = activeTab?.credentialId ?? null;
-
-    // Initialize tab mode — create default tab from current exchange+credential
-    const enableTabMode = useCallback(
-        (currentExchangeId: string, currentCredentialId: string | null) => {
-            setTabMode(true);
-            if (tabs.length > 0) return; // Already has tabs
-            const exchangeName = currentExchangeId.charAt(0).toUpperCase() + currentExchangeId.slice(1);
-            const cred = allCredentials.find((c) => c.id === currentCredentialId);
-            const credLabel = cred?.label || cred?.api_key_hint || null;
-            const label = credLabel ? `${exchangeName} · ${credLabel}` : exchangeName;
-            const newTab: TerminalTab = {
-                id: crypto.randomUUID(),
-                exchangeId: currentExchangeId,
-                credentialId: currentCredentialId,
-                label,
-            };
-            setTabs([newTab]);
-            setActiveTabId(newTab.id);
-        },
-        [tabs.length, allCredentials, setTabMode, setTabs, setActiveTabId],
-    );
-
-    const disableTabMode = useCallback(() => {
-        setTabMode(false);
-    }, [setTabMode]);
 
     const setActiveTabCredentialId = useCallback(
         (credentialId: string | null) => {
@@ -234,10 +200,7 @@ export function useTerminalTabs() {
     }, []);
 
     return {
-        tabMode,
-        setTabMode,
-        enableTabMode,
-        disableTabMode,
+        tabMode: true as const,
         tabs,
         activeTabId,
         activeTab,
