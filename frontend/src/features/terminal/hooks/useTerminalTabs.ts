@@ -53,7 +53,13 @@ export function useTerminalTabs() {
     });
     const [activeTabId, setActiveTabIdRaw] = useState<string>(() => {
         const saved = localStorage.getItem(STORAGE_KEYS.activeTab);
-        return saved ?? '';
+        if (saved) return saved;
+        // Fallback to first tab id so TabBar renders on fresh machines
+        const firstId = tabs[0]?.id ?? '';
+        if (firstId) {
+            try { localStorage.setItem(STORAGE_KEYS.activeTab, firstId); } catch {}
+        }
+        return firstId;
     });
     const [tabSettings, setTabSettingsRaw] = useState<TabSettings>(() =>
         readJson(STORAGE_KEYS.tabSettings, DEFAULT_TAB_SETTINGS),
