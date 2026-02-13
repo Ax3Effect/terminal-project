@@ -1368,11 +1368,23 @@ const TradeBottomPanel = ({
     const currentData = snapshotData;
 
     // 2. Real-time Price Subscription for Positions - USE ORDERBOOK LIKE TradeOrderbook.tsx
+    // Stable key: only changes when the set of (exchange, symbol) pairs changes
+    const positionSubKey = useMemo(() => {
+        return currentData.positions
+            .map(pos => {
+                let symbol = pos.market;
+                if (symbol.includes(':')) symbol = symbol.split(':')[1];
+                const exchangeId = pos.exchangeId || activeExchange.id;
+                return `${exchangeId}:${symbol}`;
+            })
+            .sort()
+            .join(',');
+    }, [currentData.positions, activeExchange.id]);
+
     useEffect(() => {
         const subs: { exchange: string; uid: string }[] = [];
-        const positions = currentData.positions;
 
-        positions.forEach(pos => {
+        currentData.positions.forEach(pos => {
             // Parse symbol (e.g., "Extended:BTC-USD" -> "BTC-USD")
             let symbol = pos.market;
             if (symbol.includes(':')) symbol = symbol.split(':')[1];
@@ -1396,7 +1408,7 @@ const TradeBottomPanel = ({
         return () => {
             subs.forEach(s => ExtendedDatafeed.unsubscribe(s.exchange, s.uid));
         };
-    }, [activeExchange.id, activeExchange.name, currentData.positions]); // re-sub if exchange changes
+    }, [positionSubKey]); // only re-sub when actual position set changes
 
     const getPriceKey = (row: Position) => row.exchangeId ? `${row.exchangeId}:${row.market}` : row.market;
 
