@@ -53,7 +53,7 @@ const TablePanel = ({
     };
     return (
         <div className={`bg-card border border-none rounded-xl flex flex-col min-h-0 ${className}`}>
-            <Tabs value={activeTab} onValueChange={onTabChange} className="flex-1 flex flex-col min-h-0">
+            <Tabs value={activeTab} onValueChange={onTabChange} className="gap-0 pt-2 flex-1 flex flex-col min-h-0">
                 {/* Tabs & Controls */}
                 {/* Контейнер с border-b, табы занимают полную высоту и используют ::after для подчёркивания */}
                 <div className="px-6 h-10 border-b-[3px] border-[#0c0c0c] flex justify-between items-center flex-shrink-0">

@@ -139,6 +139,7 @@ interface TradeBottomPanelProps {
     arbitrageMode?: boolean;
     arbitrageExchanges?: ExchangeAccount[];
     arbColors?: { colorA: string; colorB: string };
+    arbSecondCredentialId?: string | null;
 }
 
 interface SnapshotBalance {
@@ -299,6 +300,7 @@ const TradeBottomPanel = ({
     arbitrageMode = false,
     arbitrageExchanges = [],
     arbColors,
+    arbSecondCredentialId: arbSecondCredentialIdProp,
 }: TradeBottomPanelProps) => {
     const queryClient = useQueryClient();
 
@@ -343,7 +345,14 @@ const TradeBottomPanel = ({
     const [activePanel, setActivePanel] = useState('positions');
     const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
-    const [allMarkets, setAllMarkets] = useState(false);
+    const [allMarkets, setAllMarkets] = useState(() => {
+        const stored = localStorage.getItem('trade-all-markets');
+        return stored === null ? true : stored === 'true';
+    });
+    const handleAllMarketsChange = (v: boolean) => {
+        setAllMarkets(v);
+        localStorage.setItem('trade-all-markets', String(v));
+    };
 
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
@@ -559,8 +568,10 @@ const TradeBottomPanel = ({
 
     const arbSecondCredentialId = useMemo(() => {
         if (!arbSecondExchange) return null;
+        // Prefer credential passed from tab system; fall back to generic lookup
+        if (arbSecondCredentialIdProp) return arbSecondCredentialIdProp;
         return (credentialsQuery.data || []).find(c => c.exchange_slug === arbSecondExchange.id)?.id ?? null;
-    }, [credentialsQuery.data, arbSecondExchange]);
+    }, [arbSecondExchange, arbSecondCredentialIdProp, credentialsQuery.data]);
 
     const arbSecondSnapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', arbSecondCredentialId],
@@ -2081,7 +2092,7 @@ const TradeBottomPanel = ({
                         <Checkbox
                             id="all-markets"
                             checked={allMarkets}
-                            onCheckedChange={(v) => setAllMarkets(v === true)}
+                            onCheckedChange={(v) => handleAllMarketsChange(v === true)}
                             className="size-3"
                         />
                         <label htmlFor="all-markets" className="text-2xs text-muted-foreground cursor-pointer select-none">

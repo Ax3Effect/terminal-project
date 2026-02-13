@@ -205,6 +205,16 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         allCredentials, credentialsLoading,
     } = terminalTabs;
 
+    // Auto-select credential for active tab when it's null.
+    // TradeBalance normally does this, but in arb mode ArbitrageBalance replaces it
+    // and the auto-select stops running, leaving credentialId null.
+    useEffect(() => {
+        if (tabCredentialId) return;
+        if (!tabExchangeId || credentialsLoading) return;
+        const match = allCredentials.find((c) => c.exchange_slug === tabExchangeId);
+        if (match) setActiveTabCredentialId(match.id);
+    }, [tabCredentialId, tabExchangeId, allCredentials, credentialsLoading, setActiveTabCredentialId]);
+
     // Derive effective exchange from active tab
     const tabDerivedExchange = useMemo(() => {
         if (!tabExchangeId) return null;
@@ -562,6 +572,20 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     }, [location.pathname, navigate, nextRouteExchange, nextRoutePair]);
 
     const effectiveCredId = tabCredentialId;
+
+    // Resolve credential for the second arb exchange from tabs (more accurate than generic lookup)
+    const arbSecondCredentialId = useMemo(() => {
+        if (!arbitrageMode || arbitrageExchanges.length < 2) return null;
+        const secondExId = arbitrageExchanges[1].id;
+        // Prefer a tab that isn't the active one (the other arb leg)
+        const match =
+            tabs.find((t) => t.exchangeId === secondExId && t.id !== activeTabId) ??
+            tabs.find((t) => t.exchangeId === secondExId);
+        if (match?.credentialId) return match.credentialId;
+        // Fallback: first credential for that exchange
+        return allCredentials.find((c) => c.exchange_slug === secondExId)?.id ?? null;
+    }, [arbitrageMode, arbitrageExchanges, tabs, activeTabId, allCredentials]);
+
     const tradingStream = useTradingStream(effectiveCredId, safeExchange.id);
 
     return (
@@ -745,6 +769,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                 arbitrageMode={arbitrageMode}
                                 arbitrageExchanges={arbitrageExchanges}
                                 arbColors={effectiveArbColors}
+                                arbSecondCredentialId={arbSecondCredentialId}
                             />
                         </div>
                     </Panel>
