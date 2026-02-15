@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
-import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
+import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 
@@ -343,7 +343,7 @@ const TradeBottomPanel = ({
         [queryClient],
     );
     const [activePanel, setActivePanel] = useState('positions');
-    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
+    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | 'avellaneda' | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [allMarkets, setAllMarkets] = useState(() => {
         const stored = localStorage.getItem('trade-all-markets');
@@ -357,6 +357,7 @@ const TradeBottomPanel = ({
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
         { id: 'mm', label: 'MM' },
+        { id: 'avellaneda', label: 'AS' },
         { id: 'dn', label: 'DN' },
         { id: 'funding', label: 'Funding' },
     ];
@@ -378,6 +379,8 @@ const TradeBottomPanel = ({
                 return <DNConfigurator {...commonProps} />;
             case 'funding':
                 return <FundingConfigurator {...commonProps} />;
+            case 'avellaneda':
+                return <AvellanedaConfigurator {...commonProps} />;
             default:
                 return null;
         }

@@ -46,9 +46,20 @@ class PollTarget:
     bot_run_ids: tuple[uuid.UUID, ...]
 
 
+def _json_safe(obj: Any) -> Any:
+    """Recursively convert Decimal values to strings for JSON serialization."""
+    if isinstance(obj, Decimal):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
 def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "model_dump"):
-        return item.model_dump()
+        return item.model_dump(mode="json")
     if hasattr(item, "dict"):
         return item.dict()
     return {"value": item}
@@ -218,9 +229,9 @@ def _upsert_fills(
             exchange_id=exchange_id,
             fill=fill,
         )
-        raw_payload = fill.raw
+        raw_payload = _json_safe(fill.raw)
         if raw_payload is None:
-            raw_payload = fill.model_dump()
+            raw_payload = fill.model_dump(mode="json")
         session.add(
             OrderFill(
                 order_intent_id=intent.id,
@@ -330,7 +341,7 @@ class TradingSnapshotPoller:
             try:
                 await self._poll_once()
             except Exception as exc:  # pragma: no cover - runtime guard
-                logger.warning("Trading snapshot poll failed: %s", exc)
+                logger.warning("Trading snapshot poll failed: %s", exc, exc_info=True)
             elapsed = time.monotonic() - started_at
             sleep_for = max(0.0, self._interval - elapsed)
             try:

@@ -304,6 +304,72 @@ async def _validate_grid_config(
         )
 
 
+async def _validate_avellaneda_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    order_size = _as_decimal(config.get("order_size", 0), "order_size")
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    max_position = _as_decimal(config.get("max_position", 0), "max_position")
+    if max_position <= 0:
+        raise HTTPException(status_code=400, detail="Invalid max_position")
+
+    gamma = _as_decimal(config.get("gamma", 0), "gamma")
+    if gamma < Decimal("0.01") or gamma > Decimal("10"):
+        raise HTTPException(
+            status_code=400, detail="gamma must be between 0.01 and 10"
+        )
+
+    price_increment = config.get("price_increment")
+    price_increment_dec = (
+        _as_decimal(price_increment, "price_increment") if price_increment else None
+    )
+    if price_increment_dec is not None and price_increment_dec <= 0:
+        raise HTTPException(status_code=400, detail="Invalid price_increment")
+
+    cooldown = float(config.get("cooldown_seconds", 5))
+    if cooldown < 1.0:
+        raise HTTPException(
+            status_code=400, detail="cooldown_seconds must be >= 1"
+        )
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    if market_info.lot_size and order_size < market_info.lot_size:
+        raise HTTPException(
+            status_code=400, detail="Order size below market minimum"
+        )
+
+    if (
+        price_increment_dec is not None
+        and market_info.tick_size
+        and price_increment_dec < market_info.tick_size
+    ):
+        raise HTTPException(
+            status_code=400, detail="price_increment below market tick size"
+        )
+
+
 async def _validate_strategy_config(
     strategy_type: str,
     exchange_slug: str,
@@ -312,6 +378,8 @@ async def _validate_strategy_config(
 ) -> None:
     if strategy_type == "grid":
         await _validate_grid_config(exchange_slug, credential, config)
+    elif strategy_type == "avellaneda":
+        await _validate_avellaneda_config(exchange_slug, credential, config)
 
 
 @router.get("", response_model=list[StrategyPublic])

@@ -13,6 +13,7 @@ from sqlmodel import Session, select
 from app.core.db import engine
 from decimal import Decimal
 
+from app.mm_service.strategies.avellaneda import AvellanedaStoikovConfig, run_avellaneda_strategy
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.exchanges.service import ExchangeService
 from app.models import (
@@ -103,6 +104,32 @@ def _build_mm_config(config: dict[str, Any]) -> GridStrategyConfig | None:
     )
 
 
+def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig | None:
+    market = config.get("market")
+    order_size = _to_decimal(config.get("order_size"))
+    max_position = _to_decimal(config.get("max_position"))
+    gamma = _to_decimal(config.get("gamma"))
+    if not market or not order_size or not max_position or not gamma or gamma <= 0:
+        return None
+    return AvellanedaStoikovConfig(
+        market=str(market),
+        order_size=order_size,
+        max_position=max_position,
+        gamma=gamma,
+        kappa=_to_decimal(config.get("kappa")) or Decimal("1.5"),
+        min_spread_bps=_to_decimal(config.get("min_spread_bps")) or Decimal("5"),
+        max_spread_bps=_to_decimal(config.get("max_spread_bps")) or Decimal("500"),
+        post_only=bool(config.get("post_only", True)),
+        reduce_only=bool(config.get("reduce_only", False)),
+        price_increment=_to_decimal(config.get("price_increment")),
+        cooldown_seconds=float(config.get("cooldown_seconds", 5)),
+        max_consecutive_errors=int(config.get("max_consecutive_errors", 5)),
+        horizon_hours=float(config.get("horizon_hours", 24)),
+        reprice_threshold_bps=_to_decimal(config.get("reprice_threshold_bps")) or Decimal("2"),
+        taper_start_pct=_to_decimal(config.get("taper_start_pct")) or Decimal("0.5"),
+    )
+
+
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         _update_bot_status(bot_run_id, BotStatus.RUNNING)
@@ -164,7 +191,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
         return
 
-    if strategy_type not in {"grid"}:
+    if strategy_type not in {"grid", "avellaneda"}:
         _update_bot_status(
             bot_run_id,
             BotStatus.ERROR,
@@ -172,27 +199,50 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         )
         return
 
-    mm_config = _build_mm_config(strategy_config)
-    if mm_config is None:
-        _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
-        return
-    heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
-    try:
-        async with exchange_service.connector_for_credential(
-            exchange.slug, credential
-        ) as connector:
-            await run_grid_strategy(
-                connector,
-                mm_config,
-                stop_event=stop_event,
-                on_state=lambda state: _update_runtime_state(bot_run_id, state),
-            )
-    except Exception as exc:  # pragma: no cover - runtime guard
-        _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
-        return
-    finally:
-        stop_event.set()
-        heartbeat_task.cancel()
+    if strategy_type == "avellaneda":
+        as_config = _build_avellaneda_config(strategy_config)
+        if as_config is None:
+            _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+            return
+        heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+        try:
+            async with exchange_service.connector_for_credential(
+                exchange.slug, credential
+            ) as connector:
+                await run_avellaneda_strategy(
+                    connector,
+                    as_config,
+                    stop_event=stop_event,
+                    on_state=lambda state: _update_runtime_state(bot_run_id, state),
+                )
+        except Exception as exc:  # pragma: no cover - runtime guard
+            _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+            return
+        finally:
+            stop_event.set()
+            heartbeat_task.cancel()
+    else:
+        mm_config = _build_mm_config(strategy_config)
+        if mm_config is None:
+            _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+            return
+        heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+        try:
+            async with exchange_service.connector_for_credential(
+                exchange.slug, credential
+            ) as connector:
+                await run_grid_strategy(
+                    connector,
+                    mm_config,
+                    stop_event=stop_event,
+                    on_state=lambda state: _update_runtime_state(bot_run_id, state),
+                )
+        except Exception as exc:  # pragma: no cover - runtime guard
+            _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+            return
+        finally:
+            stop_event.set()
+            heartbeat_task.cancel()
 
     _update_bot_status(bot_run_id, BotStatus.STOPPED)
 
