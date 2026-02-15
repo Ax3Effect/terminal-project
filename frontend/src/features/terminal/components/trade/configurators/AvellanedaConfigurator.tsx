@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { OpenAPI } from '@/client';
+import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../../types/types';
 
 interface AvellanedaConfiguratorProps {
@@ -35,6 +36,17 @@ const requestWithAuth = async <T,>(
     return response.json() as Promise<T>;
 };
 
+const ORDERS_PER_SIDE = 5;
+
+type Mode = 'manual' | 'auto_risk';
+type DurationUnit = 'minutes' | 'hours' | 'days';
+
+const DURATION_MULTIPLIERS: Record<DurationUnit, number> = {
+    minutes: 60,
+    hours: 3600,
+    days: 86400,
+};
+
 const AvellanedaConfigurator = ({
     credentialId,
     activeTicker,
@@ -42,24 +54,59 @@ const AvellanedaConfigurator = ({
     onClose,
 }: AvellanedaConfiguratorProps) => {
     const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
-    const [orderSize, setOrderSize] = useState('');
-    const [maxPosition, setMaxPosition] = useState('');
+    const [budget, setBudget] = useState('');
+    const [leverage, setLeverage] = useState('50');
+    const [minSpread, setMinSpread] = useState('0.1');
     const [gamma, setGamma] = useState('0.1');
-    const [cooldown, setCooldown] = useState('5');
+    const [mode, setMode] = useState<Mode>('manual');
+    const [maxDrawdown, setMaxDrawdown] = useState('');
+    const [durationValue, setDurationValue] = useState('');
+    const [durationUnit, setDurationUnit] = useState<DurationUnit>('hours');
     const [isDeploying, setIsDeploying] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [midPrice, setMidPrice] = useState<number | null>(null);
 
+    // Fetch mid price via ExtendedDatafeed (WS cache → HTTP fallback)
+    useEffect(() => {
+        if (!activeTicker?.pair || !activeExchange?.id) return;
+        const symbol = activeTicker.pair.replace('/', '-');
+        ExtendedDatafeed.getMidPrice(activeExchange.id, symbol).then((price) => {
+            if (price && price > 0) setMidPrice(price);
+        });
+    }, [activeTicker?.pair, activeExchange?.id]);
+
+    const budgetNum = parseFloat(budget) || 0;
+    const leverageNum = parseFloat(leverage) || 1;
     const gammaNum = parseFloat(gamma);
-    const isValid =
+    const maxDrawdownNum = parseFloat(maxDrawdown) || 0;
+    const durationNum = parseFloat(durationValue) || 0;
+    const durationInSeconds = durationNum * DURATION_MULTIPLIERS[durationUnit];
+
+    // Auto-calculate position sizing
+    const maxNotional = budgetNum * leverageNum;
+    const maxPosition = midPrice && midPrice > 0 ? maxNotional / midPrice : 0;
+    const orderSize = maxPosition / ORDERS_PER_SIDE;
+
+    // Round to reasonable precision (4 decimals for BTC-like, 2 for cheaper assets)
+    const precision = midPrice && midPrice > 1000 ? 4 : 2;
+    const maxPositionRounded = parseFloat(maxPosition.toFixed(precision));
+    const orderSizeRounded = parseFloat(orderSize.toFixed(precision));
+
+    const baseValid =
         credentialId &&
         activeTicker?.pair &&
-        orderSize &&
-        parseFloat(orderSize) > 0 &&
-        maxPosition &&
-        parseFloat(maxPosition) > 0 &&
-        gammaNum >= 0.01 &&
-        gammaNum <= 10 &&
-        parseFloat(cooldown) >= 1;
+        budgetNum > 0 &&
+        leverageNum >= 1 &&
+        midPrice &&
+        midPrice > 0 &&
+        maxPositionRounded > 0 &&
+        orderSizeRounded > 0;
+
+    const isValid =
+        baseValid &&
+        (mode === 'manual'
+            ? gammaNum >= 0.01 && gammaNum <= 10
+            : maxDrawdownNum > 0);
 
     const handleDeploy = async () => {
         if (!isValid) return;
@@ -67,20 +114,35 @@ const AvellanedaConfigurator = ({
         setError(null);
 
         const market = activeTicker!.pair.replace('/', '-');
+
+        const configPayload: Record<string, unknown> = {
+            market,
+            order_size: String(orderSizeRounded),
+            max_position: String(maxPositionRounded),
+            min_spread_bps: minSpread,
+            post_only: true,
+            cooldown_seconds: 5,
+            use_websocket: true,
+            dynamic_kappa: true,
+            order_optimization: true,
+        };
+
+        if (mode === 'manual') {
+            configPayload.gamma = gamma;
+        } else {
+            configPayload.max_drawdown = maxDrawdownNum;
+            configPayload.session_duration_seconds = durationInSeconds;
+            configPayload.gamma_min = '0.1';
+            configPayload.gamma_max = '1.0';
+            configPayload.gamma = '0.1';
+        }
+
         const payload = {
             name: `Avellaneda MM ${market}`,
             exchange_slug: activeExchange?.id || 'extended',
             credential_id: credentialId,
             strategy_type: 'avellaneda',
-            config: {
-                market,
-                order_size: orderSize,
-                max_position: maxPosition,
-                gamma,
-                min_spread_bps: '5',
-                post_only: true,
-                cooldown_seconds: parseFloat(cooldown),
-            },
+            config: configPayload,
         };
 
         try {
@@ -91,6 +153,7 @@ const AvellanedaConfigurator = ({
             await requestWithAuth(`/api/v1/strategies/${strategy.id}/start`, {
                 method: 'POST',
             });
+            window.dispatchEvent(new CustomEvent('strategy-deployed'));
             onClose();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Deploy failed');
@@ -98,6 +161,8 @@ const AvellanedaConfigurator = ({
             setIsDeploying(false);
         }
     };
+
+    const inputClass = "h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
     return (
         <div className="p-4">
@@ -114,13 +179,37 @@ const AvellanedaConfigurator = ({
                 </button>
             </div>
 
+            {/* Mode toggle */}
+            <div className="flex gap-1 mb-3 p-0.5 bg-input/50 rounded-lg w-fit">
+                <button
+                    onClick={() => setMode('manual')}
+                    className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${
+                        mode === 'manual'
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                    Manual
+                </button>
+                <button
+                    onClick={() => setMode('auto_risk')}
+                    className={`px-3 py-1 text-2xs font-medium rounded-md transition-colors ${
+                        mode === 'auto_risk'
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                    Auto Risk
+                </button>
+            </div>
+
             {error && (
                 <div className="mb-3 px-3 py-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg">
                     {error}
                 </div>
             )}
 
-            <div className="grid grid-cols-6 gap-3">
+            <div className={`grid gap-3 ${mode === 'auto_risk' ? 'grid-cols-8' : 'grid-cols-7'}`}>
                 {/* Asset */}
                 <div className="space-y-1.5">
                     <label className="text-2xs text-muted-foreground uppercase">Asset</label>
@@ -130,67 +219,139 @@ const AvellanedaConfigurator = ({
                         )}
                         <span className="text-sm font-medium">{asset}/USD</span>
                     </div>
+                    {midPrice ? (
+                        <p className="text-[10px] leading-tight text-muted-foreground/60">${midPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
+                    ) : (
+                        <p className="text-[10px] leading-tight text-muted-foreground/60 animate-pulse">Loading price...</p>
+                    )}
                 </div>
 
-                {/* Order Size */}
+                {/* Budget */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-muted-foreground uppercase">Order Size</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Budget ($)</label>
                     <Input
                         type="number"
-                        value={orderSize}
-                        onChange={(e) => setOrderSize(e.target.value)}
-                        placeholder="0.01"
+                        value={budget}
+                        onChange={(e) => setBudget(e.target.value)}
+                        placeholder="50"
                         step="any"
-                        min={0}
-                        className="h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        min={1}
+                        className={inputClass}
                     />
-                    <p className="text-[10px] leading-tight text-muted-foreground/60">Per-side qty in base asset</p>
+                    <p className="text-[10px] leading-tight text-muted-foreground/60">How much USD to allocate</p>
                 </div>
 
-                {/* Max Position */}
+                {/* Leverage */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-muted-foreground uppercase">Max Position</label>
+                    <label className="text-2xs text-muted-foreground uppercase">Leverage</label>
                     <Input
                         type="number"
-                        value={maxPosition}
-                        onChange={(e) => setMaxPosition(e.target.value)}
-                        placeholder="0.1"
-                        step="any"
-                        min={0}
-                        className="h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                    <p className="text-[10px] leading-tight text-muted-foreground/60">Stops adding at 90% of limit</p>
-                </div>
-
-                {/* Gamma */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-muted-foreground uppercase">Gamma</label>
-                    <Input
-                        type="number"
-                        value={gamma}
-                        onChange={(e) => setGamma(e.target.value)}
-                        placeholder="0.1"
-                        step="0.01"
-                        min={0.01}
-                        max={10}
-                        className="h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                    <p className="text-[10px] leading-tight text-muted-foreground/60">Risk aversion. Low (0.01) = tight spread, high (1+) = wide &amp; safe</p>
-                </div>
-
-                {/* Cooldown */}
-                <div className="space-y-1.5">
-                    <label className="text-2xs text-muted-foreground uppercase">Cooldown (s)</label>
-                    <Input
-                        type="number"
-                        value={cooldown}
-                        onChange={(e) => setCooldown(e.target.value)}
-                        placeholder="5"
+                        value={leverage}
+                        onChange={(e) => setLeverage(e.target.value)}
+                        placeholder="50"
                         step="1"
                         min={1}
-                        className="h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        max={200}
+                        className={inputClass}
                     />
-                    <p className="text-[10px] leading-tight text-muted-foreground/60">Requote interval. 3-5s active, 10-30s passive</p>
+                    <p className="text-[10px] leading-tight text-muted-foreground/60">
+                        {budgetNum > 0 ? `$${maxNotional.toLocaleString()} notional` : 'Your market leverage'}
+                    </p>
+                </div>
+
+                {/* Min Spread */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-muted-foreground uppercase">Min Spread (bps)</label>
+                    <Input
+                        type="number"
+                        value={minSpread}
+                        onChange={(e) => setMinSpread(e.target.value)}
+                        placeholder="0.1"
+                        step="0.1"
+                        min={0.1}
+                        max={500}
+                        className={inputClass}
+                    />
+                    <p className="text-[10px] leading-tight text-muted-foreground/60">Minimum quote spread</p>
+                </div>
+
+                {/* Mode-dependent column */}
+                {mode === 'manual' ? (
+                    <div className="space-y-1.5">
+                        <label className="text-2xs text-muted-foreground uppercase">Gamma</label>
+                        <Input
+                            type="number"
+                            value={gamma}
+                            onChange={(e) => setGamma(e.target.value)}
+                            placeholder="0.1"
+                            step="0.01"
+                            min={0.01}
+                            max={10}
+                            className={inputClass}
+                        />
+                        <p className="text-[10px] leading-tight text-muted-foreground/60">Low = tight spread, high = wide &amp; safe</p>
+                    </div>
+                ) : (
+                    <div className="space-y-1.5">
+                        <label className="text-2xs text-muted-foreground uppercase">Max Drawdown ($)</label>
+                        <Input
+                            type="number"
+                            value={maxDrawdown}
+                            onChange={(e) => setMaxDrawdown(e.target.value)}
+                            placeholder="100"
+                            step="any"
+                            min={1}
+                            className={inputClass}
+                        />
+                        <p className="text-[10px] leading-tight text-muted-foreground/60">Stop loss from peak equity</p>
+                    </div>
+                )}
+
+                {/* Duration (auto risk) or Position (manual) */}
+                {mode === 'auto_risk' ? (
+                    <div className="space-y-1.5">
+                        <label className="text-2xs text-muted-foreground uppercase">Duration</label>
+                        <div className="flex gap-1">
+                            <Input
+                                type="number"
+                                value={durationValue}
+                                onChange={(e) => setDurationValue(e.target.value)}
+                                placeholder="4"
+                                step="any"
+                                min={0}
+                                className={`${inputClass} flex-1 min-w-0`}
+                            />
+                            <select
+                                value={durationUnit}
+                                onChange={(e) => setDurationUnit(e.target.value as DurationUnit)}
+                                className="h-9 px-1.5 text-2xs bg-input border border-border rounded-lg text-foreground"
+                            >
+                                <option value="minutes">min</option>
+                                <option value="hours">hr</option>
+                                <option value="days">day</option>
+                            </select>
+                        </div>
+                        <p className="text-[10px] leading-tight text-muted-foreground/60">
+                            {durationNum > 0 ? `${durationInSeconds}s session` : '0 = infinite'}
+                        </p>
+                    </div>
+                ) : null}
+
+                {/* Computed sizing */}
+                <div className="space-y-1.5">
+                    <label className="text-2xs text-muted-foreground uppercase">Position</label>
+                    <div className="flex flex-col justify-center h-9 px-3 bg-input/50 border border-border rounded-lg">
+                        {maxPositionRounded > 0 ? (
+                            <span className="text-sm font-medium tabular-nums">{maxPositionRounded} {asset}</span>
+                        ) : (
+                            <span className="text-sm text-muted-foreground">--</span>
+                        )}
+                    </div>
+                    <p className="text-[10px] leading-tight text-muted-foreground/60">
+                        {orderSizeRounded > 0
+                            ? `${ORDERS_PER_SIDE} orders x ${orderSizeRounded} ${asset}`
+                            : 'Max pos / order size'}
+                    </p>
                 </div>
 
                 {/* Deploy */}

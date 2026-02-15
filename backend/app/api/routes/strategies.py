@@ -551,8 +551,6 @@ async def list_strategy_summary(
                     if stale_run
                     else None
                 ),
-                hedge_tolerance="1.00%",
-                current_deviation="0.00%",
                 pnl={
                     "value": pnl_value_str,
                     "percent": pnl_percent_str,
@@ -561,6 +559,8 @@ async def list_strategy_summary(
                 uptime=_format_duration(run.started_at if run else None),
                 last_heartbeat_at=last_heartbeat_at,
                 is_stale=stale_run,
+                strategy_type=strategy.strategy_type or "",
+                runtime_state=run.runtime_state if run else {},
             )
         )
     return response

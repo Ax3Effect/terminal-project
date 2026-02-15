@@ -69,6 +69,10 @@ class ExchangeConnector(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def subscribe_orders(self, market: str | None = None) -> AsyncIterator[Order]:
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
         raise NotImplementedError
 

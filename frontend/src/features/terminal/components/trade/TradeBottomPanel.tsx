@@ -102,8 +102,6 @@ interface Strategy {
     status: 'Running' | 'Paused' | 'Stopped';
     inventory: { token: string; symbol: string; usd: string };
     errorMessage?: string | null;
-    hedgeTolerance: string;
-    currentDeviation: string;
     pnl: { value: string; percent: string; isPositive: boolean };
     uptime: string;
 }
@@ -115,8 +113,6 @@ interface BackendStrategySummary {
     status: string;
     inventory?: { token?: string; symbol?: string; usd?: string };
     errorMessage?: string | null;
-    hedgeTolerance?: string;
-    currentDeviation?: string;
     pnl?: { value?: string; percent?: string; isPositive?: boolean };
     uptime?: string;
 }
@@ -874,8 +870,6 @@ const TradeBottomPanel = ({
                 usd: item.inventory?.usd ?? '$0.00',
             },
             errorMessage: item.errorMessage ?? null,
-            hedgeTolerance: item.hedgeTolerance ?? '1.00%',
-            currentDeviation: item.currentDeviation ?? '0.00%',
             pnl: {
                 value: item.pnl?.value ?? '$0.00',
                 percent: item.pnl?.percent ?? '0.00%',
@@ -1476,27 +1470,6 @@ const TradeBottomPanel = ({
                 header: 'Inventory (OI)',
                 accessor: 'inventory',
                 render: (row: Strategy) => renderDualRow(`${row.inventory.token} ${row.inventory.symbol}`, `$${row.inventory.usd}`)
-            },
-            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-foreground font-medium' },
-            {
-                header: 'Current Deviation',
-                accessor: 'currentDeviation',
-                render: (row: Strategy) => {
-                    const deviation = parseFloat(row.currentDeviation);
-                    const tolerance = parseFloat(row.hedgeTolerance);
-                    const isDanger = deviation >= tolerance;
-                    return (
-                        <div className="flex items-center gap-2 font-medium">
-                            <div className="w-16 h-1.5 bg-card rounded-full overflow-hidden">
-                                <div
-                                    className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-primary'}`}
-                                    style={{ width: `${(deviation / tolerance) * 100}%` }}
-                                ></div>
-                            </div>
-                            <span className={`${isDanger ? 'text-short' : 'text-foreground'}`}>{row.currentDeviation}</span>
-                        </div>
-                    );
-                }
             },
             {
                 header: 'Total P&L',

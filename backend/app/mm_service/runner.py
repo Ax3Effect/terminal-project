@@ -109,6 +109,11 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
     order_size = _to_decimal(config.get("order_size"))
     max_position = _to_decimal(config.get("max_position"))
     gamma = _to_decimal(config.get("gamma"))
+    max_drawdown = float(config.get("max_drawdown", 0))
+    # In auto-risk mode, gamma can fall back to gamma_min
+    if max_drawdown > 0:
+        if not gamma or gamma <= 0:
+            gamma = _to_decimal(config.get("gamma_min")) or Decimal("0.01")
     if not market or not order_size or not max_position or not gamma or gamma <= 0:
         return None
     return AvellanedaStoikovConfig(
@@ -127,6 +132,24 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
         horizon_hours=float(config.get("horizon_hours", 24)),
         reprice_threshold_bps=_to_decimal(config.get("reprice_threshold_bps")) or Decimal("2"),
         taper_start_pct=_to_decimal(config.get("taper_start_pct")) or Decimal("0.5"),
+        fee_accounting=bool(config.get("fee_accounting", False)),
+        filled_order_delay=float(config.get("filled_order_delay", 0)),
+        order_levels=int(config.get("order_levels", 1)),
+        level_spacing_bps=_to_decimal(config.get("level_spacing_bps")) or Decimal("10"),
+        hanging_orders=bool(config.get("hanging_orders", False)),
+        hanging_max_spread_bps=_to_decimal(config.get("hanging_max_spread_bps")) or Decimal("0"),
+        dynamic_kappa=bool(config.get("dynamic_kappa", False)),
+        kappa_window_seconds=float(config.get("kappa_window_seconds", 60)),
+        order_optimization=bool(config.get("order_optimization", False)),
+        use_websocket=bool(config.get("use_websocket", False)),
+        decaying_t=bool(config.get("decaying_t", False)),
+        warmup_samples=int(config.get("warmup_samples", 20)),
+        min_horizon_hours=float(config.get("min_horizon_hours", 1.0)),
+        ws_recalc_threshold_bps=float(config.get("ws_recalc_threshold_bps", 1.0)),
+        max_drawdown=max_drawdown,
+        session_duration_seconds=float(config.get("session_duration_seconds", 0)),
+        gamma_min=_to_decimal(config.get("gamma_min")) or Decimal("0.01"),
+        gamma_max=_to_decimal(config.get("gamma_max")) or Decimal("1.0"),
     )
 
 

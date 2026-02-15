@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
@@ -113,6 +114,8 @@ class ExchangeCapabilities(BaseModel):
     supports_batch: bool = False
     supports_amend: bool = False
     supports_ws: bool = False
+    supports_ws_orders: bool = False
+    supports_ws_trades: bool = False
     supports_subaccounts: bool = False
     supports_activity_points: bool = False
 
@@ -354,3 +357,12 @@ class RateLimit(BaseModel):
     remaining: int | None = None
     reset_at: datetime | None = None
     raw: dict[str, Any] | None = None
+
+
+@dataclass
+class AccountStreamUpdate:
+    """Connector-agnostic wrapper for account stream events."""
+
+    fills: list[OrderFill] = field(default_factory=list)
+    positions: list[Position] = field(default_factory=list)
+    orders: list[Order] = field(default_factory=list)

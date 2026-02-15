@@ -596,12 +596,12 @@ class StrategySummary(SQLModel):
     lifecycle_status: str = Field(alias="lifecycleStatus")
     inventory: dict[str, str]
     error_message: str | None = Field(default=None, alias="errorMessage")
-    hedge_tolerance: str = Field(alias="hedgeTolerance")
-    current_deviation: str = Field(alias="currentDeviation")
     pnl: dict[str, Any]
     uptime: str
     last_heartbeat_at: datetime | None = Field(default=None, alias="lastHeartbeatAt")
     is_stale: bool = Field(default=False, alias="isStale")
+    strategy_type: str = Field(default="", alias="strategyType")
+    runtime_state: dict[str, Any] = Field(default_factory=dict, alias="runtimeState")
 
 
 class RiskState(SQLModel, table=True):
