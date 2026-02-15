@@ -15,6 +15,7 @@ from app.exchanges.types import (
     ExchangeCapabilities,
     FeeSchedule,
     Order,
+    OrderFill,
     OrderRequest,
     OrderSide,
     OrderStatus,
@@ -438,10 +439,13 @@ class _LiveState:
     recent_fill_sides: deque[tuple[float, str]] = field(default_factory=deque)
     known_order_ids: set[str] = field(default_factory=set)
 
-    # WS account stream (positions + fills)
+    # WS account stream (positions + fills + orders)
     ws_account_active: bool = False
     ws_position: Decimal | None = None
     ws_position_ts: float = 0.0
+    ws_fills: deque[OrderFill] = field(default_factory=deque)
+    ws_open_orders: dict[str, Order] = field(default_factory=dict)
+    ws_open_orders_ready: bool = False  # True after first snapshot received
 
     # Panic cancel — mid at which orders were last placed
     quoted_mid: Decimal = Decimal("0")
@@ -581,13 +585,23 @@ async def _ws_account_feed(
             if stop_event.is_set():
                 return
 
-            # --- Order events → fill-side detection (same as _ws_order_feed) ---
+            # --- Order events → open-order tracking + fill-side detection ---
             for order in update.orders:
+                # Track open orders (replace REST get_open_orders)
+                if order.status in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                    state.ws_open_orders[order.id] = order
+                else:
+                    state.ws_open_orders.pop(order.id, None)
+
+                # Fill-side detection for filled_order_delay
                 if order.status in (OrderStatus.FILLED, OrderStatus.PARTIAL):
                     if order.id in state.known_order_ids:
                         side_str = "buy" if order.side == OrderSide.BUY else "sell"
                         state.recent_fill_sides.append((time.monotonic(), side_str))
                         state.recalc_event.set()
+
+            if update.orders and not state.ws_open_orders_ready:
+                state.ws_open_orders_ready = True
 
             # --- Position events → inventory ---
             for pos in update.positions:
@@ -597,6 +611,10 @@ async def _ws_account_feed(
                 state.ws_position = signed_size
                 state.ws_position_ts = time.monotonic()
                 state.recalc_event.set()
+
+            # --- Fill events → PnL tracking ---
+            for fill in update.fills:
+                state.ws_fills.append(fill)
 
     except asyncio.CancelledError:
         return
@@ -815,18 +833,35 @@ async def run_avellaneda_strategy(
                             logger.warning("auto_risk seed get_fills failed: %s", exc)
 
                     # Accumulate new fills into pnl_net_cash
-                    # Always use REST for PnL fills — authoritative, no race conditions
-                    try:
-                        fills = await connector.get_fills(market=config.market)
-                        for f in fills:
+                    # WS fills when account stream active, REST fallback otherwise
+                    if live_state.ws_account_active:
+                        while live_state.ws_fills:
+                            f = live_state.ws_fills.popleft()
                             if f.id not in pnl_seen_fill_ids:
                                 pnl_seen_fill_ids.add(f.id)
                                 cash_sign = 1.0 if f.side == OrderSide.SELL else -1.0
                                 pnl_net_cash += cash_sign * float(f.price) * float(f.size)
                                 pos_sign = 1.0 if f.side == OrderSide.BUY else -1.0
                                 pnl_fill_q_delta += pos_sign * float(f.size)
-                    except Exception as exc:
-                        logger.warning("auto_risk get_fills failed: %s", exc)
+                                logger.info(
+                                    "[%s] PnL FILL (ws) id=%s %s %.6f @ %.2f cash_delta=%.4f",
+                                    config.market, f.id,
+                                    "SELL" if f.side == OrderSide.SELL else "BUY",
+                                    float(f.size), float(f.price),
+                                    cash_sign * float(f.price) * float(f.size),
+                                )
+                    else:
+                        try:
+                            fills = await connector.get_fills(market=config.market)
+                            for f in fills:
+                                if f.id not in pnl_seen_fill_ids:
+                                    pnl_seen_fill_ids.add(f.id)
+                                    cash_sign = 1.0 if f.side == OrderSide.SELL else -1.0
+                                    pnl_net_cash += cash_sign * float(f.price) * float(f.size)
+                                    pos_sign = 1.0 if f.side == OrderSide.BUY else -1.0
+                                    pnl_fill_q_delta += pos_sign * float(f.size)
+                        except Exception as exc:
+                            logger.warning("auto_risk get_fills failed: %s", exc)
 
                     # Compute equity — position derived from fills (self-consistent)
                     fill_q = pnl_initial_q + pnl_fill_q_delta
@@ -1033,7 +1068,11 @@ async def run_avellaneda_strategy(
                         place_sell = False
 
                 # 11. Open orders + hanging orders
-                open_orders = await connector.get_open_orders(market=config.market)
+                # WS open orders when account stream is active, REST fallback
+                if live_state.ws_account_active and live_state.ws_open_orders_ready:
+                    open_orders = list(live_state.ws_open_orders.values())
+                else:
+                    open_orders = await connector.get_open_orders(market=config.market)
 
                 current_bid_ids = {o.id for o in open_orders if o.side == OrderSide.BUY}
                 current_ask_ids = {o.id for o in open_orders if o.side == OrderSide.SELL}
@@ -1083,6 +1122,9 @@ async def run_avellaneda_strategy(
                         for oid, result in zip(ids_list, cancel_results):
                             if isinstance(result, Exception):
                                 logger.warning("cancel %s failed: %s", oid, result)
+                    # Eagerly remove from WS order cache
+                    for oid in cancel_ids:
+                        live_state.ws_open_orders.pop(oid, None)
 
                 # 14. Execute placements
                 buy_ok = False
@@ -1101,6 +1143,7 @@ async def run_avellaneda_strategy(
                             placed = await connector.batch_place(orders_to_place)
                             for p in placed:
                                 live_state.known_order_ids.add(p.id)
+                                live_state.ws_open_orders[p.id] = p
                                 if p.side == OrderSide.BUY:
                                     buy_ok = True
                                 else:
@@ -1121,6 +1164,7 @@ async def run_avellaneda_strategy(
                             try:
                                 placed_order = await task
                                 live_state.known_order_ids.add(placed_order.id)
+                                live_state.ws_open_orders[placed_order.id] = placed_order
                                 if side_label == "buy":
                                     buy_ok = True
                                 else:
