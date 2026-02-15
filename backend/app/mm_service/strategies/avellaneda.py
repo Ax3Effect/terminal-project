@@ -460,9 +460,13 @@ async def _ws_orderbook_feed(
     threshold_bps: float = 1.0,
     panic_cancel_bps: float = 0.0,
 ) -> None:
-    """Background task: stream orderbook via WS and update shared state."""
+    """Background task: stream orderbook via WS and update shared state.
+
+    Uses depth=1 — strategy only needs top-of-book (best bid/ask).
+    Full-depth orderbook stays untouched for frontend consumers.
+    """
     try:
-        async for book in connector.subscribe_orderbook(market):
+        async for book in connector.subscribe_orderbook(market, depth=1):
             if stop_event.is_set():
                 return
             if book.bids and book.asks:

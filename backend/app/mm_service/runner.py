@@ -38,7 +38,13 @@ _BOT_HANDLES: dict[uuid.UUID, BotHandle] = {}
 _WORKER_ID = os.getenv("MM_BOT_WORKER_ID") or socket.gethostname()
 
 
-def _update_bot_status(
+# NOTE: _sync_ variants do the actual DB work. They run in a thread pool via
+# run_in_executor so they never block the asyncio event loop. Blocking the
+# event loop stalls ALL WS feeds (orderbook, account, trades) — the bot
+# trades on stale data for the duration of the DB commit (1-20 ms each time).
+
+
+def _update_bot_status_sync(
     bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
 ) -> None:
     with Session(engine) as session:
@@ -57,7 +63,7 @@ def _update_bot_status(
         session.commit()
 
 
-def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+def _update_runtime_state_sync(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
     with Session(engine) as session:
         bot_run = session.get(BotRun, bot_run_id)
         if not bot_run:
@@ -68,6 +74,18 @@ def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
         bot_run.runtime_state = runtime_state
         session.add(bot_run)
         session.commit()
+
+
+async def _update_bot_status(
+    bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
+) -> None:
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, _update_bot_status_sync, bot_run_id, status, error)
+
+
+async def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, _update_runtime_state_sync, bot_run_id, state)
 
 
 def _to_decimal(value: Any) -> Decimal | None:
@@ -156,7 +174,7 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
 
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
-        _update_bot_status(bot_run_id, BotStatus.RUNNING)
+        await _update_bot_status(bot_run_id, BotStatus.RUNNING)
         await asyncio.sleep(10)
 
 
@@ -168,7 +186,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             return
         strategy = session.get(Strategy, bot_run.strategy_id)
         if not strategy:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
             return
         risk_state = session.exec(select(RiskState)).first()
         if risk_state and risk_state.kill_switch:
@@ -188,7 +206,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         )
         exchange = session.get(Exchange, strategy.exchange_id)
         if not exchange:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
             return
         credential_statement = (
             select(ExchangeCredential)
@@ -201,7 +219,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             )
         credential = session.exec(credential_statement).first()
         if not credential:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
             return
         strategy_config = strategy.config or {}
         dry_run = bool(strategy_config.get("dry_run", False))
@@ -212,11 +230,11 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
         return
 
     if has_legs:
-        _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
         return
 
     if strategy_type not in {"grid", "avellaneda"}:
-        _update_bot_status(
+        await _update_bot_status(
             bot_run_id,
             BotStatus.ERROR,
             f"Strategy not implemented: {strategy_type}",
@@ -226,7 +244,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     if strategy_type == "avellaneda":
         as_config = _build_avellaneda_config(strategy_config)
         if as_config is None:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
             return
         heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
         try:
@@ -237,10 +255,15 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                     connector,
                     as_config,
                     stop_event=stop_event,
-                    on_state=lambda state: _update_runtime_state(bot_run_id, state),
+                    # NOTE: on_state is a sync callback from the strategy hot loop.
+                    # Fire-and-forget via create_task — never block the strategy cycle
+                    # waiting for a DB write.
+                    on_state=lambda state: asyncio.create_task(
+                        _update_runtime_state(bot_run_id, state)
+                    ),
                 )
         except Exception as exc:  # pragma: no cover - runtime guard
-            _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
             return
         finally:
             stop_event.set()
@@ -248,7 +271,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     else:
         mm_config = _build_mm_config(strategy_config)
         if mm_config is None:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
             return
         heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
         try:
@@ -259,16 +282,21 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                     connector,
                     mm_config,
                     stop_event=stop_event,
-                    on_state=lambda state: _update_runtime_state(bot_run_id, state),
+                    # NOTE: on_state is a sync callback from the strategy hot loop.
+                    # Fire-and-forget via create_task — never block the strategy cycle
+                    # waiting for a DB write.
+                    on_state=lambda state: asyncio.create_task(
+                        _update_runtime_state(bot_run_id, state)
+                    ),
                 )
         except Exception as exc:  # pragma: no cover - runtime guard
-            _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
             return
         finally:
             stop_event.set()
             heartbeat_task.cancel()
 
-    _update_bot_status(bot_run_id, BotStatus.STOPPED)
+    await _update_bot_status(bot_run_id, BotStatus.STOPPED)
 
 
 async def start_run(bot_run_id: uuid.UUID) -> None:

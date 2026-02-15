@@ -54,6 +54,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
         self._config: Any | None = None
         self._markets_cache: list[Market] | None = None
         self._markets_cache_at: datetime | None = None
+        # O(1) lookup by symbol — rebuilt when _markets_cache refreshes.
+        # Avoids linear scan in place_order hot path (called N times per cycle).
+        self._market_info_by_symbol: dict[str, Market] = {}
 
     @classmethod
     def from_settings(cls) -> "ExtendedExchangeConnector":
@@ -143,6 +146,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
         self._markets_cache = markets
         self._markets_cache_at = now
+        self._market_info_by_symbol = {m.symbol: m for m in markets}
         return markets
 
     @staticmethod
@@ -935,10 +939,13 @@ class ExtendedExchangeConnector(ExchangeConnector):
         normalized_size = Decimal(order.size)
         market_info: Market | None = None
         try:
-            markets = await self._load_markets()
-            market_info = next(
-                (entry for entry in markets if entry.symbol == order.market), None
-            )
+            # Use O(1) dict lookup from pre-built cache. Falls back to
+            # _load_markets() only on cold start (cache empty). Avoids a
+            # REST call + linear scan on every order in the hot path.
+            market_info = self._market_info_by_symbol.get(order.market)
+            if market_info is None:
+                await self._load_markets()
+                market_info = self._market_info_by_symbol.get(order.market)
             if market_info:
                 raw = market_info.raw or {}
                 trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
