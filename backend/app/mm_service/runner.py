@@ -146,6 +146,7 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
         warmup_samples=int(config.get("warmup_samples", 20)),
         min_horizon_hours=float(config.get("min_horizon_hours", 1.0)),
         ws_recalc_threshold_bps=float(config.get("ws_recalc_threshold_bps", 1.0)),
+        panic_cancel_bps=float(config.get("panic_cancel_bps", 0)),
         max_drawdown=max_drawdown,
         session_duration_seconds=float(config.get("session_duration_seconds", 0)),
         gamma_min=_to_decimal(config.get("gamma_min")) or Decimal("0.01"),

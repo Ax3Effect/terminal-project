@@ -160,8 +160,7 @@ const AvellanedaRuntimeRow = ({ state }: { state: Record<string, string | number
                         <>
                             <div className="w-px h-6 bg-border self-center mx-1" />
                             <MetricCell label="Session PnL" value={fmtUsd(state.session_pnl)} />
-                            <MetricCell label="HWM" value={fmtUsd(state.hwm)} />
-                            <MetricCell label="Drawdown" value={fmtUsd(state.drawdown)} />
+                            <MetricCell label="Loss" value={fmtUsd(state.drawdown)} />
                             <MetricCell label="Burn%" value={fmtPct(state.burn_pct)} />
                             <MetricCell label="Elapsed" value={state.session_elapsed ? String(state.session_elapsed) : '—'} />
                         </>

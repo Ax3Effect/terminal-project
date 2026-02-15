@@ -58,6 +58,7 @@ class AvellanedaStoikovConfig:
     warmup_samples: int = 20
     min_horizon_hours: float = 1.0
     ws_recalc_threshold_bps: float = 1.0
+    panic_cancel_bps: float = 0.0  # 0=disabled; instant cancel_all when mid moves this far from quoted mid
     # --- Auto Risk mode (all 0/disabled = manual mode) ---
     max_drawdown: float = 0.0
     session_duration_seconds: float = 0.0
@@ -442,6 +443,10 @@ class _LiveState:
     ws_position: Decimal | None = None
     ws_position_ts: float = 0.0
 
+    # Panic cancel — mid at which orders were last placed
+    quoted_mid: Decimal = Decimal("0")
+    panic_cancelled: bool = False
+
 
 async def _ws_orderbook_feed(
     connector: ExchangeConnector,
@@ -449,6 +454,7 @@ async def _ws_orderbook_feed(
     state: _LiveState,
     stop_event: asyncio.Event,
     threshold_bps: float = 1.0,
+    panic_cancel_bps: float = 0.0,
 ) -> None:
     """Background task: stream orderbook via WS and update shared state."""
     try:
@@ -464,6 +470,33 @@ async def _ws_orderbook_feed(
                 old_mid = state.mid
                 state.mid = new_mid
                 state.market_data_ts = time.monotonic()
+
+                # Panic cancel — mid moved too far from where we quoted
+                if (
+                    panic_cancel_bps > 0
+                    and state.quoted_mid > 0
+                    and not state.panic_cancelled
+                ):
+                    drift_bps = (
+                        abs(float(new_mid - state.quoted_mid))
+                        / float(state.quoted_mid)
+                        * 10000.0
+                    )
+                    if drift_bps >= panic_cancel_bps:
+                        logger.warning(
+                            "[%s] PANIC CANCEL — mid drifted %.1f bps "
+                            "(quoted=%.2f now=%.2f), cancelling all",
+                            market, drift_bps,
+                            float(state.quoted_mid), float(new_mid),
+                        )
+                        state.panic_cancelled = True
+                        try:
+                            await connector.cancel_all(market=market)
+                        except Exception as exc:
+                            logger.warning("panic cancel_all failed: %s", exc)
+                        state.recalc_event.set()
+                        continue
+
                 # Only trigger recalc on meaningful mid change
                 if old_mid > 0 and threshold_bps > 0:
                     change_bps = abs(float(new_mid - old_mid) / float(old_mid)) * 10000.0
@@ -610,6 +643,20 @@ async def run_avellaneda_strategy(
         except Exception as exc:
             logger.warning("Failed to fetch fees, disabling fee_accounting: %s", exc)
 
+    # (a2) Auto-fetch tick size if price_increment not set
+    if config.price_increment is None:
+        try:
+            markets = await connector.list_markets()
+            for m in markets:
+                if m.symbol == config.market:
+                    if m.tick_size is not None:
+                        config.price_increment = Decimal(str(m.tick_size))
+                        logger.info("auto tick_size: price_increment=%s from market %s",
+                                    config.price_increment, config.market)
+                    break
+        except Exception as exc:
+            logger.warning("Failed to fetch tick_size: %s", exc)
+
     # (b) Decaying T
     session_start = time.monotonic()
 
@@ -624,6 +671,7 @@ async def run_avellaneda_strategy(
             _ws_orderbook_feed(
                 connector, config.market, live_state, stop_event,
                 threshold_bps=config.ws_recalc_threshold_bps,
+                panic_cancel_bps=config.panic_cancel_bps,
             )
         ))
 
@@ -667,10 +715,8 @@ async def run_avellaneda_strategy(
     pnl_net_cash: float = 0.0
     pnl_initial_value: float | None = None
     pnl_initial_q: float = 0.0
-    pnl_fill_q_delta: float = 0.0  # expected position delta from fills
+    pnl_fill_q_delta: float = 0.0
     pnl_seen_fill_ids: set[str] = set()
-    pnl_unsettled_count: int = 0
-    hwm: float = 0.0
     session_start_time: float = time.monotonic()
 
     try:
@@ -782,127 +828,64 @@ async def run_avellaneda_strategy(
                     except Exception as exc:
                         logger.warning("auto_risk get_fills failed: %s", exc)
 
-                    # Compute equity
-                    current_value = float(q) * mid_f_pnl
+                    # Compute equity — position derived from fills (self-consistent)
+                    fill_q = pnl_initial_q + pnl_fill_q_delta
+                    current_value = fill_q * mid_f_pnl
                     session_pnl = pnl_net_cash + current_value - pnl_initial_value
+                    drawdown = max(0.0, -session_pnl)
 
-                    # Only update HWM when actual position matches expected
-                    # position from fills.  When fills land before positions
-                    # sync, pnl_net_cash jumps but current_value stays stale,
-                    # creating a phantom PnL spike that must not anchor HWM.
-                    actual_q_delta = float(q) - pnl_initial_q
-                    expected_q_delta = pnl_fill_q_delta
-                    position_settled = (
-                        abs(actual_q_delta - expected_q_delta)
-                        < float(config.order_size) * 0.5
-                    )
-                    if position_settled:
-                        hwm = max(hwm, session_pnl)
-                        pnl_unsettled_count = 0
-                    else:
-                        pnl_unsettled_count += 1
-                    drawdown = hwm - session_pnl
-
-                    # Dynamic gamma
+                    # Dynamic gamma — scales with absolute loss
                     effective_gamma, burn_pct = _dynamic_gamma(
                         drawdown, config.max_drawdown,
                         config.gamma_min, config.gamma_max,
                     )
 
                     logger.info(
-                        "[%s] auto_risk pnl=%.2f hwm=%.2f dd=%.2f burn=%.1f%% gamma=%.4f settled=%s",
-                        config.market, session_pnl, hwm, drawdown,
-                        burn_pct * 100, float(effective_gamma), position_settled,
+                        "[%s] auto_risk pnl=%.2f loss=%.2f burn=%.1f%% gamma=%.4f "
+                        "fill_q=%.6f ws_q=%s",
+                        config.market, session_pnl, drawdown,
+                        burn_pct * 100, float(effective_gamma),
+                        fill_q, live_state.ws_position,
                     )
 
-                    # Kill switch — drawdown exceeds max
-                    # Only fire when position is settled (fill/position in sync).
-                    # When unsettled, fills arrived before position update →
-                    # phantom drawdown.  After 5 unsettled iterations, force
-                    # REST position check so we don't stay blind forever.
+                    # Kill switch — absolute loss exceeds max_drawdown
                     if burn_pct >= 1.0:
-                        if not position_settled and pnl_unsettled_count < 5:
-                            logger.warning(
-                                "[%s] burn_pct=%.2f but position unsettled "
-                                "(q_delta=%.6f vs fill_delta=%.6f), "
-                                "skipping kill switch (%d/5)",
-                                config.market, burn_pct,
-                                actual_q_delta, expected_q_delta,
-                                pnl_unsettled_count,
-                            )
-                        else:
-                            if not position_settled:
-                                # Unsettled too long — force REST position
-                                # check before killing
-                                logger.warning(
-                                    "[%s] position unsettled for %d iterations, "
-                                    "verifying via REST before kill switch",
-                                    config.market, pnl_unsettled_count,
-                                )
-                                try:
-                                    rest_positions = await connector.get_positions()
-                                    rest_q = _get_inventory(rest_positions, config.market)
-                                    current_value = float(rest_q) * mid_f_pnl
-                                    session_pnl = pnl_net_cash + current_value - pnl_initial_value
-                                    drawdown = hwm - session_pnl
-                                    effective_gamma, burn_pct = _dynamic_gamma(
-                                        drawdown, config.max_drawdown,
-                                        config.gamma_min, config.gamma_max,
-                                    )
-                                    q = rest_q
-                                except Exception as exc:
-                                    logger.warning(
-                                        "[%s] REST position check failed: %s, "
-                                        "skipping kill switch",
-                                        config.market, exc,
-                                    )
-                                    burn_pct = 0.0  # don't kill on bad data
-
-                            if burn_pct >= 1.0:
-                                logger.warning(
-                                    "[%s] KILL SWITCH — burn_pct=%.2f, "
-                                    "cancelling and closing\n"
-                                    "  formula: session_pnl = pnl_net_cash + current_value - initial_value\n"
-                                    "  pnl_net_cash=%.6f (sum of fill cash flows)\n"
-                                    "  current_value=%.6f (q * mid = %.6f * %.2f)\n"
-                                    "  initial_value=%.6f (initial_q * initial_mid = %.6f * ?)\n"
-                                    "  session_pnl=%.6f\n"
-                                    "  hwm=%.6f  drawdown=%.6f  max_drawdown=%.2f\n"
-                                    "  burn_pct = drawdown / max_drawdown = %.6f / %.2f = %.4f\n"
-                                    "  position: q=%.6f  initial_q=%.6f  q_delta=%.6f\n"
-                                    "  fills: fill_q_delta=%.6f  seen_fill_count=%d\n"
-                                    "  settled=%s (|q_delta - fill_delta| = %.6f < %.6f)\n"
-                                    "  mid=%.2f  ws_account_active=%s  ws_position=%s",
-                                    config.market, burn_pct,
-                                    pnl_net_cash,
-                                    current_value, float(q), mid_f_pnl,
-                                    pnl_initial_value, pnl_initial_q,
-                                    session_pnl,
-                                    hwm, drawdown, config.max_drawdown,
-                                    drawdown, config.max_drawdown, burn_pct,
-                                    float(q), pnl_initial_q, actual_q_delta,
-                                    pnl_fill_q_delta, len(pnl_seen_fill_ids),
-                                    position_settled,
-                                    abs(actual_q_delta - expected_q_delta),
-                                    float(config.order_size) * 0.5,
-                                    mid_f_pnl,
-                                    live_state.ws_account_active,
-                                    live_state.ws_position,
-                                )
-                                await _safe_cancel_all(connector, config.market)
-                                await _close_position(
-                                    connector, config.market, q, live_state,
-                                )
-                                if on_state:
-                                    on_state({
-                                        "status": "risk_limit",
-                                        "session_pnl": str(round(session_pnl, 4)),
-                                        "hwm": str(round(hwm, 4)),
-                                        "drawdown": str(round(drawdown, 4)),
-                                        "burn_pct": str(round(burn_pct, 4)),
-                                    })
-                                stop_event.set()
-                                return
+                        logger.warning(
+                            "[%s] KILL SWITCH — burn_pct=%.2f, "
+                            "cancelling and closing\n"
+                            "  session_pnl = pnl_net_cash + fill_q * mid - initial_value\n"
+                            "  pnl_net_cash=%.6f\n"
+                            "  fill_q=%.6f (initial_q=%.6f + fill_delta=%.6f)\n"
+                            "  current_value=%.6f (fill_q * mid = %.6f * %.2f)\n"
+                            "  initial_value=%.6f\n"
+                            "  session_pnl=%.6f  loss=%.6f  max_drawdown=%.2f\n"
+                            "  burn_pct = %.6f / %.2f = %.4f\n"
+                            "  actual_q=%.6f  ws_position=%s  seen_fills=%d\n"
+                            "  mid=%.2f",
+                            config.market, burn_pct,
+                            pnl_net_cash,
+                            fill_q, pnl_initial_q, pnl_fill_q_delta,
+                            current_value, fill_q, mid_f_pnl,
+                            pnl_initial_value,
+                            session_pnl, drawdown, config.max_drawdown,
+                            drawdown, config.max_drawdown, burn_pct,
+                            float(q), live_state.ws_position,
+                            len(pnl_seen_fill_ids),
+                            mid_f_pnl,
+                        )
+                        await _safe_cancel_all(connector, config.market)
+                        await _close_position(
+                            connector, config.market, q, live_state,
+                        )
+                        if on_state:
+                            on_state({
+                                "status": "risk_limit",
+                                "session_pnl": str(round(session_pnl, 4)),
+                                "drawdown": str(round(drawdown, 4)),
+                                "burn_pct": str(round(burn_pct, 4)),
+                            })
+                        stop_event.set()
+                        return
 
                     # Session timeout
                     if (
@@ -993,6 +976,26 @@ async def run_avellaneda_strategy(
                     best_bid=best_bid, best_ask=best_ask,
                     maker_fee_bps=maker_fee_bps,
                 )
+
+                # 9b. Order math logging
+                for t in targets:
+                    crosses = (
+                        (t.side == OrderSide.BUY and best_ask is not None and t.price >= best_ask)
+                        or (t.side == OrderSide.SELL and best_bid is not None and t.price <= best_bid)
+                    )
+                    logger.info(
+                        "[%s] TARGET %s L%d price=%.2f size=%.4f | "
+                        "mid=%.2f r=%.2f spread=%.1fbps half=%.2f | "
+                        "bbo=%.2f/%.2f tick=%s%s",
+                        config.market,
+                        "BID" if t.side == OrderSide.BUY else "ASK",
+                        t.level, float(t.price), float(t.size),
+                        float(mid), float(reservation_price),
+                        float(spread_bps), float(half_spread),
+                        float(best_bid or 0), float(best_ask or 0),
+                        config.price_increment,
+                        " *** CROSSES BBO" if crosses else "",
+                    )
 
                 # 10. Fill detection
                 place_buy = buy_size > 0
@@ -1144,6 +1147,11 @@ async def run_avellaneda_strategy(
                     remaining_asks = current_ask_ids - cancel_ids
                     sell_ok = len(remaining_asks) > 0
 
+                # Update quoted mid for panic cancel tracking
+                if buy_ok or sell_ok:
+                    live_state.quoted_mid = mid
+                    live_state.panic_cancelled = False
+
                 # 15. Report state
                 status = "quoting" if (buy_ok or sell_ok) else "rejected"
                 bid_str = f"{float(target_bids[0].price):.2f}" if target_bids else "--"
@@ -1181,7 +1189,6 @@ async def run_avellaneda_strategy(
                         state_dict["hanging_count"] = len(hanging_order_ids)
                     if use_auto_risk:
                         state_dict["session_pnl"] = str(round(session_pnl, 4))
-                        state_dict["hwm"] = str(round(hwm, 4))
                         state_dict["drawdown"] = str(round(drawdown, 4))
                         state_dict["burn_pct"] = str(round(burn_pct, 4))
                         state_dict["session_elapsed"] = str(
