@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
+import { fetchWithAuth } from '@/features/terminal/utils/requestWithAuth';
 import { useFundingData } from '../hooks/useFundingData';
 import {
     EXCHANGE_ALIASES,
@@ -19,18 +19,6 @@ interface TerminalAccount {
     name: string;
     status: 'connected' | 'disconnected';
 }
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-    return res.json();
-};
 
 // ── localStorage helpers ──
 

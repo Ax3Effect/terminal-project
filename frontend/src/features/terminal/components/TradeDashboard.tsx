@@ -22,6 +22,7 @@ import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
 import { useTerminalTabs } from '../hooks/useTerminalTabs';
+import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 
 interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
@@ -61,15 +62,12 @@ const fromRoutePair = (value: string): string => {
     return `${cleaned.slice(0, splitIndex)}/${cleaned.slice(splitIndex + 1)}`;
 };
 
-/** Look up funding rate for an exchange id from the rates record, handling aliases */
-const FUNDING_SLUG_MAP: Record<string, string[]> = {
-    extended: ['extended', 'Extended'],
-    'variational-omni': ['variational', 'variational-omni', 'Variational'],
-    ethereal: ['ethereal', 'Ethereal'],
-    hype: ['hype', 'Hype', 'hyperliquid'],
-};
-const findFundingRate = (rates: Record<string, { r1h: number }>, exchangeId: string): number | null => {
-    const slugs = FUNDING_SLUG_MAP[exchangeId] ?? [exchangeId];
+const findFundingRate = (
+    rates: Record<string, { r1h: number }>,
+    exchangeId: string,
+    aliases: string[],
+): number | null => {
+    const slugs = Array.from(new Set([exchangeId, ...aliases]));
     for (const slug of slugs) {
         if (rates[slug]) return rates[slug].r1h;
     }
@@ -98,6 +96,7 @@ export { ARB_COLOR_PRESETS };
 const ARB_COLORS_KEY = 'cent_arb_colors';
 
 const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeDashboardProps) => {
+    const { getConfig, configs: exchangeConfigs } = useExchangeConfigs();
     const navigate = useNavigate();
     const location = useLocation();
     const queryClient = useQueryClient();
@@ -235,15 +234,21 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     }, [tabExchangeId, exchangeAccounts]);
 
     const effectiveExchange = tabDerivedExchange;
+    const defaultExchangeSlug = useMemo(() => {
+        const ranked = [...exchangeConfigs].sort(
+            (a, b) => a.routing.landing_priority - b.routing.landing_priority,
+        );
+        return ranked[0]?.slug || exchangeAccounts[0]?.id || '';
+    }, [exchangeAccounts, exchangeConfigs]);
 
-    const safeExchangeForHook = effectiveExchange ?? exchangeAccounts[0] ?? { id: 'extended' };
+    const safeExchangeForHook = effectiveExchange ?? exchangeAccounts[0] ?? { id: defaultExchangeSlug };
     const { tickers } = useExchangeTickers(safeExchangeForHook.id);
 
     // Arb exchange tickers (for computing common symbols)
     const arbExA = arbitrageExchanges[0]?.id;
     const arbExB = arbitrageExchanges[1]?.id;
-    const { tickers: arbTickersA } = useExchangeTickers(arbExA ?? 'extended');
-    const { tickers: arbTickersB } = useExchangeTickers(arbExB ?? 'extended');
+    const { tickers: arbTickersA } = useExchangeTickers(arbExA ?? defaultExchangeSlug);
+    const { tickers: arbTickersB } = useExchangeTickers(arbExB ?? defaultExchangeSlug);
 
     // Real arb prices — common symbols from tickers (instant), actual prices via getMidPrice (all parallel)
     const { data: arbPrices, isLoading: arbPricesLoading } = useArbitragePrices(
@@ -262,10 +267,12 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         if (!arbitrageMode || arbitrageExchanges.length < 2) return new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
         const exA = arbitrageExchanges[0].id;
         const exB = arbitrageExchanges[1].id;
+        const aliasesA = getConfig(exA)?.aliases ?? [];
+        const aliasesB = getConfig(exB)?.aliases ?? [];
         const map = new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
         for (const row of fundingRows) {
-            const rateA = findFundingRate(row.rates, exA);
-            const rateB = findFundingRate(row.rates, exB);
+            const rateA = findFundingRate(row.rates, exA, aliasesA);
+            const rateB = findFundingRate(row.rates, exB, aliasesB);
             if (rateA === null && rateB === null) continue;
             const a = rateA ?? 0;
             const b = rateB ?? 0;
@@ -277,7 +284,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
             map.set(pairKey, { rateA: a, rateB: b, diff, arb });
         }
         return map;
-    }, [arbitrageMode, arbitrageExchanges, fundingRows]);
+    }, [arbitrageMode, arbitrageExchanges, fundingRows, getConfig]);
 
     // Effective arb colors (fallback to exchange default colors)
     const effectiveArbColors = useMemo<ArbColors>(() => {
@@ -520,19 +527,19 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     };
 
     const fallbackExchange = useMemo<ExchangeAccount>(() => ({
-        id: 'extended',
-        name: 'Extended',
+        id: defaultExchangeSlug,
+        name: getConfig(defaultExchangeSlug)?.name || defaultExchangeSlug,
         status: 'disconnected',
         equity: 0,
         uPnl: 0,
         rPnl: 0,
         pointsLabel: '',
         pointsValue: '',
-        color: 'text-muted-foreground',
+        color: getConfig(defaultExchangeSlug)?.color || 'text-muted-foreground',
         balance: '$0.00',
         apiKey: null,
         bias: undefined,
-    }), []);
+    }), [defaultExchangeSlug, getConfig]);
 
     const fallbackTicker = useMemo<TickerRow>(() => ({
         pair: 'BTC-USD',

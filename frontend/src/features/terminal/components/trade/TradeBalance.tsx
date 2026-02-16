@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 interface TradeBalanceProps {
     activeExchange: ExchangeAccount;
@@ -43,30 +44,14 @@ interface AccountSnapshot {
 
 type SnapshotError = Error & { snapshot?: AccountSnapshot };
 
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
-
 const TradeBalance = ({
     activeExchange,
     selectedCredentialId,
     onCredentialChange,
     streamConnected = false,
 }: TradeBalanceProps) => {
+    const { getDataProfile } = useExchangeConfigs();
+    const exchangeDataProfile = getDataProfile(activeExchange.id);
     const debugEthereal =
         typeof window !== 'undefined' &&
         window.localStorage.getItem('cent_debug_ethereal') === '1' &&
@@ -133,8 +118,10 @@ const TradeBalance = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        // Ethereal trading stream support is incomplete; keep polling even when the stream socket is connected.
-        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
+        refetchInterval:
+            exchangeDataProfile.disable_trading_ws
+                ? exchangeDataProfile.snapshot_poll_interval_ms
+                : (streamConnected ? false : exchangeDataProfile.snapshot_poll_interval_ms),
     });
 
     const toNumber = (value: number | string | null | undefined): number => {
@@ -193,7 +180,11 @@ const TradeBalance = ({
         return 'text-short';
     };
 
-    const accountPrefix = activeExchange.id === 'variational-omni' ? 'VOX' : 'EXT';
+    const accountPrefix =
+        activeExchange.name
+            .replace(/[^A-Za-z]/g, '')
+            .slice(0, 3)
+            .toUpperCase() || 'ACC';
     const selectedCredential = exchangeCredentials.find(
         (cred) => cred.id === credentialId,
     );

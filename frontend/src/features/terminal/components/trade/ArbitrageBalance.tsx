@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 interface ArbitrageBalanceProps {
     exchangeA: ExchangeAccount;
@@ -40,18 +40,6 @@ interface AccountSnapshot {
 }
 
 type SnapshotError = Error & { snapshot?: AccountSnapshot };
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-};
 
 const toNumber = (value: number | string | null | undefined): number => {
     if (value === undefined || value === null) return 0;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
+import { useExchangeConfigs } from './useExchangeConfigs';
 
 type TradingStreamStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'unauthorized';
 const RESYNC_IDLE_TIMEOUT_MS = 15000;
@@ -34,6 +35,8 @@ export const useTradingStream = (
   credentialId?: string | null,
   exchangeId?: string | null,
 ) => {
+  const { getDataProfile } = useExchangeConfigs();
+  const exchangeDataProfile = getDataProfile(exchangeId);
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<TradingStreamStatus>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -94,11 +97,7 @@ export const useTradingStream = (
   );
 
   useEffect(() => {
-    // Ethereal account data is currently polled via REST; the trading WS snapshot stream
-    // is not reliable (it intermittently reports empty positions), and since it writes
-    // into the same React Query cache key it causes positions to flicker 2 -> 0 -> 2.
-    // Disable WS consumption for Ethereal until the upstream stream is made consistent.
-    if (!credentialId || exchangeId === 'ethereal') {
+    if (!credentialId || exchangeDataProfile.disable_trading_ws) {
       setStatus('idle');
       return;
     }
@@ -178,7 +177,10 @@ export const useTradingStream = (
         // Require consecutive empty snapshots before we accept wiping non-empty positions.
         if (hasPositions && nextPositions.length === 0 && prevPositions.length > 0) {
           emptySnapshotStreakRef.current += 1;
-          const emptySnapshotThreshold = exchangeId === 'extended' ? 3 : 2;
+          const emptySnapshotThreshold = Math.max(
+            1,
+            exchangeDataProfile.empty_snapshot_threshold || 2,
+          );
           if (emptySnapshotStreakRef.current < emptySnapshotThreshold) {
             if (debugStream) {
               console.log(
@@ -392,7 +394,15 @@ export const useTradingStream = (
         socketRef.current = null;
       }
     };
-  }, [credentialId, exchangeId, queryClient, setOpenOrders, setPositions]);
+  }, [
+    credentialId,
+    exchangeDataProfile.disable_trading_ws,
+    exchangeDataProfile.empty_snapshot_threshold,
+    exchangeId,
+    queryClient,
+    setOpenOrders,
+    setPositions,
+  ]);
 
   return {
     status,

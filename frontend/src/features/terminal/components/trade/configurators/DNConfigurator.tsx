@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { X, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { ExchangeAccount } from '../../../types/types';
+import { useExchangeConfigs } from '../../../hooks/useExchangeConfigs';
 
 interface DNConfiguratorProps {
     credentialId?: string | null;
@@ -12,12 +13,15 @@ interface DNConfiguratorProps {
     onClose: () => void;
 }
 
-const EXCHANGES = [
-    { id: 'extended', label: 'Extended' },
-    { id: 'variational-omni', label: 'Variational' },
-];
-
 const DNConfigurator = ({ activeTicker, activeExchange, onClose }: DNConfiguratorProps) => {
+    const { configs } = useExchangeConfigs();
+    const exchangeOptions = useMemo(
+        () =>
+            configs
+                .filter((config) => String(config.status).toLowerCase() === 'active')
+                .map((config) => ({ id: config.slug, label: config.name })),
+        [configs],
+    );
     const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
     const [longExchange, setLongExchange] = useState(activeExchange?.id || '');
     const [shortExchange, setShortExchange] = useState('');
@@ -37,7 +41,7 @@ const DNConfigurator = ({ activeTicker, activeExchange, onClose }: DNConfigurato
 
     const isValid = asset && longExchange && shortExchange && size && longExchange !== shortExchange;
 
-    const exchangeLabel = (id: string) => EXCHANGES.find(e => e.id === id)?.label || 'Select...';
+    const exchangeLabel = (id: string) => exchangeOptions.find(e => e.id === id)?.label || 'Select...';
 
     return (
         <div className="p-4">
@@ -77,7 +81,7 @@ const DNConfigurator = ({ activeTicker, activeExchange, onClose }: DNConfigurato
                             </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" className="bg-card border-border min-w-[var(--radix-dropdown-menu-trigger-width)]">
-                            {EXCHANGES.map(ex => (
+                            {exchangeOptions.map(ex => (
                                 <DropdownMenuItem
                                     key={ex.id}
                                     onClick={() => setLongExchange(ex.id)}
@@ -101,7 +105,7 @@ const DNConfigurator = ({ activeTicker, activeExchange, onClose }: DNConfigurato
                             </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" className="bg-card border-border min-w-[var(--radix-dropdown-menu-trigger-width)]">
-                            {EXCHANGES.map(ex => (
+                            {exchangeOptions.map(ex => (
                                 <DropdownMenuItem
                                     key={ex.id}
                                     onClick={() => setShortExchange(ex.id)}

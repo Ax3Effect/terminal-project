@@ -1,7 +1,8 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { TerminalTab, ExchangeCredential } from '../types/types';
+import { useExchangeConfigs } from './useExchangeConfigs';
+import { fetchWithAuth } from '../utils/requestWithAuth';
 
 const STORAGE_KEYS = {
     tabs: 'cent_tabs',
@@ -17,23 +18,6 @@ interface TabSettings {
 
 const DEFAULT_TAB_SETTINGS: TabSettings = { showLabel: true, showTicker: true };
 
-const DEFAULT_TABS: TerminalTab[] = [
-    { id: crypto.randomUUID(), exchangeId: 'extended', credentialId: null, label: 'Extended' },
-    { id: crypto.randomUUID(), exchangeId: 'ethereal', credentialId: null, label: 'Ethereal' },
-];
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-};
-
 const readJson = <T,>(key: string, fallback: T): T => {
     try {
         const raw = localStorage.getItem(key);
@@ -43,27 +27,47 @@ const readJson = <T,>(key: string, fallback: T): T => {
 };
 
 export function useTerminalTabs() {
+    const { configs, isFetched: exchangeConfigsLoaded } = useExchangeConfigs();
+    const exchangeNameBySlug = useMemo(() => {
+        const map = new Map<string, string>();
+        configs.forEach((config) => {
+            map.set(config.slug, config.name);
+        });
+        return map;
+    }, [configs]);
     const [tabs, setTabsRaw] = useState<TerminalTab[]>(() => {
         const saved = readJson<TerminalTab[]>(STORAGE_KEYS.tabs, []);
-        if (saved.length > 0) return saved;
-        // Auto-create default tabs on first visit
-        const defaults = DEFAULT_TABS;
-        try { localStorage.setItem(STORAGE_KEYS.tabs, JSON.stringify(defaults)); } catch {}
-        return defaults;
+        return saved;
     });
     const [activeTabId, setActiveTabIdRaw] = useState<string>(() => {
         const saved = localStorage.getItem(STORAGE_KEYS.activeTab);
-        if (saved) return saved;
-        // Fallback to first tab id so TabBar renders on fresh machines
-        const firstId = tabs[0]?.id ?? '';
-        if (firstId) {
-            try { localStorage.setItem(STORAGE_KEYS.activeTab, firstId); } catch {}
-        }
-        return firstId;
+        return saved ?? '';
     });
     const [tabSettings, setTabSettingsRaw] = useState<TabSettings>(() =>
         readJson(STORAGE_KEYS.tabSettings, DEFAULT_TAB_SETTINGS),
     );
+
+    useEffect(() => {
+        if (tabs.length > 0 || !exchangeConfigsLoaded) return;
+        const ranked = [...configs]
+            .sort((a, b) => a.routing.landing_priority - b.routing.landing_priority);
+        const exchangeList = ranked.map((config) => ({ slug: config.slug, name: config.name }));
+        const defaults = exchangeList
+            .slice(0, 2)
+            .map((exchange) => ({
+                id: crypto.randomUUID(),
+                exchangeId: exchange.slug,
+                credentialId: null,
+                label: exchange.name,
+            }));
+        if (defaults.length === 0) return;
+        setTabsRaw(defaults);
+        setActiveTabIdRaw(defaults[0].id);
+        try {
+            localStorage.setItem(STORAGE_KEYS.tabs, JSON.stringify(defaults));
+            localStorage.setItem(STORAGE_KEYS.activeTab, defaults[0].id);
+        } catch {}
+    }, [configs, exchangeConfigsLoaded, tabs.length]);
 
     // Persist helpers
     const setTabs = useCallback((next: TerminalTab[] | ((prev: TerminalTab[]) => TerminalTab[])) => {
@@ -120,18 +124,21 @@ export function useTerminalTabs() {
                 return prev.map((t) => {
                     if (t.id !== activeTabId) return t;
                     const exchangeName =
-                        t.exchangeId.charAt(0).toUpperCase() + t.exchangeId.slice(1);
+                        exchangeNameBySlug.get(t.exchangeId)
+                        ?? (t.exchangeId.charAt(0).toUpperCase() + t.exchangeId.slice(1));
                     const label = credLabel ? `${exchangeName} · ${credLabel}` : exchangeName;
                     return { ...t, credentialId, label };
                 });
             });
         },
-        [activeTabId, allCredentials, setTabs],
+        [activeTabId, allCredentials, exchangeNameBySlug, setTabs],
     );
 
     const addTab = useCallback(
         (exchangeId: string, credentialId: string | null) => {
-            const exchangeName = exchangeId.charAt(0).toUpperCase() + exchangeId.slice(1);
+            const exchangeName =
+                exchangeNameBySlug.get(exchangeId)
+                ?? (exchangeId.charAt(0).toUpperCase() + exchangeId.slice(1));
             const cred = allCredentials.find((c) => c.id === credentialId);
             const credLabel = cred?.label || cred?.api_key_hint || null;
             const label = credLabel ? `${exchangeName} · ${credLabel}` : exchangeName;
@@ -144,7 +151,7 @@ export function useTerminalTabs() {
             setTabs((prev) => [...prev, newTab]);
             setActiveTabId(newTab.id);
         },
-        [allCredentials, setTabs, setActiveTabId],
+        [allCredentials, exchangeNameBySlug, setTabs, setActiveTabId],
     );
 
     const closeTab = useCallback(

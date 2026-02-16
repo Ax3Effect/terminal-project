@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Settings } from 'lucide-react';
-import { OpenAPI } from '@/client';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 const OB_PREFS_KEY = 'terminal:orderbook-prefs';
 
@@ -56,24 +56,6 @@ interface TradeItem {
     side: 'buy' | 'sell';
     time: string;
 }
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
 
 const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices }: TradeOrderbookProps) => {
     const [prefs] = useState(loadObPrefs);

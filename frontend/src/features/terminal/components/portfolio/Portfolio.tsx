@@ -6,8 +6,8 @@ import {
 } from 'recharts';
 import { useQuery, useQueries } from '@tanstack/react-query';
 import PortfolioTable from './PortfolioTable';
-import { OpenAPI } from '@/client';
 import type { ExchangeAccount, ExchangeCredential } from '../../types/types';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 interface PortfolioProps {
     totalEquity: number;
@@ -46,25 +46,6 @@ interface AccountSnapshot {
     ok: boolean;
     positions?: SnapshotPosition[];
 }
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const method = 'GET' as const;
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method, url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
 
 // ==========================================
 // Stat Card Component

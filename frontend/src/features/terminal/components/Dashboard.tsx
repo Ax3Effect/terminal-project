@@ -38,7 +38,8 @@ import FundingArbitrage from './execution/FundingArbitrage';
 import StrategyList from './execution/StrategyList';
 import Keys from './Keys';
 import { Strategy, ExchangeAccount } from '../types/types';
-import { OpenAPI } from '@/client';
+import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
+import { fetchWithAuth } from '../utils/requestWithAuth';
 
 interface ExchangeCredential {
     id: string;
@@ -66,39 +67,6 @@ const toNumber = (value: string | number | null | undefined): number => {
     return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
-    const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method, url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-        ...(options.headers as Record<string, string> | undefined),
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    if (options.body && !(options.body instanceof FormData)) {
-        headers['Content-Type'] = 'application/json';
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        ...options,
-        headers,
-    });
-    if (!response.ok) {
-        let message = `Request failed with ${response.status}`;
-        try {
-            const data = await response.json();
-            if (data?.detail) message = data.detail;
-        } catch {
-            // ignore parse errors
-        }
-        throw new Error(message);
-    }
-    return response.json() as Promise<T>;
-};
-
 const normalizeMarket = (market: string) =>
     market.replace(/\//g, '-').replace(/_+/g, '-').replace(/-?PERP/gi, '').trim();
 
@@ -111,11 +79,18 @@ interface DashboardProps {
 }
 
 const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, routePair }: DashboardProps) => {
+    const { configs: exchangeConfigs, resolveExchangeSlug } = useExchangeConfigs();
+    const { exchangeAccounts, activePositions, strategies } = useTerminalData();
+    const preferredExchangeSlug = useMemo(() => {
+        const byPriority = [...exchangeConfigs].sort(
+            (a, b) => a.routing.landing_priority - b.routing.landing_priority,
+        );
+        return byPriority[0]?.slug || exchangeAccounts[0]?.id || '';
+    }, [exchangeAccounts, exchangeConfigs]);
     const [showWizard, setShowWizard] = useState<Strategy | null>(null);
     const [connectModal, setConnectModal] = useState<ExchangeAccount | null>(null);
     const [deltaMeter, setDeltaMeter] = useState(0);
-    const { exchangeAccounts, activePositions, strategies } = useTerminalData();
-    const [wizardExchange, setWizardExchange] = useState('extended');
+    const [wizardExchange, setWizardExchange] = useState(preferredExchangeSlug);
     const [wizardCredentialId, setWizardCredentialId] = useState('');
     const [wizardMarket, setWizardMarket] = useState('');
     const [wizardBudget, setWizardBudget] = useState('');
@@ -142,10 +117,9 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
     }, [wizardMarkets, wizardMarketsSorted]);
 
     const venueToSlug = (venue: string) => {
-        const normalized = venue.toLowerCase();
-        if (normalized.includes('extended')) return 'extended';
-        if (normalized.includes('variational')) return 'variational-omni';
-        return normalized.replace(/\s+/g, '-');
+        const resolved = resolveExchangeSlug(venue);
+        if (resolved) return resolved;
+        return venue.toLowerCase().replace(/\s+/g, '-');
     };
 
     const exchangeOptions = exchangeAccounts.map((exchange) => ({
@@ -173,7 +147,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         if (!showWizard) return;
         const preferredExchange = showWizard.venues.length > 0
             ? venueToSlug(showWizard.venues[0])
-            : 'extended';
+            : preferredExchangeSlug;
         setWizardExchange(preferredExchange);
         setWizardCredentialId('');
         setWizardMarket('');
@@ -182,7 +156,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         setWizardSpacing('25');
         setWizardError(null);
         setWizardSuccess(null);
-    }, [showWizard]);
+    }, [preferredExchangeSlug, showWizard]);
 
     useEffect(() => {
         if (!showWizard) return;
@@ -204,7 +178,8 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                 );
                 if (!active) return;
                 let markets = marketResponse.items ?? [];
-                if (wizardExchange === 'extended') {
+                const wizardConfig = exchangeConfigs.find((config) => config.slug === wizardExchange);
+                if (wizardConfig?.data_profile?.market_stats_provider === 'extended_proxy') {
                     try {
                         const extendedResponse = await fetchWithAuth<{ data?: ExtendedMarketInfo[] }>(
                             '/api/v1/extended/info/markets',
@@ -237,7 +212,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         return () => {
             active = false;
         };
-    }, [showWizard, wizardExchange]);
+    }, [exchangeConfigs, showWizard, wizardExchange]);
 
     const handleWizardDeploy = async () => {
         if (!showWizard) return;
@@ -516,7 +491,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                                                                 <CommandItem
                                                                     key={`top-${market.symbol}`}
                                                                     value={market.symbol}
-                                                                    onSelect={(value) => {
+                                                                    onSelect={(value: string) => {
                                                                         setWizardMarket(value);
                                                                         setWizardMarketOpen(false);
                                                                     }}
@@ -537,7 +512,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                                                                 <CommandItem
                                                                     key={market.symbol}
                                                                     value={market.symbol}
-                                                                    onSelect={(value) => {
+                                                                    onSelect={(value: string) => {
                                                                         setWizardMarket(value);
                                                                         setWizardMarketOpen(false);
                                                                     }}

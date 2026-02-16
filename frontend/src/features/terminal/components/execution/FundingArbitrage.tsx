@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
     Play,
     Pause,
@@ -17,6 +17,7 @@ import type { TickerRow } from '../../data/constants';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import type { ExchangeAccount } from '../../types/types';
 import { useExtendedTickers } from '../../hooks/useExtendedTickers';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 
 // ==========================================
 // Types
@@ -60,14 +61,43 @@ interface ConfigPanelProps {
 
 const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
     const { tickers } = useExtendedTickers();
+    const { configs } = useExchangeConfigs();
+    const defaultExchangePair = useMemo(() => {
+        const rankedConfigSlugs = [...configs]
+            .sort((a, b) => a.routing.landing_priority - b.routing.landing_priority)
+            .map((config) => config.slug);
+        const connectedSlugs = exchangeAccounts.map((exchange) => exchange.id);
+        const ordered = Array.from(
+            new Set([...rankedConfigSlugs, ...connectedSlugs].filter(Boolean)),
+        );
+        return {
+            first: ordered[0] ?? '',
+            second: ordered[1] ?? ordered[0] ?? '',
+        };
+    }, [configs, exchangeAccounts]);
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
-        longExchange: 'extended',
-        shortExchange: 'variational-omni',
+        longExchange: '',
+        shortExchange: '',
         positionSize: 25000,
         targetLeverage: 3,
         portfolioStopLoss: 5,
     });
+
+    useEffect(() => {
+        setConfig((prev) => {
+            const nextLong = prev.longExchange || defaultExchangePair.first;
+            const nextShort = prev.shortExchange || defaultExchangePair.second;
+            if (nextLong === prev.longExchange && nextShort === prev.shortExchange) {
+                return prev;
+            }
+            return {
+                ...prev,
+                longExchange: nextLong,
+                shortExchange: nextShort,
+            };
+        });
+    }, [defaultExchangePair]);
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
     const [assetSearch, setAssetSearch] = useState('');

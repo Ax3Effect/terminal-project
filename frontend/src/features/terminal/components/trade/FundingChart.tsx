@@ -13,22 +13,24 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { colors } from '../../styles/theme';
+import { OpenAPI } from '@/client';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 
 const EXTENDED_API = '/api/proxy/extended';
-const ETHEREAL_BACKEND_BASE = `${(import.meta.env.VITE_API_URL?.replace(/\/$/, '') || '')}/api/v1/exchanges/ethereal`;
+const API_BASE = OpenAPI.BASE || '';
 
 /** Cached product-id map with TTL (5 minutes) */
-let _etherealProductCache: Record<string, string> | null = null;
+let _etherealProductCache: Record<string, Record<string, string>> | null = null;
 let _etherealProductCacheTime = 0;
 const PRODUCT_CACHE_TTL = 5 * 60 * 1000;
 
-async function getEtherealProductId(market: string): Promise<string | null> {
+async function getEtherealProductId(exchangeSlug: string, market: string): Promise<string | null> {
   const now = Date.now();
   if (_etherealProductCache && now - _etherealProductCacheTime < PRODUCT_CACHE_TTL) {
-    return _etherealProductCache[market] ?? null;
+    return _etherealProductCache[exchangeSlug]?.[market] ?? null;
   }
   try {
-    const res = await fetch(`${ETHEREAL_BACKEND_BASE}/markets`);
+    const res = await fetch(`${API_BASE}/api/v1/exchanges/${exchangeSlug}/markets`);
     const json = await res.json();
     const map: Record<string, string> = {};
     if (Array.isArray(json.items)) {
@@ -40,7 +42,10 @@ async function getEtherealProductId(market: string): Promise<string | null> {
         if (pid) map[canonical] = pid;
       }
     }
-    _etherealProductCache = map;
+    _etherealProductCache = {
+      ...(_etherealProductCache || {}),
+      [exchangeSlug]: map,
+    };
     _etherealProductCacheTime = Date.now();
     return map[market] ?? null;
   } catch {
@@ -157,6 +162,11 @@ const FundingTooltip = ({ active, payload }: any) => {
 };
 
 const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
+  const { getDataProfile, resolveExchangeSlug } = useExchangeConfigs();
+  const exchangeASlug = resolveExchangeSlug(exchangeA.id) ?? exchangeA.id;
+  const exchangeBSlug = resolveExchangeSlug(exchangeB.id) ?? exchangeB.id;
+  const fundingProviderA = getDataProfile(exchangeA.id).funding_provider;
+  const fundingProviderB = getDataProfile(exchangeB.id).funding_provider;
   const [dataA, setDataA] = useState<{ time: number; rate: number }[]>([]);
   const [dataB, setDataB] = useState<{ time: number; rate: number }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,28 +183,32 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
 
       const promises: Promise<void>[] = [];
 
-      if (exchangeA.id === 'extended') {
+      if (fundingProviderA === 'extended_proxy') {
         promises.push(
           fetchExtendedFunding(market, start, now).then((d) => { if (!cancelled) setDataA(d); })
         );
-      } else if (exchangeA.id === 'ethereal') {
+      } else if (fundingProviderA === 'ethereal_api') {
         promises.push(
-          getEtherealProductId(market).then((pid) => {
+          getEtherealProductId(exchangeASlug, market).then((pid) => {
             if (pid) return fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataA(d); });
           })
         );
+      } else if (!cancelled) {
+        setDataA([]);
       }
 
-      if (exchangeB.id === 'extended') {
+      if (fundingProviderB === 'extended_proxy') {
         promises.push(
           fetchExtendedFunding(market, start, now).then((d) => { if (!cancelled) setDataB(d); })
         );
-      } else if (exchangeB.id === 'ethereal') {
+      } else if (fundingProviderB === 'ethereal_api') {
         promises.push(
-          getEtherealProductId(market).then((pid) => {
+          getEtherealProductId(exchangeBSlug, market).then((pid) => {
             if (pid) return fetchEtherealFunding(pid, etherealRange).then((d) => { if (!cancelled) setDataB(d); });
           })
         );
+      } else if (!cancelled) {
+        setDataB([]);
       }
 
       await Promise.allSettled(promises);
@@ -203,7 +217,7 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
 
     fetchAll();
     return () => { cancelled = true; };
-  }, [market, exchangeA.id, exchangeB.id, rangeDays]);
+  }, [exchangeASlug, exchangeBSlug, fundingProviderA, fundingProviderB, market, rangeDays]);
 
   const merged = useMemo(() => {
     const roundHour = (ms: number) => Math.round(ms / 3600000) * 3600000;

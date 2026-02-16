@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
     Key,
     Plus,
@@ -18,8 +18,9 @@ import {
     Check,
     X
 } from 'lucide-react';
-import { OpenAPI } from '@/client';
 import { Button } from '@/components/ui/button';
+import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
+import { fetchWithAuth } from '../utils/requestWithAuth';
 
 // Types for API Keys
 interface ExchangeCredential {
@@ -42,40 +43,23 @@ interface ExchangeInfo {
     description: string;
     requiredFields: string[];
     docUrl: string;
+    flow: 'standard' | 'ethereal_wallet_export';
+    fieldMeta: Record<
+        string,
+        {
+            label: string;
+            placeholder: string;
+            helpText: string;
+            inputType: 'text' | 'password' | 'number' | 'textarea';
+            required: boolean;
+        }
+    >;
 }
 
 interface ParsedEtherealWallet {
     address: string;
     privateKey: string;
 }
-
-// Available exchanges configuration
-const EXCHANGES: ExchangeInfo[] = [
-    {
-        slug: 'extended',
-        name: 'Extended',
-        logo: '/exchanges/extended_mini.svg',
-        description: 'Hyperliquid-based perp DEX with points rewards',
-        requiredFields: ['api_key', 'public_key', 'private_key', 'vault'],
-        docUrl: '#'
-    },
-    {
-        slug: 'variational-omni',
-        name: 'Variational',
-        logo: '/exchanges/vari_mini.svg',
-        description: 'Multi-venue execution with omni points',
-        requiredFields: ['api_key'],
-        docUrl: '#'
-    },
-    {
-        slug: 'ethereal',
-        name: 'Ethereal',
-        logo: '/exchanges/ethereal_mini.svg',
-        description: 'Ethena-based perp DEX',
-        requiredFields: ['public_key', 'private_key'],
-        docUrl: '#'
-    }
-];
 
 const parseEtherealWalletExport = (value: string): ParsedEtherealWallet | null => {
     if (!value.trim()) return null;
@@ -88,40 +72,42 @@ const parseEtherealWalletExport = (value: string): ParsedEtherealWallet | null =
     };
 };
 
-const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
-    const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method, url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-        ...(options.headers as Record<string, string> | undefined),
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    if (options.body && !(options.body instanceof FormData)) {
-        headers['Content-Type'] = 'application/json';
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        ...options,
-        headers,
-    });
-    if (!response.ok) {
-        let message = `Request failed with ${response.status}`;
-        try {
-            const data = await response.json();
-            if (data?.detail) message = data.detail;
-        } catch {
-            // ignore parse errors
-        }
-        throw new Error(message);
-    }
-    return response.json() as Promise<T>;
-};
-
 const Keys = () => {
+    const { configs } = useExchangeConfigs();
+    const exchanges = useMemo<ExchangeInfo[]>(
+        () =>
+            configs
+                .map((config) => {
+                    const fieldMeta = config.credential_form.fields.reduce<
+                        ExchangeInfo['fieldMeta']
+                    >((acc, field) => {
+                        acc[field.key] = {
+                            label: field.label,
+                            placeholder: field.placeholder ?? '',
+                            helpText: field.help_text ?? '',
+                            inputType: field.input_type,
+                            required: field.required,
+                        };
+                        return acc;
+                    }, {});
+                    const requiredFields = config.credential_form.fields
+                        .filter((field) => field.required)
+                        .map((field) => field.key);
+                    return {
+                        slug: config.slug,
+                        name: config.name,
+                        logo: config.logo_file ?? '',
+                        description: config.points_label,
+                        requiredFields,
+                        docUrl: config.credential_form.docs_url ?? '',
+                        flow: config.credential_form.flow,
+                        fieldMeta,
+                    };
+                })
+                .sort((a, b) => a.name.localeCompare(b.name)),
+        [configs],
+    );
+
     // State
     const [credentials, setCredentials] = useState<ExchangeCredential[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -157,6 +143,14 @@ const Keys = () => {
         fetchCredentials();
     }, []);
 
+    useEffect(() => {
+        if (!selectedExchange) return;
+        const stillExists = exchanges.some((exchange) => exchange.slug === selectedExchange.slug);
+        if (!stillExists) {
+            setSelectedExchange(null);
+        }
+    }, [selectedExchange, exchanges]);
+
     const fetchCredentials = async () => {
         setIsLoading(true);
         try {
@@ -182,7 +176,7 @@ const Keys = () => {
             let publicKey = formData.public_key || null;
             let privateKey = formData.private_key || null;
             let etherealSignerAddress: string | null = null;
-            if (selectedExchange.slug === 'ethereal') {
+            if (selectedExchange.flow === 'ethereal_wallet_export') {
                 const parsed = parseEtherealWalletExport(etherealWalletText);
                 if (!parsed) {
                     throw new Error('Could not parse wallet export. Include both "Private Key:" and "Address:" lines.');
@@ -206,7 +200,7 @@ const Keys = () => {
                 private_key: privateKey,
                 vault: formData.vault ? Number(formData.vault) : null,
                 metadata:
-                    selectedExchange.slug === 'ethereal'
+                    selectedExchange.flow === 'ethereal_wallet_export'
                         ? {
                             network: 'mainnet',
                             signer_address: etherealSignerAddress,
@@ -321,7 +315,7 @@ const Keys = () => {
         setError(null);
     };
 
-    const getExchangeInfo = (slug: string): ExchangeInfo | undefined => EXCHANGES.find(e => e.slug === slug);
+    const getExchangeInfo = (slug: string): ExchangeInfo | undefined => exchanges.find(e => e.slug === slug);
 
     const toggleExchangeCollapse = (slug: string) => {
         setCollapsedExchanges(prev => {
@@ -385,8 +379,13 @@ const Keys = () => {
     };
 
     const isVariational = selectedExchange?.slug === 'variational-omni';
-    const isEthereal = selectedExchange?.slug === 'ethereal';
+    const isEthereal = selectedExchange?.flow === 'ethereal_wallet_export';
     const parsedEtherealWallet = isEthereal ? parseEtherealWalletExport(etherealWalletText) : null;
+    const apiKeyFieldMeta = selectedExchange?.fieldMeta.api_key;
+    const apiSecretFieldMeta = selectedExchange?.fieldMeta.api_secret;
+    const publicKeyFieldMeta = selectedExchange?.fieldMeta.public_key;
+    const privateKeyFieldMeta = selectedExchange?.fieldMeta.private_key;
+    const vaultFieldMeta = selectedExchange?.fieldMeta.vault;
 
     return (
         <div className="page-container-padded custom-scrollbar">
@@ -596,7 +595,7 @@ const Keys = () => {
                                     Select Exchange
                                 </h2>
                                 <div className="space-y-2">
-                                    {EXCHANGES.map(exchange => {
+                                    {exchanges.map(exchange => {
                                         const count = getCredentialsCount(exchange.slug);
                                         const isSelected = selectedExchange?.slug === exchange.slug;
 
@@ -659,7 +658,7 @@ const Keys = () => {
                                                     </p>
                                                 </div>
                                             </div>
-                                            {!isVariational && !isEthereal && (
+                                            {!isVariational && !isEthereal && selectedExchange.docUrl && (
                                                 <a href={selectedExchange.docUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-primary hover:text-brand-300">
                                                     <ExternalLink className="w-3.5 h-3.5" />
                                                     How to get API keys
@@ -766,14 +765,18 @@ const Keys = () => {
                                             {!isEthereal && (
                                                 <div>
                                                 <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
-                                                    {isVariational ? 'Variational Token (vr-token)' : 'API Key'} <span className="text-red-400">*</span>
+                                                    {apiKeyFieldMeta?.label || 'API Key'} <span className="text-red-400">*</span>
                                                 </label>
                                                 <input
-                                                    type={showSecrets ? 'text' : 'password'}
+                                                    type={
+                                                        showSecrets
+                                                            ? 'text'
+                                                            : (apiKeyFieldMeta?.inputType === 'text' ? 'text' : 'password')
+                                                    }
                                                     value={formData.api_key}
                                                     onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))}
-                                                    placeholder={isVariational ? 'Paste the vr-token value' : 'Enter your API key'}
-                                                    required
+                                                    placeholder={apiKeyFieldMeta?.placeholder || 'Enter your API key'}
+                                                    required={apiKeyFieldMeta?.required ?? true}
                                                     className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono"
                                                 />
                                                 </div>
@@ -781,35 +784,35 @@ const Keys = () => {
 
                                             {selectedExchange.requiredFields.includes('api_secret') && (
                                                 <div>
-                                                    <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">API Secret <span className="text-red-400">*</span></label>
-                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.api_secret} onChange={e => setFormData(prev => ({ ...prev, api_secret: e.target.value }))} placeholder="Enter your API secret" required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono" />
+                                                    <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">{apiSecretFieldMeta?.label || 'API Secret'} <span className="text-red-400">*</span></label>
+                                                    <input type={showSecrets ? 'text' : (apiSecretFieldMeta?.inputType === 'text' ? 'text' : 'password')} value={formData.api_secret} onChange={e => setFormData(prev => ({ ...prev, api_secret: e.target.value }))} placeholder={apiSecretFieldMeta?.placeholder || 'Enter your API secret'} required={apiSecretFieldMeta?.required ?? true} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono" />
                                                 </div>
                                             )}
 
                                             {selectedExchange.requiredFields.includes('public_key') && !isEthereal && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
-                                                        {selectedExchange.slug === 'extended' ? 'Stark Key Public' : 'Public Key'} <span className="text-red-400">*</span>
+                                                        {publicKeyFieldMeta?.label || 'Public Key'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <input type={showSecrets ? 'text' : 'password'} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key public' : 'Enter your public key'} required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono" />
+                                                    <input type={showSecrets ? 'text' : (publicKeyFieldMeta?.inputType === 'text' ? 'text' : 'password')} value={formData.public_key} onChange={e => setFormData(prev => ({ ...prev, public_key: e.target.value }))} placeholder={publicKeyFieldMeta?.placeholder || 'Enter your public key'} required={publicKeyFieldMeta?.required ?? true} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono" />
                                                 </div>
                                             )}
 
                                             {selectedExchange.requiredFields.includes('private_key') && !isEthereal && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
-                                                        {selectedExchange.slug === 'extended' ? 'Stark Key Private' : 'Private Key'} <span className="text-red-400">*</span>
+                                                        {privateKeyFieldMeta?.label || 'Private Key'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your Stark key private' : 'Enter your private key'} required rows={3} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono resize-none" />
+                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={privateKeyFieldMeta?.placeholder || 'Enter your private key'} required={privateKeyFieldMeta?.required ?? true} rows={privateKeyFieldMeta?.inputType === 'textarea' ? 3 : 1} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono resize-none" />
                                                 </div>
                                             )}
 
                                             {selectedExchange.requiredFields.includes('vault') && (
                                                 <div>
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
-                                                        {selectedExchange.slug === 'extended' ? 'Vault Number' : 'Vault ID'} <span className="text-red-400">*</span>
+                                                        {vaultFieldMeta?.label || 'Vault'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <input type="number" value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder={selectedExchange.slug === 'extended' ? 'Enter your vault number' : 'Enter your vault ID'} required className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors" />
+                                                    <input type={vaultFieldMeta?.inputType === 'text' ? 'text' : 'number'} value={formData.vault} onChange={e => setFormData(prev => ({ ...prev, vault: e.target.value }))} placeholder={vaultFieldMeta?.placeholder || 'Enter your vault'} required={vaultFieldMeta?.required ?? true} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors" />
                                                 </div>
                                             )}
 

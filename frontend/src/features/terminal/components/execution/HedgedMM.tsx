@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
     Play,
     Pause,
@@ -15,6 +15,7 @@ import type { TickerRow } from '../../data/constants';
 import { useExtendedTickers } from '../../hooks/useExtendedTickers';
 import TablePanel, { TabConfig } from '../common/TablePanel';
 import type { ExchangeAccount } from '../../types/types';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 
 // ==========================================
 // Types
@@ -57,14 +58,43 @@ interface ConfigPanelProps {
 
 const StrategyConfigPanel = ({ onDeploy, exchangeAccounts }: ConfigPanelProps) => {
     const { tickers } = useExtendedTickers();
+    const { configs } = useExchangeConfigs();
+    const defaultExchangePair = useMemo(() => {
+        const rankedConfigSlugs = [...configs]
+            .sort((a, b) => a.routing.landing_priority - b.routing.landing_priority)
+            .map((config) => config.slug);
+        const connectedSlugs = exchangeAccounts.map((exchange) => exchange.id);
+        const ordered = Array.from(
+            new Set([...rankedConfigSlugs, ...connectedSlugs].filter(Boolean)),
+        );
+        return {
+            first: ordered[0] ?? '',
+            second: ordered[1] ?? ordered[0] ?? '',
+        };
+    }, [configs, exchangeAccounts]);
     const [config, setConfig] = useState<StrategyConfig>({
         asset: 'BTC',
-        primaryExchange: 'extended',
-        hedgeExchange: 'variational-omni',
+        primaryExchange: '',
+        hedgeExchange: '',
         targetLeverage: 3,
         targetOI: 25000,
         portfolioStopLoss: 5,
     });
+
+    useEffect(() => {
+        setConfig((prev) => {
+            const nextPrimary = prev.primaryExchange || defaultExchangePair.first;
+            const nextHedge = prev.hedgeExchange || defaultExchangePair.second;
+            if (nextPrimary === prev.primaryExchange && nextHedge === prev.hedgeExchange) {
+                return prev;
+            }
+            return {
+                ...prev,
+                primaryExchange: nextPrimary,
+                hedgeExchange: nextHedge,
+            };
+        });
+    }, [defaultExchangePair]);
 
     const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
     const [assetSearch, setAssetSearch] = useState('');

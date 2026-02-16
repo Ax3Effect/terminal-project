@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { OpenAPI } from "@/client";
 import type { ActivePosition, ExchangeAccount, Strategy } from "../types/types";
+import { fetchWithAuth } from "../utils/requestWithAuth";
 
 const toNumber = (value: unknown): number => {
   if (typeof value === "number") return value;
@@ -75,24 +75,6 @@ const normalizeStrategies = (items: unknown): Strategy[] => {
       infraReq: (record.infraReq as Strategy["infraReq"]) ?? (record.infra_req as Strategy["infraReq"]) ?? "Global",
     };
   });
-};
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-  const token =
-    typeof OpenAPI.TOKEN === "function"
-      ? await OpenAPI.TOKEN({ method: "GET", url: path })
-      : OpenAPI.TOKEN;
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-  if (!response.ok) {
-    throw new Error(`Request failed with ${response.status}`);
-  }
-  return response.json() as Promise<T>;
 };
 
 export const useTerminalData = () => {

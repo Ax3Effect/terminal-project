@@ -10,10 +10,10 @@ import type {
 import { LineStyle } from "charting_library";
 import { widget } from "charting_library";
 import { useQueryClient } from "@tanstack/react-query";
-import { OpenAPI } from "@/client";
 import { ExtendedDatafeed } from "../datafeed/Datafeed";
 import type { Orderbook } from "../datafeed/types";
 import { colors } from "../styles/theme";
+import { requestWithAuth } from "../utils/requestWithAuth";
 
 interface ChartOrder {
   id: string;
@@ -167,27 +167,6 @@ export const TVChartContainer = ({
   const [cssUrl, setCssUrl] = useState<string>("");
   const [chartReady, setChartReady] = useState(false);
 
-  // --- API helper ---
-  const requestWithAuth = useCallback(async <T,>(
-    path: string,
-    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
-  ): Promise<T> => {
-    const token =
-      typeof OpenAPI.TOKEN === 'function'
-        ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
-        : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (options.body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-  }, []);
-
   // --- Close position by market ---
   const handleClosePosition = useCallback(async (position: ChartPosition) => {
     if (!credentialId) return;
@@ -203,7 +182,7 @@ export const TVChartContainer = ({
     } catch (e) {
       console.error('Failed to close position from chart', e);
     }
-  }, [credentialId, requestWithAuth, refreshAfterTrade]);
+  }, [credentialId, refreshAfterTrade]);
 
   // --- Cancel order ---
   const handleCancelOrder = useCallback(async (orderId: string) => {
@@ -214,7 +193,7 @@ export const TVChartContainer = ({
     } catch (e) {
       console.error('Failed to cancel order from chart', e);
     }
-  }, [credentialId, requestWithAuth, refreshAfterTrade]);
+  }, [credentialId, refreshAfterTrade]);
 
   // Keep refs for callbacks stable
   const handleClosePositionRef = useRef(handleClosePosition);

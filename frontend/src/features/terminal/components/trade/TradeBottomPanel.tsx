@@ -5,7 +5,6 @@ import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { ExchangeAccount } from '../../types/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -15,6 +14,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import { fetchWithAuth, requestWithAuth as requestWithAuthBase } from '../../utils/requestWithAuth';
 
 // Inline Type Definitions
 interface Position {
@@ -229,61 +230,14 @@ const getInitialCloseConfirmState = (): CloseConfirmState => ({
     limitPrice: '',
 });
 
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
-
-const requestWithAuth = async <T,>(
+const requestWithAuth = <T,>(
     path: string,
     options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
-): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    if (options.body) {
-        headers['Content-Type'] = 'application/json';
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body ? JSON.stringify(options.body) : undefined,
+) =>
+    requestWithAuthBase<T>(path, {
+        ...options,
+        enforceOkResponse: true,
     });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    const payload = await response.json() as T;
-    if (payload && typeof payload === 'object' && 'ok' in payload) {
-        const maybeResult = payload as { ok?: boolean; reason?: string; detail?: string };
-        if (maybeResult.ok === false) {
-            const reason = maybeResult.detail
-                ?? maybeResult.reason?.replace(/_/g, ' ')
-                ?? 'request failed';
-            throw new Error(reason);
-        }
-    }
-    return payload;
-};
 
 const TradeBottomPanel = ({
     activeExchange,
@@ -298,6 +252,9 @@ const TradeBottomPanel = ({
     arbColors,
     arbSecondCredentialId: arbSecondCredentialIdProp,
 }: TradeBottomPanelProps) => {
+    const { getDataProfile, getTradeConfig } = useExchangeConfigs();
+    const activeExchangeDataProfile = getDataProfile(activeExchange.id);
+    const activeMarginModel = activeExchangeDataProfile.margin_model;
     const queryClient = useQueryClient();
 
     const refreshAfterTrade = useCallback(
@@ -433,7 +390,8 @@ const TradeBottomPanel = ({
         const position = tpSlModal.position;
         const cred = position?.credentialId || credentialId;
         if (!cred || !position) return;
-        const isEthereal = (position.exchangeId || activeExchange.id) === 'ethereal';
+        const positionExchangeId = position.exchangeId || activeExchange.id;
+        const positionTradeConfig = getTradeConfig(positionExchangeId);
         const size = Math.abs(position.sizeValue ?? 0);
         if (!size) {
             setTpSlError('Position size unavailable.');
@@ -456,27 +414,36 @@ const TradeBottomPanel = ({
             setTpSlError('Enter a take profit and/or stop loss price.');
             return;
         }
+        if (positionTradeConfig.bracket_order_mode === 'none') {
+            setTpSlError('TP/SL is not available for this exchange.');
+            return;
+        }
 
         try {
             for (const order of orders) {
-                const body = isEthereal
-                    ? {
+                let body: Record<string, unknown>;
+                if (positionTradeConfig.bracket_order_mode === 'stop_market_reduce_only') {
+                    body = {
                         market: position.market,
                         side,
-                        order_type: 'market' as const,
+                        order_type: 'market',
                         size,
                         reduce_only: true,
                         stop_price: order.price,
                         stop_type: order.kind === 'tp' ? 0 : 1,
-                    }
-                    : {
+                    };
+                } else {
+                    body = {
                         market: position.market,
                         side,
-                        order_type: 'limit' as const,
+                        order_type: 'limit',
                         price: order.price,
                         size,
+                        time_in_force: positionTradeConfig.default_time_in_force,
+                        post_only: false,
                         reduce_only: true,
                     };
+                }
                 await requestWithAuth(`/api/v1/accounts/${cred}/orders`, {
                     method: 'POST',
                     body,
@@ -505,7 +472,10 @@ const TradeBottomPanel = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
+        refetchInterval:
+            activeExchangeDataProfile.disable_trading_ws
+                ? activeExchangeDataProfile.snapshot_poll_interval_ms
+                : (streamConnected ? false : activeExchangeDataProfile.snapshot_poll_interval_ms),
     });
 
     const marketParamRaw = activeTicker?.pair
@@ -521,7 +491,10 @@ const TradeBottomPanel = ({
             ),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: activeExchange.id === 'ethereal' ? 15_000 : (streamConnected ? false : 15_000),
+        refetchInterval:
+            activeExchangeDataProfile.disable_trading_ws
+                ? activeExchangeDataProfile.open_orders_poll_interval_ms
+                : (streamConnected ? false : activeExchangeDataProfile.open_orders_poll_interval_ms),
     });
 
     const tradesQuery = useQuery<TradesResponse, Error>({
@@ -532,7 +505,7 @@ const TradeBottomPanel = ({
             ),
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
     });
 
     const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
@@ -557,6 +530,8 @@ const TradeBottomPanel = ({
     const arbSecondExchange = arbitrageMode && arbitrageExchanges.length === 2
         ? (arbitrageExchanges[0].id === activeExchange.id ? arbitrageExchanges[1] : arbitrageExchanges[0])
         : null;
+    const arbSecondDataProfile = getDataProfile(arbSecondExchange?.id ?? null);
+    const arbSecondMarginModel = arbSecondDataProfile.margin_model;
 
     const credentialsQuery = useQuery<ExchangeCredential[], Error>({
         queryKey: ['terminal', 'credentials'],
@@ -585,7 +560,10 @@ const TradeBottomPanel = ({
         },
         enabled: Boolean(arbSecondCredentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval:
+            arbSecondDataProfile.disable_trading_ws
+                ? arbSecondDataProfile.snapshot_poll_interval_ms
+                : (streamConnected ? false : arbSecondDataProfile.snapshot_poll_interval_ms),
     });
 
     const arbSecondOrdersQuery = useQuery<OrdersResponse, Error>({
@@ -596,7 +574,10 @@ const TradeBottomPanel = ({
             ),
         enabled: Boolean(arbSecondCredentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval:
+            arbSecondDataProfile.disable_trading_ws
+                ? arbSecondDataProfile.open_orders_poll_interval_ms
+                : (streamConnected ? false : arbSecondDataProfile.open_orders_poll_interval_ms),
     });
 
     const arbSecondMarketsQuery = useQuery<MarketsResponse, Error>({
@@ -888,7 +869,7 @@ const TradeBottomPanel = ({
 
     const mappedSnapshotPositions: Position[] | null = useMemo(() => {
         if (!snapshotQuery.data?.ok) return null;
-        const isEthereal = activeExchange.id === 'ethereal';
+        const usesDynamicMmr = activeMarginModel === 'cross_with_dynamic_mmr';
         const marketItems = marketsQuery.data?.items || [];
         const riskByMarket = new Map<string, { maxLeverage: number | null }>();
 
@@ -943,7 +924,7 @@ const TradeBottomPanel = ({
             return maxLeverage && maxLeverage > 0 ? 1 / (2 * maxLeverage) : 0.005;
         });
         const mmByIndex = snapshotPositions.map(
-            (_, idx) => (isEthereal ? notionalByIndex[idx] * mmrByIndex[idx] : 0),
+            (_, idx) => (usesDynamicMmr ? notionalByIndex[idx] * mmrByIndex[idx] : 0),
         );
         const totalMM = mmByIndex.reduce((acc, value) => acc + value, 0);
 
@@ -982,14 +963,14 @@ const TradeBottomPanel = ({
                     ? 'short'
                     : 'long';
             const mmr = mmrByIndex[idx];
-            const mmValue = isEthereal ? mmByIndex[idx] : null;
+            const mmValue = usesDynamicMmr ? mmByIndex[idx] : null;
             const entry = toNumber(pos.entry_price);
             const sizeAbs = Math.abs(size);
             const upnlOthers = totalUnrealized - pnlValue;
             const mmOthers = totalMM - mmByIndex[idx];
             const balanceAdjustedOthers = totalBalance + upnlOthers;
             const liqComputed =
-                isEthereal &&
+                usesDynamicMmr &&
                 entry > 0 &&
                 sizeAbs > 0
                     ? (side === 'long'
@@ -1054,7 +1035,7 @@ const TradeBottomPanel = ({
                 credentialId: credentialId ?? undefined,
             };
         });
-    }, [snapshotQuery.data, activeExchange.id, marketsQuery.data, activeExchange.logoFile, activeExchange.name, credentialId]);
+    }, [snapshotQuery.data, activeMarginModel, marketsQuery.data, activeExchange.logoFile, activeExchange.name, activeExchange.id, credentialId]);
 
     // Keep last known-good positions per credential to avoid UI flicker when credentialId
     // or snapshot briefly goes unavailable (e.g. transient auth/network).
@@ -1081,7 +1062,7 @@ const TradeBottomPanel = ({
     // Second exchange positions (arb mode)
     const arbSecondPositions: Position[] = useMemo(() => {
         if (!arbSecondExchange || !arbSecondSnapshotQuery.data?.ok) return [];
-        const isEthereal = arbSecondExchange.id === 'ethereal';
+        const usesDynamicMmr = arbSecondMarginModel === 'cross_with_dynamic_mmr';
         const marketItems = arbSecondMarketsQuery.data?.items || [];
         const riskByMarket = new Map<string, { maxLeverage: number | null }>();
         marketItems.forEach((item) => {
@@ -1099,7 +1080,7 @@ const TradeBottomPanel = ({
         const totalUnrealized = positions.reduce((acc, pos) => acc + toNumber(pos.unrealized_pnl), 0);
         const notionalByIndex = positions.map((pos) => Math.abs(toNumber(pos.size)) * toNumber(pos.mark_price ?? pos.entry_price));
         const mmrByIndex = positions.map((pos) => { const risk = riskByMarket.get(normalizeSymbolKey(pos.market)); const ml = risk?.maxLeverage ?? null; return ml && ml > 0 ? 1 / (2 * ml) : 0.005; });
-        const mmByIndex = positions.map((_, idx) => isEthereal ? notionalByIndex[idx] * mmrByIndex[idx] : 0);
+        const mmByIndex = positions.map((_, idx) => usesDynamicMmr ? notionalByIndex[idx] * mmrByIndex[idx] : 0);
         const totalMM = mmByIndex.reduce((acc, v) => acc + v, 0);
         return positions.map((pos, idx) => {
             const markPrice = toNumber(pos.mark_price ?? pos.entry_price);
@@ -1113,11 +1094,11 @@ const TradeBottomPanel = ({
             const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;
             const isPositive = pnlValue >= 0;
             const side = typeof pos.side === 'string' ? (pos.side.toLowerCase().includes('short') || pos.side.toLowerCase().includes('sell') ? 'short' : 'long') : size < 0 ? 'short' : 'long';
-            const mmr = mmrByIndex[idx]; const mmValue = isEthereal ? mmByIndex[idx] : null;
+            const mmr = mmrByIndex[idx]; const mmValue = usesDynamicMmr ? mmByIndex[idx] : null;
             const entry = toNumber(pos.entry_price); const sizeAbs = Math.abs(size);
             const upnlOthers = totalUnrealized - pnlValue; const mmOthers = totalMM - mmByIndex[idx];
             const balanceAdjustedOthers = totalBalance + upnlOthers;
-            const liqComputed = isEthereal && entry > 0 && sizeAbs > 0
+            const liqComputed = usesDynamicMmr && entry > 0 && sizeAbs > 0
                 ? (side === 'long' ? (mmOthers - balanceAdjustedOthers + sizeAbs * entry) / (sizeAbs * (1 - mmr)) : (balanceAdjustedOthers + sizeAbs * entry - mmOthers) / (sizeAbs * (1 + mmr)))
                 : null;
             const liqForDisplay = toNumber(pos.liquidation_price) > 0 ? pos.liquidation_price : (liqComputed && Number.isFinite(liqComputed) && liqComputed > 0 ? liqComputed : undefined);
@@ -1140,7 +1121,7 @@ const TradeBottomPanel = ({
                 credentialId: arbSecondCredentialId ?? undefined,
             } as Position;
         });
-    }, [arbSecondSnapshotQuery.data, arbSecondExchange, arbSecondMarketsQuery.data, arbSecondCredentialId]);
+    }, [arbSecondSnapshotQuery.data, arbSecondExchange, arbSecondMarketsQuery.data, arbSecondMarginModel, arbSecondCredentialId]);
 
     const snapshotPositions: Position[] = useMemo(() => {
         if (arbitrageMode && arbSecondExchange) {

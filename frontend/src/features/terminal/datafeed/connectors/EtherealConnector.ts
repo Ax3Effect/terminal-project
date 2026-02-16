@@ -61,7 +61,11 @@ export class EtherealConnector extends BaseExchange {
   private watchdogMs = 45000; // pingInterval(25s) + pingTimeout(20s)
 
   private streams: Map<string, EtherealStreamState> = new Map();
-  private marketDataSocket = new BackendMarketDataSocket("ethereal", 30);
+  private static readonly sharedMarketDataSocket = new BackendMarketDataSocket(
+    "ethereal",
+    30,
+  );
+  private marketDataSocket = EtherealConnector.sharedMarketDataSocket;
   private obState: Map<string, OrderbookState> = new Map();
   private cachedOrderbooks: Map<string, Orderbook> = new Map();
   private cachedTickers: Map<string, Ticker> = new Map();

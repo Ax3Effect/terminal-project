@@ -11,8 +11,6 @@ import type {
   SearchSymbolsCallback,
   SubscribeBarsCallback,
 } from "charting_library";
-import { EXCHANGE_ACCOUNTS } from "../data/constants";
-import type { ExchangeAccount } from "../types/types";
 import { BaseExchange } from "./BaseExchange";
 import { BinanceConnector } from "./connectors/BinanceConnector";
 import { ExtendedConnector } from "./connectors/ExtendedConnector";
@@ -77,22 +75,60 @@ class EmptyConnector extends BaseExchange {
 }
 
 const apiBase = import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "";
+type ExchangeCatalogItem = {
+  slug: string;
+  name: string;
+  status: string;
+  aliases: string[];
+  base_url?: string | null;
+};
 
-const buildExchangeConfig = (acc: ExchangeAccount): ExchangeConfig => ({
-  name: acc.name,
-  value: acc.name,
-  desc: acc.name,
-  apiUrl:
-    acc.id === "extended"
-      ? `${apiBase}/api/v1/extended`
-      : acc.id === "lighter"
-        ? "https://api.lighter.xyz"
-        : acc.id === "ethereal"
-          ? "https://tradingview.ethereal.trade"
-          : "",
+type ExchangeConfigApiItem = {
+  slug?: string;
+  name?: string;
+  status?: string;
+  aliases?: string[];
+  base_url?: string | null;
+};
+
+const FALLBACK_EXCHANGES: ExchangeCatalogItem[] = [
+  {
+    slug: "extended",
+    name: "Extended",
+    status: "active",
+    aliases: ["extended", "Extended", "extendedexchange"],
+    base_url: null,
+  },
+  {
+    slug: "variational-omni",
+    name: "Variational",
+    status: "active",
+    aliases: ["variational", "variational-omni", "Variational"],
+    base_url: null,
+  },
+  {
+    slug: "ethereal",
+    name: "Ethereal",
+    status: "active",
+    aliases: ["ethereal", "Ethereal"],
+    base_url: "https://tradingview.ethereal.trade",
+  },
+];
+
+const chartApiUrlForSlug = (slug: string, baseUrl?: string | null): string => {
+  if (slug === "extended") return `${apiBase}/api/v1/extended`;
+  if (slug === "ethereal") return "https://tradingview.ethereal.trade";
+  if (slug === "lighter") return "https://api.lighter.xyz";
+  if (slug === "binance") return "";
+  return baseUrl || "";
+};
+
+const buildExchangeConfig = (exchange: ExchangeCatalogItem): ExchangeConfig => ({
+  name: exchange.name,
+  value: exchange.name,
+  desc: exchange.name,
+  apiUrl: chartApiUrlForSlug(exchange.slug, exchange.base_url),
 });
-
-const EXCHANGES: ExchangeConfig[] = EXCHANGE_ACCOUNTS.map(buildExchangeConfig);
 
 const toResolution = (value: string) => value as ResolutionString;
 
@@ -109,43 +145,135 @@ const SUPPORTED_RESOLUTIONS: ResolutionString[] = [
   "1M",
 ].map(toResolution);
 
-const config: DatafeedConfiguration = {
-  supported_resolutions: SUPPORTED_RESOLUTIONS,
-  exchanges: EXCHANGES.map((e) => ({ value: e.value, name: e.name, desc: e.desc })),
-  symbols_types: [{ name: "Crypto", value: "crypto" }],
-};
+let exchangeCatalog: ExchangeCatalogItem[] = [...FALLBACK_EXCHANGES];
+let exchangeAliases = new Map<string, string>();
+let catalogLoadPromise: Promise<void> | null = null;
+let catalogLoaded = false;
 
 const connectors: Map<string, BaseExchange> = new Map();
+const connectorsBySlug: Map<string, BaseExchange> = new Map();
 
-const initConnectors = () => {
-  EXCHANGE_ACCOUNTS.forEach((acc) => {
-    const exchangeConfig = buildExchangeConfig(acc);
-    let connector: BaseExchange;
-    if (acc.id === "extended") {
-      connector = new ExtendedConnector(exchangeConfig);
-    } else if (acc.id === "lighter") {
-      connector = new LighterConnector(exchangeConfig);
-    } else if (acc.id === "binance") {
-      connector = new BinanceConnector(exchangeConfig);
-    } else if (acc.id === "ethereal") {
-      connector = new EtherealConnector(exchangeConfig);
-    } else {
-      connector = new EmptyConnector(exchangeConfig);
-    }
-    connectors.set(acc.name, connector);
-    connectors.set(acc.id, connector);
+const connectorFactories: Record<string, (config: ExchangeConfig) => BaseExchange> = {
+  extended: (config) => new ExtendedConnector(config),
+  ethereal: (config) => new EtherealConnector(config),
+  lighter: (config) => new LighterConnector(config),
+  binance: (config) => new BinanceConnector(config),
+};
+
+const setConnectorKey = (key: string, connector: BaseExchange) => {
+  connectors.set(key, connector);
+  connectors.set(key.toLowerCase(), connector);
+};
+
+const buildConnector = (exchange: ExchangeCatalogItem): BaseExchange => {
+  const exchangeConfig = buildExchangeConfig(exchange);
+  return connectorFactories[exchange.slug]
+    ? connectorFactories[exchange.slug](exchangeConfig)
+    : new EmptyConnector(exchangeConfig);
+};
+
+const rebuildExchangeAliasMap = () => {
+  exchangeAliases = new Map<string, string>();
+  exchangeCatalog.forEach((exchange) => {
+    exchangeAliases.set(exchange.slug.toLowerCase(), exchange.slug);
+    exchangeAliases.set(exchange.name.toLowerCase(), exchange.slug);
+    exchange.aliases.forEach((alias) => {
+      exchangeAliases.set(alias.toLowerCase(), exchange.slug);
+    });
   });
+};
 
-  // Prefetch symbols for all connectors to warm up cache
-  connectors.forEach((connector) => {
+const rebuildConnectors = () => {
+  connectors.clear();
+  exchangeCatalog.forEach((exchange) => {
+    // Keep a single connector instance per slug across catalog refreshes.
+    // Rebuilding the map should not recreate live connectors, otherwise multiple
+    // market-data websockets can stay active for the same exchange.
+    let connector = connectorsBySlug.get(exchange.slug);
+    if (!connector) {
+      connector = buildConnector(exchange);
+      connectorsBySlug.set(exchange.slug, connector);
+    }
+    setConnectorKey(exchange.slug, connector);
+    setConnectorKey(exchange.name, connector);
+    exchange.aliases.forEach((alias) => setConnectorKey(alias, connector));
+  });
+  const uniqueConnectors = new Set(connectors.values());
+  uniqueConnectors.forEach((connector) => {
     connector.getSymbols().catch(() => {});
   });
 };
 
-initConnectors();
+const buildDatafeedConfig = (): DatafeedConfiguration => ({
+  supported_resolutions: SUPPORTED_RESOLUTIONS,
+  exchanges: exchangeCatalog.map((exchange) => ({
+    value: exchange.name,
+    name: exchange.name,
+    desc: exchange.name,
+  })),
+  symbols_types: [{ name: "Crypto", value: "crypto" }],
+});
+
+const normalizeCatalog = (items: unknown): ExchangeCatalogItem[] => {
+  if (!Array.isArray(items)) return [];
+  const normalized: ExchangeCatalogItem[] = [];
+  for (const item of items) {
+    const record = item as ExchangeConfigApiItem;
+    const slug = typeof record.slug === "string" ? record.slug : "";
+    const name = typeof record.name === "string" ? record.name : "";
+    if (!slug || !name) continue;
+    const aliases = Array.isArray(record.aliases)
+      ? record.aliases.filter((alias): alias is string => typeof alias === "string")
+      : [];
+    normalized.push({
+      slug,
+      name,
+      status: typeof record.status === "string" ? record.status : "unknown",
+      aliases,
+      base_url: typeof record.base_url === "string" ? record.base_url : null,
+    });
+  }
+  return normalized;
+};
+
+const loadExchangeCatalog = async (): Promise<void> => {
+  try {
+    const response = await fetch(`${apiBase}/api/v1/exchanges/config`);
+    if (!response.ok) {
+      throw new Error(`exchange config request failed: ${response.status}`);
+    }
+    const payload = (await response.json()) as unknown;
+    const catalog = normalizeCatalog(payload).filter(
+      (exchange) => exchange.status.toLowerCase() === "active",
+    );
+    if (catalog.length > 0) {
+      exchangeCatalog = catalog;
+    }
+  } catch {
+    // fall back to static catalog
+  }
+  rebuildExchangeAliasMap();
+  rebuildConnectors();
+  catalogLoaded = true;
+};
+
+const ensureExchangeCatalogLoaded = async (): Promise<void> => {
+  if (catalogLoaded) return;
+  if (!catalogLoadPromise) {
+    catalogLoadPromise = loadExchangeCatalog().finally(() => {
+      catalogLoadPromise = null;
+    });
+  }
+  await catalogLoadPromise;
+};
+
+rebuildExchangeAliasMap();
+rebuildConnectors();
 
 const normalizeExchangeKey = (exchangeName: string): string => {
-  const key = exchangeName.toLowerCase();
+  const key = exchangeName.trim().toLowerCase();
+  const mapped = exchangeAliases.get(key);
+  if (mapped) return mapped;
   if (key.includes("extended")) return "extended";
   if (key.includes("variational")) return "variational-omni";
   if (key.includes("lighter")) return "lighter";
@@ -157,6 +285,8 @@ const normalizeExchangeKey = (exchangeName: string): string => {
 const getConnector = (exchangeName: string): BaseExchange => {
   const direct = connectors.get(exchangeName);
   if (direct) return direct;
+  const lower = connectors.get(exchangeName.toLowerCase());
+  if (lower) return lower;
 
   const normalizedKey = normalizeExchangeKey(exchangeName);
   const normalized = connectors.get(normalizedKey);
@@ -191,7 +321,9 @@ type ExtendedDatafeedType = IBasicDataFeed & {
 
 export const ExtendedDatafeed: ExtendedDatafeedType = {
   onReady: (callback: OnReadyCallback) => {
-    setTimeout(() => callback(config), 0);
+    void ensureExchangeCatalogLoaded().finally(() => {
+      setTimeout(() => callback(buildDatafeedConfig()), 0);
+    });
   },
 
   searchSymbols: (
@@ -228,7 +360,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     onSymbolResolvedCallback: ResolveCallback,
     onResolveErrorCallback: DatafeedErrorCallback,
   ) => {
-    const defaultExchange = EXCHANGE_ACCOUNTS[0]?.name || "Extended";
+    const defaultExchange = exchangeCatalog[0]?.name || "Extended";
     let exchange = defaultExchange;
     let ticker = symbolName;
 
@@ -259,7 +391,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
       pricescale: scale,
       has_intraday: true,
       has_weekly_and_monthly: true,
-      supported_resolutions: config.supported_resolutions,
+      supported_resolutions: SUPPORTED_RESOLUTIONS,
       volume_precision: 2,
       data_status: "streaming",
     });

@@ -8,6 +8,29 @@ from app.core.config import settings
 from app.exchanges.types import Market
 
 
+def test_exchange_config_catalog(client: TestClient) -> None:
+    response = client.get(f"{settings.API_V1_STR}/exchanges/config")
+    assert response.status_code == 200
+    payload = response.json()
+    assert isinstance(payload, list)
+    assert payload
+
+    extended = next((item for item in payload if item["slug"] == "extended"), None)
+    assert extended is not None
+    assert extended["routing"]["default_pair"] == "BTC-USD"
+    assert extended["trade"]["tp_sl_mode"] == "inline"
+    assert extended["data_profile"]["empty_snapshot_threshold"] >= 2
+    assert extended["data_profile"]["funding_provider"] == "extended_proxy"
+    assert extended["data_profile"]["market_stats_provider"] == "extended_proxy"
+    assert extended["data_profile"]["margin_model"] == "none"
+    assert any(alias.lower() == "extended" for alias in extended["aliases"])
+    assert extended["credential_form"]["fields"]
+
+    ethereal = next((item for item in payload if item["slug"] == "ethereal"), None)
+    assert ethereal is not None
+    assert ethereal["data_profile"]["margin_model"] == "cross_with_dynamic_mmr"
+
+
 def test_exchange_markets(client: TestClient, monkeypatch) -> None:
     class DummyConnector:
         async def list_markets(self) -> list[Market]:
@@ -34,4 +57,3 @@ def test_exchange_markets(client: TestClient, monkeypatch) -> None:
     payload = response.json()
     assert "items" in payload
     assert payload["items"][0]["symbol"] == "BTC-USD"
-

@@ -4,9 +4,18 @@ from sqlmodel import select
 from app.api.deps import CurrentPrivyUser, SessionDep
 from app.bots.mm_client import MmBotError, get_account_snapshot
 from app.core.encryption import decrypt_secret
+from app.exchanges.config_models import (
+    ExchangeConfigPublic,
+    ExchangeCredentialFieldPublic,
+    ExchangeCredentialFormPublic,
+    ExchangeDataProfilePublic,
+    ExchangeRoutingPublic,
+    ExchangeTradePublic,
+)
 from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.exceptions import ExchangeError
 from app.exchanges.service import ExchangeService
+from app.exchanges.types import ExchangeCapabilities
 from app.models import Exchange, ExchangeAccountPublic, ExchangeCredential, ExchangePublic
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
@@ -145,6 +154,39 @@ async def list_linked_exchanges(
                 api_key=api_key_hint,
                 bias=mock["bias"],
                 logo_file=seed["logo_file"],
+            )
+        )
+    return response
+
+
+@router.get("/config", response_model=list[ExchangeConfigPublic])
+async def list_exchange_configs(session: SessionDep) -> list[ExchangeConfigPublic]:
+    response: list[ExchangeConfigPublic] = []
+    for seed in SUPPORTED_EXCHANGES:
+        exchange = _ensure_exchange(session, seed["slug"])
+        response.append(
+            ExchangeConfigPublic(
+                slug=exchange.slug,
+                name=exchange.name,
+                status=exchange.status.value,
+                base_url=exchange.base_url,
+                logo_file=seed["logo_file"],
+                points_label=seed["points_label"],
+                color=seed["color"],
+                aliases=seed["aliases"],
+                capabilities=ExchangeCapabilities(**seed["capabilities"]),
+                routing=ExchangeRoutingPublic(**seed["routing"]),
+                data_profile=ExchangeDataProfilePublic(**seed["data_profile"]),
+                trade=ExchangeTradePublic(**seed["trade"]),
+                credential_form=ExchangeCredentialFormPublic(
+                    fields=[
+                        ExchangeCredentialFieldPublic(**item)
+                        for item in seed["credential_form"]["fields"]
+                    ],
+                    docs_url=seed["credential_form"]["docs_url"],
+                    flow=seed["credential_form"]["flow"],
+                ),
+                strategy_types=seed["strategy_types"],
             )
         )
     return response

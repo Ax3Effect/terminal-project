@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState } from 'react';
 import { Play, Pause, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react';
-import { OpenAPI } from '@/client';
 import { Button } from '@/components/ui/button';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 interface StrategySummary {
     id: string;
@@ -19,39 +19,6 @@ interface StrategySummary {
     strategyType?: string;
     runtimeState?: Record<string, string | number | boolean>;
 }
-
-const fetchWithAuth = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
-    const method = (options.method ?? 'GET') as 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method, url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-        ...(options.headers as Record<string, string> | undefined),
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    if (options.body && !(options.body instanceof FormData)) {
-        headers['Content-Type'] = 'application/json';
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        ...options,
-        headers,
-    });
-    if (!response.ok) {
-        let message = `Request failed with ${response.status}`;
-        try {
-            const data = await response.json();
-            if (data?.detail) message = data.detail;
-        } catch {
-            // ignore parse errors
-        }
-        throw new Error(message);
-    }
-    return response.json() as Promise<T>;
-};
 
 // ---------------------------------------------------------------------------
 // Runtime status helpers

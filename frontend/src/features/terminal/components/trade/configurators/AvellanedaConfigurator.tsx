@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { OpenAPI } from '@/client';
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../../types/types';
+import { requestWithAuth } from '../../../utils/requestWithAuth';
 
 interface AvellanedaConfiguratorProps {
     credentialId?: string | null;
@@ -12,29 +12,6 @@ interface AvellanedaConfiguratorProps {
     activeExchange?: ExchangeAccount;
     onClose: () => void;
 }
-
-const requestWithAuth = async <T,>(
-    path: string,
-    options: { method?: 'POST' | 'GET'; body?: unknown } = {},
-): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (options.body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    if (!response.ok) {
-        const err = await response.json().catch(() => null);
-        throw new Error(err?.detail ?? `Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
 
 const ORDERS_PER_SIDE = 5;
 

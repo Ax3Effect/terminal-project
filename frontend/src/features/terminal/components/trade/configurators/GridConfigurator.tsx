@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
-import { OpenAPI } from '@/client';
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
+import { fetchWithAuth } from '../../../utils/requestWithAuth';
 
 export interface GridPreviewLine {
     id: string;
@@ -40,19 +40,6 @@ interface AccountSnapshot {
     reason?: string;
     is_temporary?: boolean;
 }
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ url: path, method: 'GET' })
-            : OpenAPI.TOKEN;
-    const base = OpenAPI.BASE || '';
-    const res = await fetch(`${base}${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
-};
 
 const inputClass =
     'h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';

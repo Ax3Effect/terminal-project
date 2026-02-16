@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { TVChartContainer } from "../TVChartContainer"
+import { fetchWithAuth } from "../../utils/requestWithAuth"
 
 interface SnapshotPosition {
   market: string
@@ -34,19 +35,6 @@ interface OrdersResponse {
   reason?: string
 }
 
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-  const response = await fetch(path, {
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  })
-  if (!response.ok) {
-    throw new Error(`Request failed: ${response.status}`)
-  }
-  return response.json()
-}
-
 interface GridPreviewLine {
   id: string
   price: number
@@ -75,7 +63,8 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
     queryKey: ['terminal', 'account-snapshot', credentialId],
     queryFn: async () => {
       const data = await fetchWithAuth<AccountSnapshot>(
-        `/api/v1/accounts/${credentialId}/snapshot`
+        `/api/v1/accounts/${credentialId}/snapshot`,
+        { credentials: 'include' }
       )
       if (!data.ok && data.is_temporary) {
         throw new Error(data.reason || 'snapshot_unavailable')
@@ -89,7 +78,8 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
     queryKey: ['terminal', 'open-orders', credentialId, marketParam],
     queryFn: () =>
       fetchWithAuth(
-        `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`
+        `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
+        { credentials: 'include' }
       ),
     enabled: Boolean(credentialId),
   })

@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useTransition, useRef, useMemo } from 'react';
 import { Info, AlertTriangle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 
 interface ScaledPreviewLine {
     id: string;
@@ -74,52 +75,6 @@ const isReduceOnlyPositionMissingError = (message: string): boolean => {
     );
 };
 
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
-
-const requestWithAuth = async <T,>(
-    path: string,
-    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
-): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = {
-        Accept: 'application/json',
-    };
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    if (options.body) {
-        headers['Content-Type'] = 'application/json';
-    }
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    if (!response.ok) {
-        throw new Error(`Request failed with ${response.status}`);
-    }
-    return response.json() as Promise<T>;
-};
-
 const TradeOrderForm = ({
     activeTicker,
     activeExchange,
@@ -130,7 +85,11 @@ const TradeOrderForm = ({
     onScaledPreviewLines,
     scaledLineMoveRef,
 }: TradeOrderFormProps) => {
+    const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const queryClient = useQueryClient();
+    const exchangeDataProfile = getDataProfile(activeExchange?.id ?? null);
+    const exchangeTradeConfig = getTradeConfig(activeExchange?.id ?? null);
+    const tpSlSupported = exchangeTradeConfig.tp_sl_mode !== 'none';
 
     const refreshAfterTrade = useCallback(
         (credentialId: string) => {
@@ -225,6 +184,27 @@ const TradeOrderForm = ({
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
+    useEffect(() => {
+        if (!exchangeTradeConfig.supports_reduce_only && reduceOnly) {
+            setReduceOnly(false);
+        }
+        if (!exchangeTradeConfig.supports_post_only && postOnly) {
+            setPostOnly(false);
+        }
+        if (!tpSlSupported && tpSl) {
+            setTpSl(false);
+            setTpPrice('');
+            setSlPrice('');
+        }
+    }, [
+        exchangeTradeConfig.supports_post_only,
+        exchangeTradeConfig.supports_reduce_only,
+        postOnly,
+        reduceOnly,
+        tpSl,
+        tpSlSupported,
+    ]);
+
     useEffect(() => { localStorage.setItem('trade-amount-mode', amountMode); }, [amountMode]);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
@@ -242,7 +222,7 @@ const TradeOrderForm = ({
         },
         enabled: Boolean(selectedCredentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: exchangeDataProfile.snapshot_poll_interval_ms,
     });
 
     const marketsQuery = useQuery<MarketsResponse, Error>({
@@ -638,21 +618,29 @@ const TradeOrderForm = ({
 
         setIsSubmitting(true);
         try {
-            const exchangeIdNormalized = String(activeExchange.id ?? '').toLowerCase();
-            const isExtendedExchange = exchangeIdNormalized === 'extended';
-            const isEtherealExchange = exchangeIdNormalized === 'ethereal';
             const entryPayload: Record<string, unknown> = {
                 market,
                 side,
                 order_type: orderTypeValue,
                 price: priceValue,
                 size: normalized.size,
-                time_in_force: 'gtc',
-                post_only: orderTypeValue === 'market' ? false : postOnly,
-                reduce_only: reduceOnly,
+                time_in_force: exchangeTradeConfig.default_time_in_force,
+                post_only:
+                    orderTypeValue === 'market' || !exchangeTradeConfig.supports_post_only
+                        ? false
+                        : postOnly,
+                reduce_only: exchangeTradeConfig.supports_reduce_only ? reduceOnly : false,
             };
-            const tpSlEnabled = tpSl && (tpValue !== null || slValue !== null);
-            if (isExtendedExchange && tpSlEnabled) {
+            const tpSlEnabled = tpSlSupported && tpSl && (tpValue !== null || slValue !== null);
+            if (
+                tpSlEnabled &&
+                exchangeTradeConfig.tp_sl_mode === 'separate' &&
+                exchangeTradeConfig.bracket_order_mode === 'none'
+            ) {
+                setSubmitError('TP/SL is not available for this exchange.');
+                return;
+            }
+            if (exchangeTradeConfig.tp_sl_mode === 'inline' && tpSlEnabled) {
                 entryPayload.tpSlType = 'ORDER';
                 if (tpValue !== null) {
                     entryPayload.takeProfit = {
@@ -688,86 +676,88 @@ const TradeOrderForm = ({
                         : normalized.size;
                 const bracketErrors: string[] = [];
                 let bracketPlacedCount = 0;
-                if (tpSlEnabled && !isExtendedExchange) {
-                    const closeSide = side === 'buy' ? 'sell' : 'buy';
-                    const bracketOrders = [
-                        tpValue !== null ? { kind: 'tp' as const, label: 'take profit', price: tpValue } : null,
-                        slValue !== null ? { kind: 'sl' as const, label: 'stop loss', price: slValue } : null,
-                    ].filter((item): item is { kind: 'tp' | 'sl'; label: string; price: number } => item !== null);
+                if (tpSlEnabled && exchangeTradeConfig.tp_sl_mode === 'separate') {
+                    if (exchangeTradeConfig.bracket_order_mode === 'none') {
+                        setSubmitError('TP/SL is not available for this exchange.');
+                    } else {
+                        const closeSide = side === 'buy' ? 'sell' : 'buy';
+                        const bracketOrders = [
+                            tpValue !== null ? { kind: 'tp' as const, label: 'take profit', price: tpValue } : null,
+                            slValue !== null ? { kind: 'sl' as const, label: 'stop loss', price: slValue } : null,
+                        ].filter((item): item is { kind: 'tp' | 'sl'; label: string; price: number } => item !== null);
 
-                    for (const bracket of bracketOrders) {
-                        const maxAttempts = 6;
-                        let placed = false;
-                        let finalError = 'failed';
-                        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-                            try {
-                                const bracketResponse = await requestWithAuth<OrderSubmitResponse>(
-                                    `/api/v1/accounts/${selectedCredentialId}/orders`,
-                                    {
-                                        method: 'POST',
-                                        body: isEtherealExchange
-                                            ? {
-                                                market,
-                                                side: closeSide,
-                                                order_type: 'market',
-                                                size: bracketSize,
-                                                reduce_only: true,
-                                                stop_price: bracket.price,
-                                                stop_type: bracket.kind === 'tp' ? 0 : 1,
-                                            }
-                                            : {
-                                                market,
-                                                side: closeSide,
-                                                order_type: 'limit',
-                                                price: bracket.price,
-                                                size: bracketSize,
-                                                time_in_force: 'gtc',
-                                                post_only: false,
-                                                reduce_only: true,
-                                            },
-                                    },
-                                );
-                                if (bracketResponse.ok) {
-                                    placed = true;
-                                    bracketPlacedCount += 1;
+                        for (const bracket of bracketOrders) {
+                            const maxAttempts = 6;
+                            let placed = false;
+                            let finalError = 'failed';
+                            for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+                                try {
+                                    const bracketResponse = await requestWithAuth<OrderSubmitResponse>(
+                                        `/api/v1/accounts/${selectedCredentialId}/orders`,
+                                        {
+                                            method: 'POST',
+                                            body:
+                                                exchangeTradeConfig.bracket_order_mode ===
+                                                'stop_market_reduce_only'
+                                                    ? {
+                                                        market,
+                                                        side: closeSide,
+                                                        order_type: 'market',
+                                                        size: bracketSize,
+                                                        reduce_only: true,
+                                                        stop_price: bracket.price,
+                                                        stop_type: bracket.kind === 'tp' ? 0 : 1,
+                                                    }
+                                                    : {
+                                                        market,
+                                                        side: closeSide,
+                                                        order_type: 'limit',
+                                                        price: bracket.price,
+                                                        size: bracketSize,
+                                                        time_in_force: exchangeTradeConfig.default_time_in_force,
+                                                        post_only: false,
+                                                        reduce_only: true,
+                                                    },
+                                        },
+                                    );
+                                    if (bracketResponse.ok) {
+                                        placed = true;
+                                        bracketPlacedCount += 1;
+                                        break;
+                                    }
+
+                                    finalError = bracketResponse.detail || bracketResponse.reason || 'failed';
+                                    const shouldRetry =
+                                        attempt < maxAttempts &&
+                                        isReduceOnlyPositionMissingError(finalError);
+                                    if (shouldRetry) {
+                                        await sleep(Math.min(250 * attempt, 1000));
+                                        continue;
+                                    }
+                                    break;
+                                } catch (error) {
+                                    finalError = error instanceof Error ? error.message : 'failed';
+                                    const shouldRetry =
+                                        attempt < maxAttempts &&
+                                        isReduceOnlyPositionMissingError(finalError);
+                                    if (shouldRetry) {
+                                        await sleep(Math.min(250 * attempt, 1000));
+                                        continue;
+                                    }
                                     break;
                                 }
-
-                                finalError = bracketResponse.detail || bracketResponse.reason || 'failed';
-                                const shouldRetry =
-                                    attempt < maxAttempts &&
-                                    isReduceOnlyPositionMissingError(finalError);
-                                if (shouldRetry) {
-                                    await sleep(Math.min(250 * attempt, 1000));
-                                    continue;
-                                }
-                                break;
-                            } catch (error) {
-                                finalError = error instanceof Error ? error.message : 'failed';
-                                const shouldRetry =
-                                    attempt < maxAttempts &&
-                                    isReduceOnlyPositionMissingError(finalError);
-                                if (shouldRetry) {
-                                    await sleep(Math.min(250 * attempt, 1000));
-                                    continue;
-                                }
-                                break;
                             }
-                        }
 
-                        if (!placed) {
-                            bracketErrors.push(`${bracket.label}: ${finalError}`);
+                            if (!placed) {
+                                bracketErrors.push(`${bracket.label}: ${finalError}`);
+                            }
                         }
                     }
                 }
                 const baseSuccess =
                     response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.';
-                if (tpSlEnabled && isExtendedExchange) {
+                if (tpSlEnabled && exchangeTradeConfig.tp_sl_mode === 'inline') {
                     setSubmitSuccess(`${baseSuccess} TP/SL submitted.`);
-                } else if (tpSlEnabled && isEtherealExchange && bracketPlacedCount > 0 && bracketErrors.length === 0) {
-                    setSubmitSuccess(`${baseSuccess} TP/SL stop orders submitted.`);
-                } else if (tpSlEnabled && isEtherealExchange && bracketPlacedCount > 0 && bracketErrors.length > 0) {
-                    setSubmitSuccess(`${baseSuccess} TP/SL stop orders partially submitted.`);
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {
@@ -1771,26 +1761,29 @@ const TradeOrderForm = ({
                                         <Checkbox
                                             checked={reduceOnly}
                                             onCheckedChange={checked => setReduceOnly(Boolean(checked))}
+                                            disabled={!exchangeTradeConfig.supports_reduce_only}
                                             className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                         />
-                                        <span className="text-2xs text-foreground group-hover:text-gray-300">Reduce Only</span>
+                                        <span className={`text-2xs group-hover:text-gray-300 ${exchangeTradeConfig.supports_reduce_only ? 'text-foreground' : 'text-muted-foreground'}`}>Reduce Only</span>
                                     </label>
                                     <label className="flex items-center gap-2 cursor-pointer group select-none relative">
                                         <Checkbox
                                             checked={postOnly}
                                             onCheckedChange={checked => setPostOnly(Boolean(checked))}
+                                            disabled={!exchangeTradeConfig.supports_post_only}
                                             className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                         />
-                                        <span className="text-2xs text-foreground group-hover:text-gray-300">Post Only</span>
+                                        <span className={`text-2xs group-hover:text-gray-300 ${exchangeTradeConfig.supports_post_only ? 'text-foreground' : 'text-muted-foreground'}`}>Post Only</span>
                                     </label>
                                 </div>
                                 <label className="flex items-center gap-2 cursor-pointer group select-none relative">
                                     <Checkbox
                                         checked={tpSl}
                                         onCheckedChange={checked => setTpSl(Boolean(checked))}
+                                        disabled={!tpSlSupported}
                                         className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
                                     />
-                                    <span className="text-2xs text-foreground group-hover:text-gray-300">TP/SL</span>
+                                    <span className={`text-2xs group-hover:text-gray-300 ${tpSlSupported ? 'text-foreground' : 'text-muted-foreground'}`}>TP/SL</span>
                                 </label>
                             </div>
                         )}

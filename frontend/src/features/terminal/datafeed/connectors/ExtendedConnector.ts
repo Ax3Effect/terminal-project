@@ -27,7 +27,11 @@ const tickSizeToPrecision = (tick: string | number | undefined): number => {
 };
 
 export class ExtendedConnector extends BaseExchange {
-  private marketDataSocket = new BackendMarketDataSocket("extended", 30);
+  private static readonly sharedMarketDataSocket = new BackendMarketDataSocket(
+    "extended",
+    30,
+  );
+  private marketDataSocket = ExtendedConnector.sharedMarketDataSocket;
   private symbolsCache: SymbolInfo[] | null = null;
   private symbolsCacheTime = 0;
   private symbolsCachePromise: Promise<SymbolInfo[]> | null = null;

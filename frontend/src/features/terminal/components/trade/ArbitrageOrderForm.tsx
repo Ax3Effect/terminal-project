@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useTransition, useRef, useMemo } from 'react';
 import { Info, AlertTriangle, ArrowLeftRight } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { OpenAPI } from '@/client';
 import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 
 /* ── Types ── */
 
@@ -65,38 +65,6 @@ type ArbMode = 'TAKER_TAKER' | 'LIMIT_TAKER';
 type OrderType = 'limit' | 'market';
 
 /* ── Helpers ── */
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-};
-
-const requestWithAuth = async <T,>(
-    path: string,
-    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
-): Promise<T> => {
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method: options.method ?? 'GET', url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (options.body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(`${OpenAPI.BASE}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-};
 
 const toNumber = (value: number | string | null | undefined): number => {
     if (value === undefined || value === null) return 0;

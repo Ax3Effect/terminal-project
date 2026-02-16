@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import type { TickerRow } from '../data/constants';
 import { useFundingData } from '@/features/funding/hooks/useFundingData';
+import { useExchangeConfigs } from './useExchangeConfigs';
+import { fetchWithAuth } from '../utils/requestWithAuth';
 
 type MarketStats = {
   dailyVolume?: string;
@@ -12,15 +14,15 @@ type MarketStats = {
   openInterest?: string;
 };
 
-type ExtendedMarketInfo = {
+type MarketStatsItem = {
   name?: string | null;
   active?: boolean;
   marketStats?: MarketStats;
 };
 
-type ExtendedMarketsResponse = {
+type MarketStatsResponse = {
   status?: string;
-  data?: ExtendedMarketInfo[];
+  data?: MarketStatsItem[];
 };
 
 type ExchangeMarketItem = {
@@ -92,28 +94,15 @@ const formatMetric = (value: number): string => {
 const formatPercent = (value: number, decimals = 2): string =>
   `${value.toFixed(decimals)}%`;
 
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-  const token =
-    typeof OpenAPI.TOKEN === 'function'
-      ? await OpenAPI.TOKEN({ method: 'GET', url: path })
-      : OpenAPI.TOKEN;
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-  if (!response.ok) {
-    throw new Error(`Request failed with ${response.status}`);
-  }
-  return response.json() as Promise<T>;
-};
-
-const fetchExtendedMarkets = async (): Promise<ExtendedMarketInfo[]> => {
+const fetchMarketStats = async (
+  provider: 'extended_proxy' | 'none',
+): Promise<MarketStatsItem[]> => {
+  if (provider === 'none') return [];
   const response = await fetch(`${OpenAPI.BASE}/api/v1/extended/info/markets`);
   if (!response.ok) {
-    throw new Error(`Market fetch failed with ${response.status}`);
+    throw new Error(`Market stats fetch failed with ${response.status}`);
   }
-  const payload = (await response.json()) as ExtendedMarketsResponse;
+  const payload = (await response.json()) as MarketStatsResponse;
   return Array.isArray(payload.data) ? payload.data : [];
 };
 
@@ -121,31 +110,10 @@ const fetchExtendedMarkets = async (): Promise<ExtendedMarketInfo[]> => {
 const normalizeSymbol = (s: string): string =>
   s.toUpperCase().replace(/\//g, '-').replace(/-?PERP$/i, '').trim();
 
-/** Map from funding service exchange aliases to the exchange ids used in EXCHANGE_ACCOUNTS */
-const FUNDING_EXCHANGE_MAP: Record<string, string> = {
-  extended: 'extended',
-  'Extended': 'extended',
-  variational: 'variational-omni',
-  'variational-omni': 'variational-omni',
-  'Variational': 'variational-omni',
-  ethereal: 'ethereal',
-  'Ethereal': 'ethereal',
-  hype: 'hype',
-  'Hype': 'hype',
-  hyperliquid: 'hype',
-};
-
-const resolveFundingExchange = (exchangeId: string): string[] => {
-  // Return all funding service slugs that map to this exchangeId
-  const slugs: string[] = [];
-  for (const [slug, mapped] of Object.entries(FUNDING_EXCHANGE_MAP)) {
-    if (mapped === exchangeId) slugs.push(slug);
-  }
-  if (slugs.length === 0) slugs.push(exchangeId);
-  return slugs;
-};
-
 export const useExchangeTickers = (exchangeId: string) => {
+  const { getConfig } = useExchangeConfigs();
+  const exchangeConfig = getConfig(exchangeId);
+  const marketStatsProvider = exchangeConfig?.data_profile.market_stats_provider ?? 'none';
   // 1. Fetch the market list for this specific exchange
   const exchangeMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
     queryKey: ['exchange-markets', exchangeId],
@@ -155,12 +123,13 @@ export const useExchangeTickers = (exchangeId: string) => {
     enabled: Boolean(exchangeId),
   });
 
-  // 2. Fetch Extended stats (shared queryKey — reuses cache across components)
-  const extendedQuery = useQuery<ExtendedMarketInfo[], Error>({
-    queryKey: ['extended', 'markets'],
-    queryFn: fetchExtendedMarkets,
+  // 2. Fetch market stats from the backend-configured provider
+  const marketStatsQuery = useQuery<MarketStatsItem[], Error>({
+    queryKey: ['exchange-market-stats', marketStatsProvider],
+    queryFn: () => fetchMarketStats(marketStatsProvider),
     staleTime: 10_000,
     refetchInterval: 15_000,
+    enabled: marketStatsProvider !== 'none',
   });
 
   // 3. Real per-exchange funding rates
@@ -169,18 +138,24 @@ export const useExchangeTickers = (exchangeId: string) => {
   // 4. Build TickerRow[] for selected exchange
   const tickers = useMemo(() => {
     const exchangeMarkets = exchangeMarketsQuery.data?.items;
-    const extendedMarkets = (extendedQuery.data || []).filter(m => m.active !== false);
+    const statsMarkets = (marketStatsQuery.data || []).filter(m => m.active !== false);
 
-    // Build a lookup from normalized symbol → Extended data
-    const extendedBySymbol = new Map<string, ExtendedMarketInfo>();
-    for (const m of extendedMarkets) {
+    // Build a lookup from normalized symbol → market stats data
+    const marketStatsBySymbol = new Map<string, MarketStatsItem>();
+    for (const m of statsMarkets) {
       const name = typeof m.name === 'string' ? m.name.trim() : '';
       if (!name) continue;
-      extendedBySymbol.set(normalizeSymbol(name), m);
+      marketStatsBySymbol.set(normalizeSymbol(name), m);
     }
 
     // Build funding lookup: normalized asset → FundingRate for this exchange
-    const fundingSlugs = resolveFundingExchange(exchangeId);
+    const fundingSlugs = Array.from(
+      new Set([
+        exchangeId,
+        ...(exchangeConfig?.aliases ?? []),
+        exchangeConfig?.name ?? '',
+      ].filter((value): value is string => Boolean(value))),
+    );
     const fundingByAsset = new Map<string, number>();
     for (const row of fundingRows) {
       for (const slug of fundingSlugs) {
@@ -198,8 +173,8 @@ export const useExchangeTickers = (exchangeId: string) => {
 
       for (const market of exchangeMarkets) {
         const sym = normalizeSymbol(market.symbol);
-        const extended = extendedBySymbol.get(sym);
-        const stats = extended?.marketStats;
+        const marketStats = marketStatsBySymbol.get(sym);
+        const stats = marketStats?.marketStats;
 
         const baseSymbol = sym.split('-')[0].toUpperCase();
         const pair = sym.replace('-', '/');
@@ -213,7 +188,7 @@ export const useExchangeTickers = (exchangeId: string) => {
         const volume = toNumber(stats?.dailyVolume);
         const openInterest = toNumber(stats?.openInterest);
 
-        // Prefer per-exchange funding from funding service, fallback to Extended data
+        // Prefer per-exchange funding from funding service, fallback to market stats
         let fundingRate: number;
         const perExchangeFunding = fundingByAsset.get(baseSymbol);
         if (perExchangeFunding !== undefined) {
@@ -244,9 +219,8 @@ export const useExchangeTickers = (exchangeId: string) => {
       return rows;
     }
 
-    // Fallback: if no exchange market list available, use Extended data directly
-    // (same behavior as useExtendedTickers)
-    const sorted = [...extendedMarkets].sort((a, b) => {
+    // Fallback: if no exchange market list available, use provider stats directly.
+    const sorted = [...statsMarkets].sort((a, b) => {
       const aOi = toNumber(a.marketStats?.openInterest);
       const bOi = toNumber(b.marketStats?.openInterest);
       return bOi - aOi;
@@ -290,12 +264,12 @@ export const useExchangeTickers = (exchangeId: string) => {
       });
     }
     return rows;
-  }, [exchangeMarketsQuery.data, extendedQuery.data, fundingRows, exchangeId]);
+  }, [exchangeMarketsQuery.data, marketStatsQuery.data, fundingRows, exchangeConfig, exchangeId]);
 
   return {
     tickers,
-    isLoading: exchangeMarketsQuery.isLoading || extendedQuery.isLoading,
-    error: exchangeMarketsQuery.error || extendedQuery.error,
+    isLoading: exchangeMarketsQuery.isLoading || marketStatsQuery.isLoading,
+    error: exchangeMarketsQuery.error || marketStatsQuery.error,
   };
 };
 

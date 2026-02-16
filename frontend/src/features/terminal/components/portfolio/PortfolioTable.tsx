@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueries } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
-import { OpenAPI } from '@/client';
 import type { ExchangeCredential } from '../../types/types';
 import TablePanel, { TabConfig } from '../common/TablePanel';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 // ── Snapshot types (same as TradeBottomPanel) ──────────────────────
 
@@ -45,19 +45,6 @@ interface PortfolioPosition {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
-
-const fetchWithAuth = async <T,>(path: string): Promise<T> => {
-    const method = 'GET' as const;
-    const token =
-        typeof OpenAPI.TOKEN === 'function'
-            ? await OpenAPI.TOKEN({ method, url: path })
-            : OpenAPI.TOKEN;
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(`${OpenAPI.BASE}${path}`, { headers });
-    if (!response.ok) throw new Error(`Request failed with ${response.status}`);
-    return response.json() as Promise<T>;
-};
 
 const toNumber = (v: number | string | null | undefined): number => {
     if (v === undefined || v === null) return 0;
