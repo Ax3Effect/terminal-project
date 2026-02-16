@@ -3,6 +3,8 @@
 # Exit in case of error
 set -e
 
+sh ./scripts/ensure-docker-network.sh "${DOKPLOY_NETWORK_NAME-dokploy-network}"
+
 DOMAIN=${DOMAIN?Variable not set} \
 STACK_NAME=${STACK_NAME?Variable not set} \
 TAG=${TAG?Variable not set} \

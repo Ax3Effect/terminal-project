@@ -168,10 +168,13 @@ Copy the content and use that as password / secret key. And run that again to ge
 With the environment variables in place, you can deploy with Docker Compose:
 
 ```bash
+./scripts/ensure-docker-network.sh
 docker compose -f docker-compose.yml up -d
 ```
 
 For production you wouldn't want to have the overrides in `docker-compose.override.yml`, that's why we explicitly specify `docker-compose.yml` as the file to use.
+
+If your infrastructure uses a custom external network name, set `DOKPLOY_NETWORK_NAME` before running the script.
 
 ## Continuous Deployment (CD)
 
