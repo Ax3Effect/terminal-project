@@ -21,6 +21,7 @@ from typing import Any, AsyncIterator, Iterable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 pytestmark = pytest.mark.anyio
 
@@ -31,6 +32,7 @@ def anyio_backend(request):
 
 
 from app.exchanges.base import ExchangeConnector
+from app.api.routes.strategies import _validate_strategy_config
 from app.exchanges.types import (
     Balance,
     ExchangeCapabilities,
@@ -532,6 +534,28 @@ class TestBuildAvellanedaConfig:
         assert result.ws_recalc_threshold_bps == 3.0
         assert result.hanging_orders is True
         assert result.order_levels == 3
+
+
+# ---------------------------------------------------------------------------
+# Strategy config validator tests
+# ---------------------------------------------------------------------------
+
+
+class TestValidateStrategyConfig:
+    async def test_strategy_type_is_case_insensitive(self) -> None:
+        credential = MagicMock()
+        with patch(
+            "app.api.routes.strategies._validate_grid_config",
+            new=AsyncMock(),
+        ) as validate_grid:
+            await _validate_strategy_config("GrId", "extended", credential, {})
+            validate_grid.assert_awaited_once_with("extended", credential, {})
+
+    async def test_unsupported_strategy_type_rejected(self) -> None:
+        with pytest.raises(HTTPException) as exc_info:
+            await _validate_strategy_config("foo", "extended", MagicMock(), {})
+        assert exc_info.value.status_code == 400
+        assert "Unsupported strategy_type" in str(exc_info.value.detail)
 
 
 # ---------------------------------------------------------------------------
@@ -1078,7 +1102,7 @@ class TestWsOrderFeed:
         except asyncio.CancelledError:
             pass
 
-        assert state.ws_orders_active is True
+        assert state.ws_orders_active is False
         assert len(state.recent_fill_sides) >= 1
         fill_time, fill_side = state.recent_fill_sides[0]
         assert fill_side == "buy"

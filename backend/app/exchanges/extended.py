@@ -944,8 +944,18 @@ class ExtendedExchangeConnector(ExchangeConnector):
             # REST call + linear scan on every order in the hot path.
             market_info = self._market_info_by_symbol.get(order.market)
             if market_info is None:
-                await self._load_markets()
+                markets = await self._load_markets()
                 market_info = self._market_info_by_symbol.get(order.market)
+                if market_info is None:
+                    # Defensive fallback for mocked/custom _load_markets()
+                    # implementations that return markets but don't populate
+                    # the symbol map cache.
+                    market_info = next(
+                        (item for item in markets if item.symbol == order.market),
+                        None,
+                    )
+                    if market_info is not None:
+                        self._market_info_by_symbol[order.market] = market_info
             if market_info:
                 raw = market_info.raw or {}
                 trading = raw.get("trading_config") or raw.get("tradingConfig") or {}

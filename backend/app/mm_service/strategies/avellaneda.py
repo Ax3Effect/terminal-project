@@ -217,8 +217,23 @@ async def _close_position(
             positions = await connector.get_positions()
             actual_q = _get_inventory(positions, market)
         except Exception as exc:
-            logger.warning("close_position: get_positions failed for %s: %s, using passed q=%s", market, exc, q)
+            logger.warning(
+                "close_position: get_positions failed for %s: %s, using passed q=%s",
+                market,
+                exc,
+                q,
+            )
             actual_q = q
+
+    if actual_q == 0 and q != 0:
+        # Exchange snapshots can lag right after cancel/flatten. Prefer
+        # caller-supplied inventory over silently skipping flatten.
+        logger.warning(
+            "close_position: exchange returned zero inventory for %s, using passed q=%s",
+            market,
+            q,
+        )
+        actual_q = q
 
     if actual_q == 0:
         return
@@ -550,8 +565,8 @@ async def _ws_order_feed(
     stop_event: asyncio.Event,
 ) -> None:
     """Background task: stream order updates via WS for fill detection."""
+    state.ws_orders_active = True
     try:
-        state.ws_orders_active = True
         async for order in connector.subscribe_orders(market):
             if stop_event.is_set():
                 return
@@ -564,7 +579,9 @@ async def _ws_order_feed(
         return
     except Exception as exc:
         logger.warning("WS order feed error: %s", exc)
+    finally:
         state.ws_orders_active = False
+        state.recalc_event.set()
 
 
 async def _ws_account_feed(
@@ -582,12 +599,15 @@ async def _ws_account_feed(
     if subscribe_account is None:
         return  # connector doesn't support it — REST path will be used
 
+    state.ws_account_active = True
+    state.ws_orders_active = True  # account feed includes order events
     try:
-        state.ws_account_active = True
-        state.ws_orders_active = True  # account feed includes order events
         async for update in subscribe_account(market):
             if stop_event.is_set():
                 return
+            if not state.ws_open_orders_ready:
+                # First snapshot received (even if it carries zero orders).
+                state.ws_open_orders_ready = True
 
             # --- Order events → open-order tracking + fill-side detection ---
             for order in update.orders:
@@ -603,9 +623,6 @@ async def _ws_account_feed(
                         side_str = "buy" if order.side == OrderSide.BUY else "sell"
                         state.recent_fill_sides.append((time.monotonic(), side_str))
                         state.recalc_event.set()
-
-            if update.orders and not state.ws_open_orders_ready:
-                state.ws_open_orders_ready = True
 
             # --- Position events → inventory ---
             for pos in update.positions:
@@ -624,8 +641,12 @@ async def _ws_account_feed(
         return
     except Exception as exc:
         logger.warning("WS account feed error: %s", exc)
+    finally:
         state.ws_account_active = False
         state.ws_orders_active = False
+        state.ws_open_orders_ready = False
+        state.ws_open_orders.clear()
+        state.recalc_event.set()
 
 
 # ---------------------------------------------------------------------------

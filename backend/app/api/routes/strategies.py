@@ -334,7 +334,10 @@ async def _validate_avellaneda_config(
     if price_increment_dec is not None and price_increment_dec <= 0:
         raise HTTPException(status_code=400, detail="Invalid price_increment")
 
-    cooldown = float(config.get("cooldown_seconds", 5))
+    try:
+        cooldown = float(config.get("cooldown_seconds", 5))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid cooldown_seconds") from exc
     if cooldown < 1.0:
         raise HTTPException(
             status_code=400, detail="cooldown_seconds must be >= 1"
@@ -376,10 +379,16 @@ async def _validate_strategy_config(
     credential: ExchangeCredential,
     config: dict[str, Any],
 ) -> None:
-    if strategy_type == "grid":
+    normalized_strategy_type = (strategy_type or "grid").strip().lower()
+    if normalized_strategy_type == "grid":
         await _validate_grid_config(exchange_slug, credential, config)
-    elif strategy_type == "avellaneda":
+    elif normalized_strategy_type == "avellaneda":
         await _validate_avellaneda_config(exchange_slug, credential, config)
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported strategy_type: {strategy_type}",
+        )
 
 
 @router.get("", response_model=list[StrategyPublic])

@@ -114,6 +114,7 @@ const AvellanedaConfigurator = ({
         setError(null);
 
         const market = activeTicker!.pair.replace('/', '-');
+        const exchangeSlug = activeExchange?.id || 'extended';
 
         const configPayload: Record<string, unknown> = {
             market,
@@ -139,13 +140,22 @@ const AvellanedaConfigurator = ({
 
         const payload = {
             name: `Avellaneda MM ${market}`,
-            exchange_slug: activeExchange?.id || 'extended',
+            exchange_slug: exchangeSlug,
             credential_id: credentialId,
             strategy_type: 'avellaneda',
             config: configPayload,
         };
 
         try {
+            await requestWithAuth<{ ok: boolean; message?: string }>('/api/v1/strategies/validate', {
+                method: 'POST',
+                body: {
+                    exchange_slug: exchangeSlug,
+                    strategy_type: 'avellaneda',
+                    credential_id: credentialId,
+                    config: configPayload,
+                },
+            });
             const strategy = await requestWithAuth<{ id: string }>('/api/v1/strategies', {
                 method: 'POST',
                 body: payload,

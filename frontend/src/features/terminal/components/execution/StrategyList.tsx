@@ -242,7 +242,11 @@ const StrategyList = () => {
         }
     };
 
-    const handleDelete = async (strategyId: string) => {
+    const handleDelete = async (strategyId: string, strategyName: string) => {
+        const confirmed = window.confirm(`Delete strategy "${strategyName}"? This cannot be undone.`);
+        if (!confirmed) {
+            return;
+        }
         setActionId(strategyId);
         setError(null);
         try {
@@ -372,7 +376,7 @@ const StrategyList = () => {
                                                             Start
                                                         </Button>
                                                         <Button
-                                                            onClick={() => handleDelete(strategy.id)}
+                                                            onClick={() => handleDelete(strategy.id, strategy.name)}
                                                             disabled={actionId === strategy.id}
                                                             variant="ghost"
                                                             className="p-1.5 text-muted-foreground hover:text-red-400"
