@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import socket
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -13,6 +14,7 @@ from sqlmodel import Session, select
 from app.core.db import engine
 from decimal import Decimal
 
+from app.mm_service.strategies.avellaneda import AvellanedaStoikovConfig, run_avellaneda_strategy
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.exchanges.service import ExchangeService
 from app.models import (
@@ -26,6 +28,8 @@ from app.models import (
     StrategyStatus,
 )
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class BotHandle:
@@ -35,9 +39,27 @@ class BotHandle:
 
 _BOT_HANDLES: dict[uuid.UUID, BotHandle] = {}
 _WORKER_ID = os.getenv("MM_BOT_WORKER_ID") or socket.gethostname()
+_RUNTIME_STATE_DEBOUNCE_SECONDS = 0.25
 
 
-def _update_bot_status(
+@dataclass
+class RuntimeStateAccumulator:
+    pending_state: dict[str, Any] = field(default_factory=dict)
+    flush_event: asyncio.Event = field(default_factory=asyncio.Event)
+    stop_requested: bool = False
+    worker_task: asyncio.Task[None] | None = None
+
+
+_RUNTIME_STATE_ACCUMULATORS: dict[uuid.UUID, RuntimeStateAccumulator] = {}
+
+
+# NOTE: _sync_ variants do the actual DB work. They run in a thread pool via
+# run_in_executor so they never block the asyncio event loop. Blocking the
+# event loop stalls ALL WS feeds (orderbook, account, trades) — the bot
+# trades on stale data for the duration of the DB commit (1-20 ms each time).
+
+
+def _update_bot_status_sync(
     bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
 ) -> None:
     with Session(engine) as session:
@@ -56,7 +78,7 @@ def _update_bot_status(
         session.commit()
 
 
-def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+def _update_runtime_state_sync(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
     with Session(engine) as session:
         bot_run = session.get(BotRun, bot_run_id)
         if not bot_run:
@@ -67,6 +89,76 @@ def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
         bot_run.runtime_state = runtime_state
         session.add(bot_run)
         session.commit()
+
+
+async def _update_bot_status(
+    bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
+) -> None:
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, _update_bot_status_sync, bot_run_id, status, error)
+
+
+async def _update_runtime_state(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, _update_runtime_state_sync, bot_run_id, state)
+
+
+async def _runtime_state_worker(
+    bot_run_id: uuid.UUID, accumulator: RuntimeStateAccumulator
+) -> None:
+    try:
+        while True:
+            await accumulator.flush_event.wait()
+            accumulator.flush_event.clear()
+
+            # Coalesce bursts from hot strategy loops into one DB write.
+            await asyncio.sleep(_RUNTIME_STATE_DEBOUNCE_SECONDS)
+
+            state_to_flush = dict(accumulator.pending_state)
+            accumulator.pending_state.clear()
+            if state_to_flush:
+                try:
+                    await _update_runtime_state(bot_run_id, state_to_flush)
+                except Exception as exc:  # pragma: no cover - runtime guard
+                    logger.warning("runtime state flush failed for %s: %s", bot_run_id, exc)
+
+            if (
+                accumulator.stop_requested
+                and not accumulator.pending_state
+                and not accumulator.flush_event.is_set()
+            ):
+                return
+    except asyncio.CancelledError:
+        return
+    finally:
+        current = _RUNTIME_STATE_ACCUMULATORS.get(bot_run_id)
+        if current is accumulator:
+            _RUNTIME_STATE_ACCUMULATORS.pop(bot_run_id, None)
+
+
+def _queue_runtime_state_update(bot_run_id: uuid.UUID, state: dict[str, Any]) -> None:
+    accumulator = _RUNTIME_STATE_ACCUMULATORS.get(bot_run_id)
+    if accumulator is None:
+        accumulator = RuntimeStateAccumulator()
+        accumulator.worker_task = asyncio.create_task(
+            _runtime_state_worker(bot_run_id, accumulator)
+        )
+        _RUNTIME_STATE_ACCUMULATORS[bot_run_id] = accumulator
+    accumulator.pending_state.update(state)
+    accumulator.flush_event.set()
+
+
+async def _drain_runtime_state_updates(bot_run_id: uuid.UUID) -> None:
+    accumulator = _RUNTIME_STATE_ACCUMULATORS.get(bot_run_id)
+    if accumulator is None:
+        return
+    accumulator.stop_requested = True
+    accumulator.flush_event.set()
+    if accumulator.worker_task is not None and not accumulator.worker_task.done():
+        try:
+            await accumulator.worker_task
+        except asyncio.CancelledError:
+            pass
 
 
 def _to_decimal(value: Any) -> Decimal | None:
@@ -103,98 +195,182 @@ def _build_mm_config(config: dict[str, Any]) -> GridStrategyConfig | None:
     )
 
 
+def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig | None:
+    market = config.get("market")
+    order_size = _to_decimal(config.get("order_size"))
+    max_position = _to_decimal(config.get("max_position"))
+    gamma = _to_decimal(config.get("gamma"))
+    max_drawdown = float(config.get("max_drawdown", 0))
+    # In auto-risk mode, gamma can fall back to gamma_min
+    if max_drawdown > 0:
+        if not gamma or gamma <= 0:
+            gamma = _to_decimal(config.get("gamma_min")) or Decimal("0.01")
+    if not market or not order_size or not max_position or not gamma or gamma <= 0:
+        return None
+    return AvellanedaStoikovConfig(
+        market=str(market),
+        order_size=order_size,
+        max_position=max_position,
+        gamma=gamma,
+        kappa=_to_decimal(config.get("kappa")) or Decimal("1.5"),
+        min_spread_bps=_to_decimal(config.get("min_spread_bps")) or Decimal("5"),
+        max_spread_bps=_to_decimal(config.get("max_spread_bps")) or Decimal("500"),
+        post_only=bool(config.get("post_only", True)),
+        reduce_only=bool(config.get("reduce_only", False)),
+        price_increment=_to_decimal(config.get("price_increment")),
+        cooldown_seconds=float(config.get("cooldown_seconds", 5)),
+        max_consecutive_errors=int(config.get("max_consecutive_errors", 5)),
+        horizon_hours=float(config.get("horizon_hours", 24)),
+        reprice_threshold_bps=_to_decimal(config.get("reprice_threshold_bps")) or Decimal("2"),
+        taper_start_pct=_to_decimal(config.get("taper_start_pct")) or Decimal("0.5"),
+        fee_accounting=bool(config.get("fee_accounting", False)),
+        filled_order_delay=float(config.get("filled_order_delay", 0)),
+        order_levels=int(config.get("order_levels", 1)),
+        level_spacing_bps=_to_decimal(config.get("level_spacing_bps")) or Decimal("10"),
+        hanging_orders=bool(config.get("hanging_orders", False)),
+        hanging_max_spread_bps=_to_decimal(config.get("hanging_max_spread_bps")) or Decimal("0"),
+        dynamic_kappa=bool(config.get("dynamic_kappa", False)),
+        kappa_window_seconds=float(config.get("kappa_window_seconds", 60)),
+        order_optimization=bool(config.get("order_optimization", False)),
+        use_websocket=bool(config.get("use_websocket", False)),
+        decaying_t=bool(config.get("decaying_t", False)),
+        warmup_samples=int(config.get("warmup_samples", 20)),
+        min_horizon_hours=float(config.get("min_horizon_hours", 1.0)),
+        ws_recalc_threshold_bps=float(config.get("ws_recalc_threshold_bps", 1.0)),
+        panic_cancel_bps=float(config.get("panic_cancel_bps", 0)),
+        max_drawdown=max_drawdown,
+        session_duration_seconds=float(config.get("session_duration_seconds", 0)),
+        gamma_min=_to_decimal(config.get("gamma_min")) or Decimal("0.01"),
+        gamma_max=_to_decimal(config.get("gamma_max")) or Decimal("1.0"),
+    )
+
+
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
-        _update_bot_status(bot_run_id, BotStatus.RUNNING)
+        await _update_bot_status(bot_run_id, BotStatus.RUNNING)
         await asyncio.sleep(10)
 
 
 async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     exchange_service = ExchangeService()
-    with Session(engine) as session:
-        bot_run = session.get(BotRun, bot_run_id)
-        if not bot_run:
-            return
-        strategy = session.get(Strategy, bot_run.strategy_id)
-        if not strategy:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
-            return
-        risk_state = session.exec(select(RiskState)).first()
-        if risk_state and risk_state.kill_switch:
-            bot_run.status = BotStatus.STOPPED
-            bot_run.error_message = "Kill switch active"
-            bot_run.stopped_at = datetime.now(timezone.utc)
-            strategy.status = StrategyStatus.PAUSED
-            strategy.updated_at = datetime.now(timezone.utc)
-            session.add(bot_run)
-            session.add(strategy)
-            session.commit()
-            return
-        has_legs = (
-            session.exec(select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id))
-            .first()
-            is not None
-        )
-        exchange = session.get(Exchange, strategy.exchange_id)
-        if not exchange:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
-            return
-        credential_statement = (
-            select(ExchangeCredential)
-            .where(ExchangeCredential.user_id == strategy.user_id)
-            .where(ExchangeCredential.exchange_id == exchange.id)
-        )
-        if strategy.credential_id:
-            credential_statement = credential_statement.where(
-                ExchangeCredential.id == strategy.credential_id
-            )
-        credential = session.exec(credential_statement).first()
-        if not credential:
-            _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
-            return
-        strategy_config = strategy.config or {}
-        dry_run = bool(strategy_config.get("dry_run", False))
-        strategy_type = (strategy.strategy_type or "grid").lower()
-
-    if dry_run:
-        await _heartbeat_loop(bot_run_id, stop_event)
-        return
-
-    if has_legs:
-        _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
-        return
-
-    if strategy_type not in {"grid"}:
-        _update_bot_status(
-            bot_run_id,
-            BotStatus.ERROR,
-            f"Strategy not implemented: {strategy_type}",
-        )
-        return
-
-    mm_config = _build_mm_config(strategy_config)
-    if mm_config is None:
-        _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
-        return
-    heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
     try:
-        async with exchange_service.connector_for_credential(
-            exchange.slug, credential
-        ) as connector:
-            await run_grid_strategy(
-                connector,
-                mm_config,
-                stop_event=stop_event,
-                on_state=lambda state: _update_runtime_state(bot_run_id, state),
+        with Session(engine) as session:
+            bot_run = session.get(BotRun, bot_run_id)
+            if not bot_run:
+                return
+            strategy = session.get(Strategy, bot_run.strategy_id)
+            if not strategy:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing strategy")
+                return
+            risk_state = session.exec(select(RiskState)).first()
+            if risk_state and risk_state.kill_switch:
+                bot_run.status = BotStatus.STOPPED
+                bot_run.error_message = "Kill switch active"
+                bot_run.stopped_at = datetime.now(timezone.utc)
+                strategy.status = StrategyStatus.PAUSED
+                strategy.updated_at = datetime.now(timezone.utc)
+                session.add(bot_run)
+                session.add(strategy)
+                session.commit()
+                return
+            has_legs = (
+                session.exec(select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id))
+                .first()
+                is not None
             )
-    except Exception as exc:  # pragma: no cover - runtime guard
-        _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
-        return
-    finally:
-        stop_event.set()
-        heartbeat_task.cancel()
+            exchange = session.get(Exchange, strategy.exchange_id)
+            if not exchange:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
+                return
+            credential_statement = (
+                select(ExchangeCredential)
+                .where(ExchangeCredential.user_id == strategy.user_id)
+                .where(ExchangeCredential.exchange_id == exchange.id)
+            )
+            if strategy.credential_id:
+                credential_statement = credential_statement.where(
+                    ExchangeCredential.id == strategy.credential_id
+                )
+            credential = session.exec(credential_statement).first()
+            if not credential:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            strategy_config = strategy.config or {}
+            dry_run = bool(strategy_config.get("dry_run", False))
+            strategy_type = (strategy.strategy_type or "grid").lower()
 
-    _update_bot_status(bot_run_id, BotStatus.STOPPED)
+        if dry_run:
+            await _heartbeat_loop(bot_run_id, stop_event)
+            return
+
+        if has_legs:
+            await _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
+            return
+
+        if strategy_type not in {"grid", "avellaneda"}:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                f"Strategy not implemented: {strategy_type}",
+            )
+            return
+
+        if strategy_type == "avellaneda":
+            as_config = _build_avellaneda_config(strategy_config)
+            if as_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_avellaneda_strategy(
+                        connector,
+                        as_config,
+                        stop_event=stop_event,
+                        # NOTE: on_state is a sync callback from the strategy hot loop.
+                        # Queue/debounce DB writes to avoid unbounded background tasks.
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        else:
+            mm_config = _build_mm_config(strategy_config)
+            if mm_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_grid_strategy(
+                        connector,
+                        mm_config,
+                        stop_event=stop_event,
+                        # NOTE: on_state is a sync callback from the strategy hot loop.
+                        # Queue/debounce DB writes to avoid unbounded background tasks.
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+
+        await _update_bot_status(bot_run_id, BotStatus.STOPPED)
+    finally:
+        await _drain_runtime_state_updates(bot_run_id)
 
 
 async def start_run(bot_run_id: uuid.UUID) -> None:

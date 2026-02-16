@@ -393,6 +393,9 @@ class EtherealExchangeConnector(ExchangeConnector):
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
         raise NotImplementedError
 
+    async def subscribe_orders(self, market: str | None = None) -> AsyncIterator[Order]:
+        raise NotImplementedError
+
     async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
         if self._client is None:
             raise RuntimeError("Connector not connected.")

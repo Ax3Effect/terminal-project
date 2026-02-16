@@ -19,6 +19,21 @@ STRATEGY_TEMPLATES: list[StrategyTemplate] = [
         infra_req="Global",
     ),
     StrategyTemplate(
+        id="avellaneda",
+        title="Avellaneda MM",
+        subtitle="Adaptive Market Making",
+        venues=["Extended"],
+        type="MARKET_MAKING",
+        risk_level="MEDIUM",
+        min_capital=50,
+        est_yield="Spread Capture",
+        description=(
+            "Adaptive market-making. Dynamically adjusts quotes based on "
+            "inventory risk and realized volatility."
+        ),
+        infra_req="Global",
+    ),
+    StrategyTemplate(
         id="strat-01",
         title="Cross-Venue Basis",
         subtitle="Perp-Perp Arbitrage",

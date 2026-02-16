@@ -304,14 +304,91 @@ async def _validate_grid_config(
         )
 
 
+async def _validate_avellaneda_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    order_size = _as_decimal(config.get("order_size", 0), "order_size")
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    max_position = _as_decimal(config.get("max_position", 0), "max_position")
+    if max_position <= 0:
+        raise HTTPException(status_code=400, detail="Invalid max_position")
+
+    gamma = _as_decimal(config.get("gamma", 0), "gamma")
+    if gamma < Decimal("0.01") or gamma > Decimal("10"):
+        raise HTTPException(
+            status_code=400, detail="gamma must be between 0.01 and 10"
+        )
+
+    price_increment = config.get("price_increment")
+    price_increment_dec = (
+        _as_decimal(price_increment, "price_increment") if price_increment else None
+    )
+    if price_increment_dec is not None and price_increment_dec <= 0:
+        raise HTTPException(status_code=400, detail="Invalid price_increment")
+
+    try:
+        cooldown = float(config.get("cooldown_seconds", 5))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid cooldown_seconds") from exc
+    if cooldown < 1.0:
+        raise HTTPException(
+            status_code=400, detail="cooldown_seconds must be >= 1"
+        )
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    if market_info.lot_size and order_size < market_info.lot_size:
+        raise HTTPException(
+            status_code=400, detail="Order size below market minimum"
+        )
+
+    if (
+        price_increment_dec is not None
+        and market_info.tick_size
+        and price_increment_dec < market_info.tick_size
+    ):
+        raise HTTPException(
+            status_code=400, detail="price_increment below market tick size"
+        )
+
+
 async def _validate_strategy_config(
     strategy_type: str,
     exchange_slug: str,
     credential: ExchangeCredential,
     config: dict[str, Any],
 ) -> None:
-    if strategy_type == "grid":
+    normalized_strategy_type = (strategy_type or "grid").strip().lower()
+    if normalized_strategy_type == "grid":
         await _validate_grid_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "avellaneda":
+        await _validate_avellaneda_config(exchange_slug, credential, config)
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported strategy_type: {strategy_type}",
+        )
 
 
 @router.get("", response_model=list[StrategyPublic])
@@ -483,8 +560,6 @@ async def list_strategy_summary(
                     if stale_run
                     else None
                 ),
-                hedge_tolerance="1.00%",
-                current_deviation="0.00%",
                 pnl={
                     "value": pnl_value_str,
                     "percent": pnl_percent_str,
@@ -493,6 +568,8 @@ async def list_strategy_summary(
                 uptime=_format_duration(run.started_at if run else None),
                 last_heartbeat_at=last_heartbeat_at,
                 is_stale=stale_run,
+                strategy_type=strategy.strategy_type or "",
+                runtime_state=run.runtime_state if run else {},
             )
         )
     return response

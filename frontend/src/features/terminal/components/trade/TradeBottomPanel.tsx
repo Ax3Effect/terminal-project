@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
-import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator } from './configurators';
+import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 
@@ -102,8 +102,6 @@ interface Strategy {
     status: 'Running' | 'Paused' | 'Stopped';
     inventory: { token: string; symbol: string; usd: string };
     errorMessage?: string | null;
-    hedgeTolerance: string;
-    currentDeviation: string;
     pnl: { value: string; percent: string; isPositive: boolean };
     uptime: string;
 }
@@ -115,8 +113,6 @@ interface BackendStrategySummary {
     status: string;
     inventory?: { token?: string; symbol?: string; usd?: string };
     errorMessage?: string | null;
-    hedgeTolerance?: string;
-    currentDeviation?: string;
     pnl?: { value?: string; percent?: string; isPositive?: boolean };
     uptime?: string;
 }
@@ -343,7 +339,7 @@ const TradeBottomPanel = ({
         [queryClient],
     );
     const [activePanel, setActivePanel] = useState('positions');
-    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | null>(null);
+    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | 'avellaneda' | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [allMarkets, setAllMarkets] = useState(() => {
         const stored = localStorage.getItem('trade-all-markets');
@@ -357,6 +353,7 @@ const TradeBottomPanel = ({
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
         { id: 'mm', label: 'MM' },
+        { id: 'avellaneda', label: 'AS' },
         { id: 'dn', label: 'DN' },
         { id: 'funding', label: 'Funding' },
     ];
@@ -378,6 +375,8 @@ const TradeBottomPanel = ({
                 return <DNConfigurator {...commonProps} />;
             case 'funding':
                 return <FundingConfigurator {...commonProps} />;
+            case 'avellaneda':
+                return <AvellanedaConfigurator {...commonProps} />;
             default:
                 return null;
         }
@@ -871,8 +870,6 @@ const TradeBottomPanel = ({
                 usd: item.inventory?.usd ?? '$0.00',
             },
             errorMessage: item.errorMessage ?? null,
-            hedgeTolerance: item.hedgeTolerance ?? '1.00%',
-            currentDeviation: item.currentDeviation ?? '0.00%',
             pnl: {
                 value: item.pnl?.value ?? '$0.00',
                 percent: item.pnl?.percent ?? '0.00%',
@@ -1473,27 +1470,6 @@ const TradeBottomPanel = ({
                 header: 'Inventory (OI)',
                 accessor: 'inventory',
                 render: (row: Strategy) => renderDualRow(`${row.inventory.token} ${row.inventory.symbol}`, `$${row.inventory.usd}`)
-            },
-            { header: 'Hedge Tolerance', accessor: 'hedgeTolerance', className: 'text-foreground font-medium' },
-            {
-                header: 'Current Deviation',
-                accessor: 'currentDeviation',
-                render: (row: Strategy) => {
-                    const deviation = parseFloat(row.currentDeviation);
-                    const tolerance = parseFloat(row.hedgeTolerance);
-                    const isDanger = deviation >= tolerance;
-                    return (
-                        <div className="flex items-center gap-2 font-medium">
-                            <div className="w-16 h-1.5 bg-card rounded-full overflow-hidden">
-                                <div
-                                    className={`h-full rounded-full ${isDanger ? 'bg-short' : 'bg-primary'}`}
-                                    style={{ width: `${(deviation / tolerance) * 100}%` }}
-                                ></div>
-                            </div>
-                            <span className={`${isDanger ? 'text-short' : 'text-foreground'}`}>{row.currentDeviation}</span>
-                        </div>
-                    );
-                }
             },
             {
                 header: 'Total P&L',

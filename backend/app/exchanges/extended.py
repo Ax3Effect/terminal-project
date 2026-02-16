@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.exceptions import ExchangeError
 from app.exchanges.types import (
+    AccountStreamUpdate,
     Balance,
     ExchangeCapabilities,
     ExtendedExchangeCredentials,
@@ -53,6 +54,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
         self._config: Any | None = None
         self._markets_cache: list[Market] | None = None
         self._markets_cache_at: datetime | None = None
+        # O(1) lookup by symbol — rebuilt when _markets_cache refreshes.
+        # Avoids linear scan in place_order hot path (called N times per cycle).
+        self._market_info_by_symbol: dict[str, Market] = {}
 
     @classmethod
     def from_settings(cls) -> "ExtendedExchangeConnector":
@@ -106,7 +110,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
         return ExchangeCapabilities(
             supports_batch=False,
             supports_amend=False,
-            supports_ws=False,
+            supports_ws=True,
+            supports_ws_orders=True,
+            supports_ws_trades=True,
             supports_subaccounts=False,
             supports_activity_points=False,
         )
@@ -140,6 +146,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
         self._markets_cache = markets
         self._markets_cache_at = now
+        self._market_info_by_symbol = {m.symbol: m for m in markets}
         return markets
 
     @staticmethod
@@ -411,7 +418,299 @@ class ExtendedExchangeConnector(ExchangeConnector):
             await orderbook.close()
 
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
-        raise NotImplementedError
+        if self._config is None:
+            raise RuntimeError("Connector not connected.")
+        from x10.perpetual.stream_client import PerpetualStreamClient
+
+        stream_client = PerpetualStreamClient(api_url=self._config.stream_url)
+        try:
+            async with stream_client.subscribe_to_public_trades(market) as stream:
+                while True:
+                    try:
+                        msg = await stream.recv()
+                    except Exception:
+                        break
+                    data = getattr(msg, "data", None) or []
+                    for trade in data:
+                        price = getattr(trade, "price", None)
+                        size = (
+                            getattr(trade, "qty", None)
+                            or getattr(trade, "size", None)
+                            or getattr(trade, "amount", None)
+                        )
+                        side_value = getattr(trade, "side", None)
+                        side = None
+                        if side_value is not None:
+                            side = (
+                                OrderSide.BUY
+                                if str(side_value).upper() == "BUY"
+                                else OrderSide.SELL
+                            )
+                        timestamp_value = (
+                            getattr(trade, "timestamp", None)
+                            or getattr(trade, "created_time", None)
+                        )
+                        timestamp = None
+                        if timestamp_value is not None:
+                            try:
+                                ts = float(timestamp_value)
+                                if ts > 1e12:
+                                    ts = ts / 1000
+                                timestamp = datetime.fromtimestamp(ts, tz=timezone.utc)
+                            except Exception:
+                                timestamp = None
+                        raw = (
+                            trade.model_dump()
+                            if hasattr(trade, "model_dump")
+                            else getattr(trade, "__dict__", {})
+                        )
+                        yield Trade(
+                            id=str(getattr(trade, "id", "") or f"{market}-ws"),
+                            market=market,
+                            price=price,
+                            size=size,
+                            side=side,
+                            timestamp=timestamp,
+                            raw=raw,
+                        )
+        finally:
+            close_method = getattr(stream_client, "close", None)
+            if close_method is not None:
+                result = close_method()
+                if hasattr(result, "__await__"):
+                    await result
+
+    async def subscribe_orders(self, market: str | None = None) -> AsyncIterator[Order]:
+        if self._config is None:
+            raise RuntimeError("Connector not connected.")
+        from x10.perpetual.stream_client import PerpetualStreamClient
+
+        stream_client = PerpetualStreamClient(api_url=self._config.stream_url)
+        try:
+            async with stream_client.subscribe_to_account_updates(
+                self.credentials.api_key
+            ) as stream:
+                while True:
+                    try:
+                        msg = await stream.recv()
+                    except Exception:
+                        break
+                    # msg is WrappedStreamResponse — actual data is in msg.data
+                    account_data = getattr(msg, "data", None)
+                    if account_data is None:
+                        continue
+                    orders_data = getattr(account_data, "orders", None) or []
+                    if not isinstance(orders_data, list):
+                        orders_data = [orders_data]
+                    for order in orders_data:
+                        order_market = getattr(order, "market", None)
+                        if market and order_market and str(order_market) != market:
+                            continue
+                        status_map = {
+                            "NEW": OrderStatus.OPEN,
+                            "PARTIALLY_FILLED": OrderStatus.PARTIAL,
+                            "FILLED": OrderStatus.FILLED,
+                            "CANCELLED": OrderStatus.CANCELED,
+                            "EXPIRED": OrderStatus.CANCELED,
+                            "REJECTED": OrderStatus.REJECTED,
+                        }
+                        status_value = str(getattr(order, "status", "")).upper()
+                        status = status_map.get(status_value)
+                        if status is None:
+                            continue
+                        yield Order(
+                            id=str(getattr(order, "id", "")),
+                            client_order_id=getattr(order, "external_id", None),
+                            market=str(order_market or ""),
+                            side=OrderSide.BUY
+                            if str(getattr(order, "side", "")).upper() == "BUY"
+                            else OrderSide.SELL,
+                            order_type=OrderType.LIMIT
+                            if str(getattr(order, "type", "")).upper() == "LIMIT"
+                            else OrderType.MARKET,
+                            status=status,
+                            price=self._as_decimal(getattr(order, "price", None)),
+                            size=self._as_decimal(getattr(order, "qty", None)),
+                            filled_size=self._as_decimal(
+                                getattr(order, "filled_qty", None)
+                            ),
+                            time_in_force=TimeInForce.GTC,
+                            raw=order.model_dump()
+                            if hasattr(order, "model_dump")
+                            else getattr(order, "__dict__", {}),
+                        )
+        finally:
+            close_method = getattr(stream_client, "close", None)
+            if close_method is not None:
+                result = close_method()
+                if hasattr(result, "__await__"):
+                    await result
+
+    async def subscribe_account(
+        self, market: str | None = None
+    ) -> AsyncIterator[AccountStreamUpdate]:
+        """Yield account stream updates with orders, fills, and positions.
+
+        Processes all event types from the single account WS connection.
+        """
+        if self._config is None:
+            raise RuntimeError("Connector not connected.")
+        from x10.perpetual.stream_client import PerpetualStreamClient
+
+        stream_client = PerpetualStreamClient(api_url=self._config.stream_url)
+        try:
+            async with stream_client.subscribe_to_account_updates(
+                self.credentials.api_key
+            ) as stream:
+                while True:
+                    try:
+                        msg = await stream.recv()
+                    except Exception:
+                        break
+
+                    # msg is WrappedStreamResponse — actual data is in msg.data
+                    account_data = getattr(msg, "data", None)
+                    if account_data is None:
+                        continue
+
+                    logger.debug(
+                        "account_stream: type=%s orders=%d trades=%d positions=%d",
+                        getattr(msg, "type", "?"),
+                        len(getattr(account_data, "orders", None) or []),
+                        len(getattr(account_data, "trades", None) or []),
+                        len(getattr(account_data, "positions", None) or []),
+                    )
+
+                    update = AccountStreamUpdate()
+
+                    # --- Orders ---
+                    orders_data = getattr(account_data, "orders", None) or []
+                    if not isinstance(orders_data, list):
+                        orders_data = [orders_data]
+                    for order in orders_data:
+                        order_market = getattr(order, "market", None)
+                        if market and order_market and str(order_market) != market:
+                            continue
+                        status_map = {
+                            "NEW": OrderStatus.OPEN,
+                            "PARTIALLY_FILLED": OrderStatus.PARTIAL,
+                            "FILLED": OrderStatus.FILLED,
+                            "CANCELLED": OrderStatus.CANCELED,
+                            "EXPIRED": OrderStatus.CANCELED,
+                            "REJECTED": OrderStatus.REJECTED,
+                        }
+                        status_value = str(getattr(order, "status", "")).upper()
+                        status = status_map.get(status_value)
+                        if status is None:
+                            continue
+                        update.orders.append(
+                            Order(
+                                id=str(getattr(order, "id", "")),
+                                client_order_id=getattr(order, "external_id", None),
+                                market=str(order_market or ""),
+                                side=OrderSide.BUY
+                                if str(getattr(order, "side", "")).upper() == "BUY"
+                                else OrderSide.SELL,
+                                order_type=OrderType.LIMIT
+                                if str(getattr(order, "type", "")).upper() == "LIMIT"
+                                else OrderType.MARKET,
+                                status=status,
+                                price=self._as_decimal(getattr(order, "price", None)),
+                                size=self._as_decimal(getattr(order, "qty", None)),
+                                filled_size=self._as_decimal(
+                                    getattr(order, "filled_qty", None)
+                                ),
+                                time_in_force=TimeInForce.GTC,
+                                raw=order.model_dump()
+                                if hasattr(order, "model_dump")
+                                else getattr(order, "__dict__", {}),
+                            )
+                        )
+
+                    # --- Trades (fills) ---
+                    trades_data = getattr(account_data, "trades", None) or []
+                    if not isinstance(trades_data, list):
+                        trades_data = [trades_data]
+                    for trade in trades_data:
+                        trade_market = getattr(trade, "market", None)
+                        if market and trade_market and str(trade_market) != market:
+                            continue
+                        update.fills.append(
+                            OrderFill(
+                                id=str(getattr(trade, "id", "")),
+                                order_id=str(getattr(trade, "order_id", "")),
+                                market=str(trade_market or ""),
+                                side=OrderSide.BUY
+                                if str(getattr(trade, "side", "")).upper() == "BUY"
+                                else OrderSide.SELL,
+                                price=self._as_decimal(getattr(trade, "price", None))
+                                or Decimal("0"),
+                                size=self._as_decimal(getattr(trade, "qty", None))
+                                or Decimal("0"),
+                                fee_paid=self._as_decimal(getattr(trade, "fee", None)),
+                                timestamp=self._parse_ws_timestamp(
+                                    getattr(trade, "created_time", None)
+                                ),
+                                raw=trade.model_dump()
+                                if hasattr(trade, "model_dump")
+                                else getattr(trade, "__dict__", {}),
+                            )
+                        )
+
+                    # --- Positions ---
+                    positions_data = getattr(account_data, "positions", None) or []
+                    if not isinstance(positions_data, list):
+                        positions_data = [positions_data]
+                    for position in positions_data:
+                        pos_market = getattr(position, "market", None)
+                        if market and pos_market and str(pos_market) != market:
+                            continue
+                        side_value = str(getattr(position, "side", "")).upper()
+                        side = OrderSide.BUY if side_value == "LONG" else OrderSide.SELL
+                        update.positions.append(
+                            Position(
+                                market=str(pos_market or ""),
+                                side=side,
+                                size=self._as_decimal(getattr(position, "size", None))
+                                or Decimal("0"),
+                                entry_price=self._as_decimal(
+                                    getattr(position, "open_price", None)
+                                ),
+                                mark_price=self._as_decimal(
+                                    getattr(position, "mark_price", None)
+                                ),
+                                liquidation_price=self._as_decimal(
+                                    getattr(position, "liquidation_price", None)
+                                ),
+                                unrealized_pnl=self._as_decimal(
+                                    getattr(position, "unrealised_pnl", None)
+                                ),
+                                raw=position.model_dump()
+                                if hasattr(position, "model_dump")
+                                else getattr(position, "__dict__", {}),
+                            )
+                        )
+
+                    if update.orders or update.fills or update.positions:
+                        yield update
+        finally:
+            close_method = getattr(stream_client, "close", None)
+            if close_method is not None:
+                result = close_method()
+                if hasattr(result, "__await__"):
+                    await result
+
+    @staticmethod
+    def _parse_ws_timestamp(value: Any) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            ts = float(value)
+            if ts > 1e12:
+                ts = ts / 1000
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except Exception:
+            return None
 
     async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
         if self._config is None:
@@ -640,10 +939,23 @@ class ExtendedExchangeConnector(ExchangeConnector):
         normalized_size = Decimal(order.size)
         market_info: Market | None = None
         try:
-            markets = await self._load_markets()
-            market_info = next(
-                (entry for entry in markets if entry.symbol == order.market), None
-            )
+            # Use O(1) dict lookup from pre-built cache. Falls back to
+            # _load_markets() only on cold start (cache empty). Avoids a
+            # REST call + linear scan on every order in the hot path.
+            market_info = self._market_info_by_symbol.get(order.market)
+            if market_info is None:
+                markets = await self._load_markets()
+                market_info = self._market_info_by_symbol.get(order.market)
+                if market_info is None:
+                    # Defensive fallback for mocked/custom _load_markets()
+                    # implementations that return markets but don't populate
+                    # the symbol map cache.
+                    market_info = next(
+                        (item for item in markets if item.symbol == order.market),
+                        None,
+                    )
+                    if market_info is not None:
+                        self._market_info_by_symbol[order.market] = market_info
             if market_info:
                 raw = market_info.raw or {}
                 trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
