@@ -237,14 +237,36 @@ class VariationalOmniConnector(ExchangeConnector):
                 ticker = entry.get("ticker")
                 if not ticker:
                     continue
+                symbol = str(ticker)
+                aliases = [symbol]
                 markets.append(
                     Market(
-                        symbol=str(ticker),
-                        base_asset=str(ticker),
+                        symbol=symbol,
+                        base_asset=symbol,
                         quote_asset="USD",
                         tick_size=None,
                         lot_size=None,
                         min_notional=None,
+                        exchange_market_id=str(entry.get("id") or "") or None,
+                        display_symbol=str(entry.get("display_ticker") or symbol),
+                        aliases=aliases,
+                        asset_precision=(
+                            int(entry["asset_precision"])
+                            if isinstance(entry.get("asset_precision"), (int, float))
+                            else None
+                        ),
+                        min_order_size=_as_decimal(
+                            entry.get("min_order_size") or entry.get("minOrderSize")
+                        ),
+                        order_size_step=_as_decimal(
+                            entry.get("min_order_size_change")
+                            or entry.get("minOrderSizeChange")
+                            or entry.get("lot_size")
+                            or entry.get("lotSize")
+                        ),
+                        max_leverage=_as_decimal(
+                            entry.get("max_leverage") or entry.get("maxLeverage")
+                        ),
                         raw=entry,
                     )
                 )

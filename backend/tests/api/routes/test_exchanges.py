@@ -57,3 +57,7 @@ def test_exchange_markets(client: TestClient, monkeypatch) -> None:
     payload = response.json()
     assert "items" in payload
     assert payload["items"][0]["symbol"] == "BTC-USD"
+    assert payload["items"][0]["exchange_market_id"] is None
+    assert payload["items"][0]["aliases"] == []
+    assert payload["items"][0]["min_order_size"] is None
+    assert "raw" not in payload["items"][0]

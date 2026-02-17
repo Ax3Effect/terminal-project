@@ -15,6 +15,7 @@ import {
 import { colors } from '../../styles/theme';
 import { OpenAPI } from '@/client';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import { getMarketRules } from '../../utils/marketMeta';
 
 const EXTENDED_API = '/api/proxy/extended';
 const API_BASE = OpenAPI.BASE || '';
@@ -38,7 +39,7 @@ async function getEtherealProductId(exchangeSlug: string, market: string): Promi
         const base = (item.base_asset ?? '').toUpperCase();
         const quote = (item.quote_asset ?? 'USD').toUpperCase();
         const canonical = `${base}-${quote}`;
-        const pid = item.raw?.id;
+        const pid = getMarketRules(item).exchangeMarketId;
         if (pid) map[canonical] = pid;
       }
     }

@@ -15,7 +15,13 @@ import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, 
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
-import { fetchWithAuth, requestWithAuth as requestWithAuthBase } from '../../utils/requestWithAuth';
+import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
+import type { ExchangeMarketsResponse } from '../../types/market';
+import {
+    getMarketAliases,
+    getMarketRules,
+    normalizeSymbolKey,
+} from '../../utils/marketMeta';
 
 // Inline Type Definitions
 interface Position {
@@ -181,13 +187,6 @@ interface TradesResponse {
     reason?: string;
 }
 
-interface MarketsResponse {
-    items?: Array<{
-        symbol: string;
-        raw?: Record<string, unknown>;
-    }>;
-}
-
 interface BackendOrder {
     id: string;
     market: string;
@@ -229,15 +228,6 @@ const getInitialCloseConfirmState = (): CloseConfirmState => ({
     mode: 'market',
     limitPrice: '',
 });
-
-const requestWithAuth = <T,>(
-    path: string,
-    options: { method?: 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT'; body?: unknown } = {},
-) =>
-    requestWithAuthBase<T>(path, {
-        ...options,
-        enforceOkResponse: true,
-    });
 
 const TradeBottomPanel = ({
     activeExchange,
@@ -519,7 +509,7 @@ const TradeBottomPanel = ({
         refetchInterval: 30_000,
     });
 
-    const marketsQuery = useQuery<MarketsResponse, Error>({
+    const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', activeExchange.id],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
         enabled: Boolean(activeExchange.id),
@@ -580,7 +570,7 @@ const TradeBottomPanel = ({
                 : (streamConnected ? false : arbSecondDataProfile.open_orders_poll_interval_ms),
     });
 
-    const arbSecondMarketsQuery = useQuery<MarketsResponse, Error>({
+    const arbSecondMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', arbSecondExchange?.id],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${arbSecondExchange!.id}/markets`),
         enabled: Boolean(arbSecondExchange?.id),
@@ -593,14 +583,6 @@ const TradeBottomPanel = ({
         const cleaned = value.replace(/[$,]/g, '');
         const parsed = Number(cleaned);
         return Number.isFinite(parsed) ? parsed : 0;
-    };
-
-    const parseNumberSafe = (value: number | string | null | undefined): number | null => {
-        if (value === undefined || value === null) return null;
-        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-        const cleaned = value.replace(/[$,]/g, '');
-        const parsed = Number(cleaned);
-        return Number.isFinite(parsed) ? parsed : null;
     };
 
     const formatAmount = (value: number, decimals: number) =>
@@ -625,9 +607,6 @@ const TradeBottomPanel = ({
         if (!Number.isFinite(value)) return 0;
         return value >= 0 ? Math.ceil(value * 100) / 100 : Math.floor(value * 100) / 100;
     };
-
-    const normalizeSymbolKey = (value: string): string =>
-        value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
 
     const parseSymbol = (market: string) => {
         if (!market) return 'USD';
@@ -874,30 +853,8 @@ const TradeBottomPanel = ({
         const riskByMarket = new Map<string, { maxLeverage: number | null }>();
 
         marketItems.forEach((item) => {
-            const raw = (item.raw || {}) as Record<string, unknown>;
-            const trading =
-                (raw.trading_config as Record<string, unknown> | undefined) ||
-                (raw.tradingConfig as Record<string, unknown> | undefined) ||
-                {};
-            const maxLeverage =
-                parseNumberSafe(
-                    (raw.max_leverage as string | number | undefined) ??
-                    (raw.maxLeverage as string | number | undefined) ??
-                    (raw.maxLeverageInitial as string | number | undefined) ??
-                    (trading.max_leverage as string | number | undefined) ??
-                    (trading.maxLeverage as string | number | undefined) ??
-                    undefined,
-                ) ?? null;
-            const candidates = [
-                item.symbol,
-                raw.display_ticker as string | undefined,
-                raw.displayTicker as string | undefined,
-                raw.ticker as string | undefined,
-                raw.product_id as string | undefined,
-                raw.productId as string | undefined,
-            ];
-            candidates.forEach((candidate) => {
-                if (!candidate || typeof candidate !== 'string') return;
+            const maxLeverage = getMarketRules(item).maxLeverage;
+            getMarketAliases(item).forEach((candidate) => {
                 riskByMarket.set(normalizeSymbolKey(candidate), {
                     maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
                 });
@@ -933,20 +890,7 @@ const TradeBottomPanel = ({
             const size = toNumber(pos.size);
             const notional = size * markPrice;
             const symbol = parseSymbol(pos.market);
-            const raw = pos.raw as
-                | {
-                    funding_usd?: number | string;
-                    fundingUsd?: number | string;
-                    funding_accrued_usd?: number | string;
-                    fundingAccruedUsd?: number | string;
-                }
-                | undefined;
-            const fundingRaw =
-                pos.funding_usd
-                ?? raw?.funding_usd
-                ?? raw?.fundingUsd
-                ?? raw?.funding_accrued_usd
-                ?? raw?.fundingAccruedUsd;
+            const fundingRaw = pos.funding_usd;
             const fundingValue = fundingRaw === undefined || fundingRaw === null
                 ? null
                 : roundUpToTwoDecimals(toNumber(fundingRaw));
@@ -1066,13 +1010,11 @@ const TradeBottomPanel = ({
         const marketItems = arbSecondMarketsQuery.data?.items || [];
         const riskByMarket = new Map<string, { maxLeverage: number | null }>();
         marketItems.forEach((item) => {
-            const raw = (item.raw || {}) as Record<string, unknown>;
-            const trading = (raw.trading_config as Record<string, unknown> | undefined) || (raw.tradingConfig as Record<string, unknown> | undefined) || {};
-            const maxLeverage = parseNumberSafe(
-                (raw.max_leverage as string | number | undefined) ?? (raw.maxLeverage as string | number | undefined) ?? (raw.maxLeverageInitial as string | number | undefined) ?? (trading.max_leverage as string | number | undefined) ?? (trading.maxLeverage as string | number | undefined) ?? undefined,
-            ) ?? null;
-            [item.symbol, raw.display_ticker, raw.displayTicker, raw.ticker, raw.product_id, raw.productId].forEach((c) => {
-                if (c && typeof c === 'string') riskByMarket.set(normalizeSymbolKey(c), { maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null });
+            const maxLeverage = getMarketRules(item).maxLeverage;
+            getMarketAliases(item).forEach((candidate) => {
+                riskByMarket.set(normalizeSymbolKey(candidate), {
+                    maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
+                });
             });
         });
         const positions = arbSecondSnapshotQuery.data.positions || [];
@@ -1087,8 +1029,7 @@ const TradeBottomPanel = ({
             const size = toNumber(pos.size);
             const notional = size * markPrice;
             const symbol = parseSymbol(pos.market);
-            const raw = pos.raw as { funding_usd?: number | string; fundingUsd?: number | string; funding_accrued_usd?: number | string; fundingAccruedUsd?: number | string } | undefined;
-            const fundingRaw = pos.funding_usd ?? raw?.funding_usd ?? raw?.fundingUsd ?? raw?.funding_accrued_usd ?? raw?.fundingAccruedUsd;
+            const fundingRaw = pos.funding_usd;
             const fundingValue = fundingRaw == null ? null : roundUpToTwoDecimals(toNumber(fundingRaw));
             const pnlValue = toNumber(pos.unrealized_pnl);
             const pnlPercent = notional ? (pnlValue / Math.abs(notional)) * 100 : 0;

@@ -155,6 +155,13 @@ class Market(BaseModel):
     tick_size: Decimal | None = None
     lot_size: Decimal | None = None
     min_notional: Decimal | None = None
+    exchange_market_id: str | None = None
+    display_symbol: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+    asset_precision: int | None = None
+    min_order_size: Decimal | None = None
+    order_size_step: Decimal | None = None
+    max_leverage: Decimal | None = None
     raw: dict[str, Any] | None = None
 
 

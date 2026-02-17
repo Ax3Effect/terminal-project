@@ -207,7 +207,9 @@ async def exchange_markets(exchange: str) -> dict[str, object]:
     try:
         async with service.connector(exchange) as connector:
             markets = await connector.list_markets()
-        return {"items": markets}
+        return {
+            "items": [market.model_dump(exclude={"raw"}) for market in markets],
+        }
     except (ValueError, ExchangeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -11,7 +11,6 @@ interface BackendMarket {
   quote_asset?: string;
   tick_size?: string | number;
   lot_size?: string | number;
-  raw?: Record<string, any>;
 }
 
 interface BackendMarketsResponse {

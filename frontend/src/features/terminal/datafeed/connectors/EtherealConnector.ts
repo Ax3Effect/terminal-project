@@ -26,7 +26,7 @@ interface BackendMarket {
   base_asset?: string;
   quote_asset?: string;
   tick_size?: string | number;
-  raw?: Record<string, any>;
+  exchange_market_id?: string | null;
 }
 
 interface BackendMarketsResponse {
@@ -162,8 +162,8 @@ export class EtherealConnector extends BaseExchange {
             // Store full market data for precision lookup
             const canonical = this.canonicalFromSymbol(item.symbol);
             this.marketData.set(canonical, item);
-            // Extract Ethereal product UUID from raw.id
-            const productId = item.raw?.id;
+            // Extract Ethereal product UUID from typed market metadata.
+            const productId = item.exchange_market_id;
             if (productId) {
               this.marketToProductId.set(canonical, productId);
               this.productIdToMarket.set(productId, canonical);

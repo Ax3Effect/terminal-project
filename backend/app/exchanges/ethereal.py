@@ -235,6 +235,25 @@ class EtherealExchangeConnector(ExchangeConnector):
         markets: list[Market] = []
         for product in products:
             market_symbol = self._market_symbol_for_product(product)
+            product_id = str(getattr(product, "id", "") or "") or None
+            display_ticker = str(getattr(product, "display_ticker", "") or "") or None
+            ticker = str(getattr(product, "ticker", "") or "") or None
+            aliases = [
+                alias
+                for alias in [
+                    market_symbol,
+                    display_ticker,
+                    ticker,
+                    product_id,
+                ]
+                if alias
+            ]
+            min_order_size = self._as_decimal(getattr(product, "min_quantity", None))
+            order_size_step = self._as_decimal(getattr(product, "lot_size", None))
+            max_leverage = self._as_decimal(getattr(product, "max_leverage", None))
+            asset_precision = self._precision_from_step(
+                order_size_step if order_size_step is not None else min_order_size
+            )
             markets.append(
                 Market(
                     symbol=market_symbol,
@@ -243,6 +262,13 @@ class EtherealExchangeConnector(ExchangeConnector):
                     tick_size=self._as_decimal(product.tick_size),
                     lot_size=self._as_decimal(product.lot_size),
                     min_notional=None,
+                    exchange_market_id=product_id,
+                    display_symbol=display_ticker or market_symbol,
+                    aliases=list(dict.fromkeys(aliases)),
+                    asset_precision=asset_precision,
+                    min_order_size=min_order_size,
+                    order_size_step=order_size_step,
+                    max_leverage=max_leverage,
                     raw=product.model_dump(),
                 )
             )
@@ -280,6 +306,14 @@ class EtherealExchangeConnector(ExchangeConnector):
             return Decimal(str(value))
         except Exception:
             return None
+
+    @classmethod
+    def _precision_from_step(cls, value: Any) -> int | None:
+        step = cls._as_decimal(value)
+        if step is None or step <= 0:
+            return None
+        exponent = step.normalize().as_tuple().exponent
+        return 0 if exponent >= 0 else abs(exponent)
 
     @staticmethod
     def _round_down(value: Decimal, step: Decimal | None) -> Decimal:

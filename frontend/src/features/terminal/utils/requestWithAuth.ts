@@ -137,5 +137,8 @@ export const requestWithAuth = async <T,>(
     path: string,
     options: RequestWithAuthOptions = {},
 ): Promise<T> => {
-    return fetchWithAuth<T>(path, options);
+    return fetchWithAuth<T>(path, {
+        ...options,
+        enforceOkResponse: options.enforceOkResponse ?? true,
+    });
 };

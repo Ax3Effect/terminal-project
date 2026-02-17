@@ -5,6 +5,8 @@ import type { TickerRow } from '../data/constants';
 import { useFundingData } from '@/features/funding/hooks/useFundingData';
 import { useExchangeConfigs } from './useExchangeConfigs';
 import { fetchWithAuth } from '../utils/requestWithAuth';
+import type { ExchangeMarket, ExchangeMarketsResponse } from '../types/market';
+import { getMarketRules } from '../utils/marketMeta';
 
 type MarketStats = {
   dailyVolume?: string;
@@ -25,17 +27,6 @@ type MarketStatsResponse = {
   data?: MarketStatsItem[];
 };
 
-type ExchangeMarketItem = {
-  symbol: string;
-  base_asset?: string;
-  quote_asset?: string;
-  raw?: Record<string, unknown>;
-};
-
-type ExchangeMarketsResponse = {
-  items: ExchangeMarketItem[];
-};
-
 const MAX_LEVERAGE: Record<string, number> = {
   'BTC': 50, 'ETH': 50, 'SOL': 20, 'DOGE': 20, 'XRP': 20,
   'ADA': 20, 'AVAX': 20, 'DOT': 20, 'LINK': 20, 'UNI': 20,
@@ -49,32 +40,8 @@ const MAX_LEVERAGE: Record<string, number> = {
   'COMP': 10, 'SNX': 10,
 };
 
-const parseLeverage = (value: unknown): number | null => {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-  return null;
-};
-
-const marketMaxLeverage = (market: ExchangeMarketItem | undefined): number | null => {
-  if (!market?.raw) return null;
-  const raw = market.raw;
-  const trading =
-    (raw.trading_config as Record<string, unknown> | undefined) ||
-    (raw.tradingConfig as Record<string, unknown> | undefined) ||
-    {};
-  const candidate =
-    parseLeverage(raw.max_leverage) ??
-    parseLeverage(raw.maxLeverage) ??
-    parseLeverage(raw.maxLeverageInitial) ??
-    parseLeverage(trading.max_leverage) ??
-    parseLeverage(trading.maxLeverage);
-  return candidate;
-};
+const marketMaxLeverage = (market: ExchangeMarket | undefined): number | null =>
+  market ? getMarketRules(market).maxLeverage : null;
 
 const toNumber = (value: string | number | undefined): number => {
   if (value === undefined) return 0;

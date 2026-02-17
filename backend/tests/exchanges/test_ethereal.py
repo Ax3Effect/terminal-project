@@ -109,3 +109,41 @@ def test_place_order_market_stop_passes_stop_fields_to_prepare_order() -> None:
     assert call["reduce_only"] is True
     assert placed.id == "eth-order-1"
     assert placed.order_type == OrderType.MARKET
+
+
+def test_precision_from_step_derives_expected_scale() -> None:
+    assert EtherealExchangeConnector._precision_from_step("1") == 0
+    assert EtherealExchangeConnector._precision_from_step("0.0100") == 2
+    assert EtherealExchangeConnector._precision_from_step(Decimal("0.00001")) == 5
+    assert EtherealExchangeConnector._precision_from_step(None) is None
+    assert EtherealExchangeConnector._precision_from_step("0") is None
+
+
+def test_load_markets_sets_asset_precision_from_lot_size() -> None:
+    connector, _ = _connector_with_fake_client()
+    product = SimpleNamespace(
+        id="prod-1",
+        ticker="BTCUSD",
+        display_ticker="BTC-USD",
+        base_token_name="BTC",
+        quote_token_name="USDE",
+        tick_size="1",
+        lot_size="0.00001",
+        min_quantity="0.00008",
+        max_leverage="20",
+        model_dump=lambda: {"id": "prod-1"},
+    )
+
+    async def _fake_load_products() -> list[object]:
+        return [product]
+
+    connector._load_products = _fake_load_products  # type: ignore[method-assign]
+
+    markets = asyncio.run(connector._load_markets())
+
+    assert len(markets) == 1
+    market = markets[0]
+    assert market.symbol == "BTC-USD"
+    # USDE is normalized to USD display quote.
+    assert market.quote_asset == "USD"
+    assert market.asset_precision == 5

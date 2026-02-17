@@ -711,8 +711,10 @@ class MarketDataBroker:
             mapping: dict[str, str] = {}
             for market in markets or []:
                 try:
-                    raw = market.raw or {}
-                    product_id = raw.get("id")
+                    product_id = market.exchange_market_id
+                    if not product_id:
+                        raw = market.raw or {}
+                        product_id = raw.get("id")
                     if product_id:
                         mapping[str(market.symbol)] = str(product_id)
                 except Exception:

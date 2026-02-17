@@ -133,14 +133,22 @@ class ExtendedExchangeConnector(ExchangeConnector):
         response = await self._client.markets_info.get_markets()
         markets: list[Market] = []
         for market in response.data or []:
+            trading_config = getattr(market, "trading_config", None)
             markets.append(
                 Market(
                     symbol=market.name,
                     base_asset=market.asset_name,
                     quote_asset=market.collateral_asset_name,
-                    tick_size=market.trading_config.min_price_change,
-                    lot_size=market.trading_config.min_order_size_change,
+                    tick_size=getattr(trading_config, "min_price_change", None),
+                    lot_size=getattr(trading_config, "min_order_size_change", None),
                     min_notional=None,
+                    exchange_market_id=market.name,
+                    display_symbol=market.name,
+                    aliases=[market.name],
+                    asset_precision=getattr(market, "asset_precision", None),
+                    min_order_size=getattr(trading_config, "min_order_size", None),
+                    order_size_step=getattr(trading_config, "min_order_size_change", None),
+                    max_leverage=getattr(trading_config, "max_leverage", None),
                     raw=market.model_dump(),
                 )
             )
@@ -957,17 +965,25 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     if market_info is not None:
                         self._market_info_by_symbol[order.market] = market_info
             if market_info:
-                raw = market_info.raw or {}
-                trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
-                min_size = self._as_decimal(
-                    trading.get("min_order_size") or trading.get("minOrderSize")
-                )
-                step = self._as_decimal(
-                    trading.get("min_order_size_change")
-                    or trading.get("minOrderSizeChange")
-                )
-                precision_val = raw.get("asset_precision", raw.get("assetPrecision"))
-                precision = int(precision_val) if precision_val is not None else None
+                min_size = market_info.min_order_size
+                step = market_info.order_size_step or market_info.lot_size
+                precision = market_info.asset_precision
+
+                if min_size is None or step is None or precision is None:
+                    raw = market_info.raw or {}
+                    trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
+                    if min_size is None:
+                        min_size = self._as_decimal(
+                            trading.get("min_order_size") or trading.get("minOrderSize")
+                        )
+                    if step is None:
+                        step = self._as_decimal(
+                            trading.get("min_order_size_change")
+                            or trading.get("minOrderSizeChange")
+                        )
+                    if precision is None:
+                        precision_val = raw.get("asset_precision", raw.get("assetPrecision"))
+                        precision = int(precision_val) if precision_val is not None else None
                 normalized_size = self._apply_size_rules(
                     size=Decimal(order.size),
                     min_size=min_size,

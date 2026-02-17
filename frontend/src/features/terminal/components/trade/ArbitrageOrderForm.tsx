@@ -9,6 +9,13 @@ import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
+import type { ExchangeMarketsResponse } from '../../types/market';
+import {
+    findMarketBySymbol,
+    getMarketRules,
+    normalizeSymbolKey,
+    parseNumberSafe,
+} from '../../utils/marketMeta';
 
 /* ── Types ── */
 
@@ -45,15 +52,6 @@ interface AccountSnapshot {
 
 type SnapshotError = Error & { snapshot?: AccountSnapshot };
 
-interface MarketInfo {
-    symbol: string;
-    raw?: Record<string, any>;
-}
-
-interface MarketsResponse {
-    items: MarketInfo[];
-}
-
 interface OrderSubmitResponse {
     ok?: boolean;
     reason?: string;
@@ -74,17 +72,6 @@ const toNumber = (value: number | string | null | undefined): number => {
     return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const parseNumberSafe = (value: number | string | null | undefined): number | null => {
-    if (value === undefined || value === null) return null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    const cleaned = value.replace(/[$,]/g, '');
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) ? parsed : null;
-};
-
-const normalizeSymbolKey = (value: string): string =>
-    value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
-
 const formatInput = (val: string) => {
     const clean = val.replace(/[^0-9.]/g, '');
     if (clean === '') return '';
@@ -98,41 +85,16 @@ const formatUsd = (v: number) =>
     `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /* ── Market rules extraction ── */
-function extractMarketRules(marketsData: MarketsResponse | undefined, marketSymbolKey: string, asset: string, quoteAsset: string) {
+function extractMarketRules(marketsData: ExchangeMarketsResponse | undefined, marketSymbolKey: string, asset: string, quoteAsset: string) {
     const items = marketsData?.items || [];
-    const marketBaseQuoteKey = `${asset.toUpperCase()}${quoteAsset}`;
-    const entry =
-        items.find((item) => {
-            const raw = item.raw || {};
-            const candidates = [item.symbol, raw.display_ticker, raw.displayTicker, raw.ticker, raw.product_id, raw.productId];
-            return candidates.some((c) => typeof c === 'string' && normalizeSymbolKey(c) === marketSymbolKey);
-        }) ??
-        items.find((item) => normalizeSymbolKey(item.symbol) === marketBaseQuoteKey) ??
-        items.find((item) => normalizeSymbolKey(item.symbol) === `${asset.toUpperCase()}USD`);
+    const entry = findMarketBySymbol(items, marketSymbolKey, asset, quoteAsset);
     if (!entry) return null;
-    const raw = entry.raw || {};
-    const trading = (raw.trading_config as Record<string, unknown> | undefined) || (raw.tradingConfig as Record<string, unknown> | undefined) || {};
-    const assetPrecision = (raw.asset_precision as number | undefined) ?? (raw.assetPrecision as number | undefined) ?? null;
-    const minOrderSize =
-        (trading.min_order_size as string | number | undefined) ?? (trading.minOrderSize as string | number | undefined) ??
-        (raw.min_order_size as string | number | undefined) ?? (raw.minOrderSize as string | number | undefined) ??
-        (raw.min_quantity as string | number | undefined) ?? (raw.minQuantity as string | number | undefined) ??
-        (trading.min_quantity as string | number | undefined) ?? (trading.minQuantity as string | number | undefined) ?? null;
-    const minOrderSizeChange =
-        (trading.min_order_size_change as string | number | undefined) ?? (trading.minOrderSizeChange as string | number | undefined) ??
-        (raw.min_order_size_change as string | number | undefined) ?? (raw.minOrderSizeChange as string | number | undefined) ??
-        (raw.lot_size as string | number | undefined) ?? (raw.lotSize as string | number | undefined) ??
-        (trading.lot_size as string | number | undefined) ?? (trading.lotSize as string | number | undefined) ?? null;
-    const maxLeverage = parseNumberSafe(
-        (raw.max_leverage as string | number | undefined) ?? (raw.maxLeverage as string | number | undefined) ??
-        (raw.maxLeverageInitial as string | number | undefined) ?? (trading.max_leverage as string | number | undefined) ??
-        (trading.maxLeverage as string | number | undefined) ?? undefined,
-    );
+    const rules = getMarketRules(entry);
     return {
-        assetPrecision: assetPrecision === null ? null : Number(assetPrecision),
-        minOrderSize,
-        minOrderSizeChange,
-        maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
+        assetPrecision: rules.assetPrecision,
+        minOrderSize: rules.minOrderSize,
+        minOrderSizeChange: rules.orderSizeStep,
+        maxLeverage: rules.maxLeverage,
     };
 }
 
@@ -296,13 +258,13 @@ const ArbitrageOrderForm = ({
     });
 
     /* ── Market rules for both exchanges ── */
-    const marketsQueryA = useQuery<MarketsResponse, Error>({
+    const marketsQueryA = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', exchangeA.id],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeA.id}/markets`),
         enabled: Boolean(exchangeA.id),
         staleTime: 60_000,
     });
-    const marketsQueryB = useQuery<MarketsResponse, Error>({
+    const marketsQueryB = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', exchangeB.id],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeB.id}/markets`),
         enabled: Boolean(exchangeB.id),

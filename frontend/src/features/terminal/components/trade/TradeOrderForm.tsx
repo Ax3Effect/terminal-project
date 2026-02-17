@@ -11,6 +11,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Button } from '@/components/ui/button';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
+import type { ExchangeMarketsResponse } from '../../types/market';
+import {
+    findMarketBySymbol,
+    getMarketRules,
+    normalizeSymbolKey,
+    parseNumberSafe,
+} from '../../utils/marketMeta';
 
 interface ScaledPreviewLine {
     id: string;
@@ -47,15 +54,6 @@ interface AccountSnapshot {
 }
 
 type SnapshotError = Error & { snapshot?: AccountSnapshot };
-
-interface MarketInfo {
-    symbol: string;
-    raw?: Record<string, any>;
-}
-
-interface MarketsResponse {
-    items: MarketInfo[];
-}
 
 interface OrderSubmitResponse {
     ok?: boolean;
@@ -225,7 +223,7 @@ const TradeOrderForm = ({
         refetchInterval: exchangeDataProfile.snapshot_poll_interval_ms,
     });
 
-    const marketsQuery = useQuery<MarketsResponse, Error>({
+    const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', activeExchange?.id ?? ''],
         queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange?.id}/markets`),
         enabled: Boolean(activeExchange?.id),
@@ -252,17 +250,6 @@ const TradeOrderForm = ({
         return Number.isFinite(parsed) ? parsed : 0;
     };
 
-    const parseNumberSafe = (value: number | string | null | undefined): number | null => {
-        if (value === undefined || value === null) return null;
-        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-        const cleaned = value.replace(/[$,]/g, '');
-        const parsed = Number(cleaned);
-        return Number.isFinite(parsed) ? parsed : null;
-    };
-
-    const normalizeSymbolKey = (value: string): string =>
-        value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
-
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
     const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
@@ -270,7 +257,6 @@ const TradeOrderForm = ({
     const quoteAsset = (pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'USD';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
     const marketSymbolKey = normalizeSymbolKey(marketSymbol);
-    const marketBaseQuoteKey = `${asset.toUpperCase()}${quoteAsset}`;
     // If no API key is connected, treat available balance as 0.
     const fallbackBalance = selectedCredentialId
         ? parseFloat((activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''))
@@ -296,69 +282,14 @@ const TradeOrderForm = ({
 
     const marketRules = (() => {
         const items = marketsQuery.data?.items || [];
-        const entry =
-            items.find((item) => {
-                const raw = item.raw || {};
-                const candidates = [
-                    item.symbol,
-                    raw.display_ticker,
-                    raw.displayTicker,
-                    raw.ticker,
-                    raw.product_id,
-                    raw.productId,
-                ];
-                return candidates.some(
-                    (candidate) => typeof candidate === 'string' && normalizeSymbolKey(candidate) === marketSymbolKey,
-                );
-            }) ??
-            items.find((item) => normalizeSymbolKey(item.symbol) === marketBaseQuoteKey) ??
-            items.find((item) => normalizeSymbolKey(item.symbol) === `${asset.toUpperCase()}USD`);
+        const entry = findMarketBySymbol(items, marketSymbolKey, asset, quoteAsset);
         if (!entry) return null;
-        const raw = entry.raw || {};
-        const trading =
-            (raw.trading_config as Record<string, unknown> | undefined) ||
-            (raw.tradingConfig as Record<string, unknown> | undefined) ||
-            {};
-        const assetPrecision =
-            (raw.asset_precision as number | undefined) ??
-            (raw.assetPrecision as number | undefined) ??
-            null;
-        const minOrderSize =
-            (trading.min_order_size as string | number | undefined) ??
-            (trading.minOrderSize as string | number | undefined) ??
-            (raw.min_order_size as string | number | undefined) ??
-            (raw.minOrderSize as string | number | undefined) ??
-            // Ethereal exposes minimum trade size as min_quantity.
-            (raw.min_quantity as string | number | undefined) ??
-            (raw.minQuantity as string | number | undefined) ??
-            (trading.min_quantity as string | number | undefined) ??
-            (trading.minQuantity as string | number | undefined) ??
-            null;
-        const minOrderSizeChange =
-            (trading.min_order_size_change as string | number | undefined) ??
-            (trading.minOrderSizeChange as string | number | undefined) ??
-            (raw.min_order_size_change as string | number | undefined) ??
-            (raw.minOrderSizeChange as string | number | undefined) ??
-            // Ethereal tick size for quantity increments.
-            (raw.lot_size as string | number | undefined) ??
-            (raw.lotSize as string | number | undefined) ??
-            (trading.lot_size as string | number | undefined) ??
-            (trading.lotSize as string | number | undefined) ??
-            null;
-        const maxLeverage =
-            parseNumberSafe(
-                (raw.max_leverage as string | number | undefined) ??
-                (raw.maxLeverage as string | number | undefined) ??
-                (raw.maxLeverageInitial as string | number | undefined) ??
-                (trading.max_leverage as string | number | undefined) ??
-                (trading.maxLeverage as string | number | undefined) ??
-                undefined,
-            );
+        const rules = getMarketRules(entry);
         return {
-            assetPrecision: assetPrecision === null ? null : Number(assetPrecision),
-            minOrderSize,
-            minOrderSizeChange,
-            maxLeverage: maxLeverage && maxLeverage > 0 ? maxLeverage : null,
+            assetPrecision: rules.assetPrecision,
+            minOrderSize: rules.minOrderSize,
+            minOrderSizeChange: rules.orderSizeStep,
+            maxLeverage: rules.maxLeverage,
         };
     })();
 
