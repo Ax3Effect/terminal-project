@@ -7,9 +7,18 @@ import type { ArbitragePrice } from '../../hooks/useArbitragePrices';
 
 const RWA_SYMBOLS = ['ONDO', 'MKR', 'PENDLE', 'SNX', 'COMP', 'AAVE'];
 
+const formatVolume = (value: number): string => {
+    if (value <= 0) return '-';
+    const abs = Math.abs(value);
+    if (abs >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
+    if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
+    if (abs >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
+    return `$${value.toFixed(0)}`;
+};
+
 type Category = 'all' | 'favorites' | 'gainers' | 'losers' | 'rwa';
 type SortColumn = 'pair' | 'price' | 'change' | 'volume' | 'funding' | 'oi'
-    | 'priceA' | 'priceB' | 'spread' | 'spreadPct' | 'fundDiff' | 'fundArb';
+    | 'priceA' | 'priceB' | 'spread' | 'spreadPct' | 'fundDiff' | 'fundArb' | 'totalVol';
 
 const FAVORITES_KEY = 'terminal:favorites';
 
@@ -76,6 +85,9 @@ interface ArbitrageData {
     fundArb: number;
     labelA: string;
     labelB: string;
+    volumeA: number;
+    volumeB: number;
+    totalVolume: number;
 }
 
 const MarketSelector = ({
@@ -94,7 +106,7 @@ const MarketSelector = ({
 }: MarketSelectorProps) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [activeCategory, setActiveCategory] = useState<Category>('all');
-    const [sortBy, setSortBy] = useState<SortColumn>(arbitrageMode ? 'spreadPct' : 'oi');
+    const [sortBy, setSortBy] = useState<SortColumn>(arbitrageMode ? 'totalVol' : 'oi');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
     const [fundingPeriod, setFundingPeriod] = useState<'1h' | '8h' | '1d' | '1y'>('1h');
     const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
@@ -118,7 +130,7 @@ const MarketSelector = ({
     // Reset sort column when switching between arb / normal modes
     useEffect(() => {
         if (arbitrageMode) {
-            setSortBy('spreadPct');
+            setSortBy('totalVol');
         } else {
             setSortBy('oi');
         }
@@ -157,6 +169,8 @@ const MarketSelector = ({
         for (const [symbol, prices] of arbitragePrices) {
             const funding = arbitrageFunding?.get(symbol);
             const fundDiffRaw = funding?.diff ?? 0;
+            const volA = prices.volumeA ?? 0;
+            const volB = prices.volumeB ?? 0;
             map.set(symbol, {
                 priceA: prices.priceA,
                 priceB: prices.priceB,
@@ -166,6 +180,9 @@ const MarketSelector = ({
                 fundArb: funding?.arb ?? Math.abs(fundDiffRaw) * 24 * 365,
                 labelA: arbitrageExchanges[0]?.name || 'Exchange A',
                 labelB: arbitrageExchanges[1]?.name || 'Exchange B',
+                volumeA: volA,
+                volumeB: volB,
+                totalVolume: volA + volB,
             });
         }
         return map;
@@ -280,6 +297,10 @@ const MarketSelector = ({
                     aVal = arbDataMap.get(aPair)?.fundArb ?? 0;
                     bVal = arbDataMap.get(bPair)?.fundArb ?? 0;
                     break;
+                case 'totalVol':
+                    aVal = arbDataMap.get(aPair)?.totalVolume ?? 0;
+                    bVal = arbDataMap.get(bPair)?.totalVolume ?? 0;
+                    break;
             }
             return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
         });
@@ -292,7 +313,7 @@ const MarketSelector = ({
     const labelB = arbitrageExchanges[1]?.name || 'Price B';
 
     // Grid class based on mode
-    const gridCols = isArbFunding ? 'grid-cols-7' : isArb ? 'grid-cols-6' : 'grid-cols-7';
+    const gridCols = isArbFunding ? 'grid-cols-8' : isArb ? 'grid-cols-7' : 'grid-cols-7';
 
     return (
         <div className="absolute top-[64px] left-0 w-[800px] bg-background border border-border shadow-2xl z-[70] rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
@@ -338,6 +359,7 @@ const MarketSelector = ({
             {isArbFunding ? (
                 <div className={`grid ${gridCols} px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase`}>
                     <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('totalVol')}>Total Vol</div>
                     <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceA')}>
                         <div>{labelA}</div>
                     </div>
@@ -351,6 +373,7 @@ const MarketSelector = ({
             ) : isArb ? (
                 <div className={`grid ${gridCols} px-4 py-2 bg-popover border-b border-border text-2xs text-muted-foreground uppercase`}>
                     <div className="col-span-2 cursor-pointer hover:text-foreground" onClick={() => handleSort('pair')}>Market</div>
+                    <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('totalVol')}>Total Vol</div>
                     <div className="text-right cursor-pointer hover:text-foreground" onClick={() => handleSort('priceA')}>
                         <div>{labelA}</div>
                     </div>
@@ -437,6 +460,24 @@ const MarketSelector = ({
                                         </span>
                                     )}
                                 </div>
+                                <div className="text-right text-2xs text-muted-foreground tabular-nums relative group/vol">
+                                    {arbData ? formatVolume(arbData.totalVolume) : '-'}
+                                    {arbData && arbData.totalVolume > 0 && (
+                                        <div className="absolute right-0 top-full mt-1 z-[80] hidden group-hover/vol:block bg-popover border border-border rounded-lg px-3 py-2 shadow-xl whitespace-nowrap">
+                                            <div className="text-3xs text-muted-foreground mb-1">Volume breakdown</div>
+                                            <div className="flex flex-col gap-0.5">
+                                                <div className="flex justify-between gap-4 text-2xs">
+                                                    <span className="text-muted-foreground">{arbData.labelA}</span>
+                                                    <span className="text-foreground tabular-nums">{formatVolume(arbData.volumeA)}</span>
+                                                </div>
+                                                <div className="flex justify-between gap-4 text-2xs">
+                                                    <span className="text-muted-foreground">{arbData.labelB}</span>
+                                                    <span className="text-foreground tabular-nums">{formatVolume(arbData.volumeB)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">
                                     {arbData ? arbData.priceA.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                                 </div>
@@ -475,6 +516,24 @@ const MarketSelector = ({
                                         <span className="text-3xs font-medium text-muted-foreground bg-input rounded px-1 py-0.5">
                                             {t.leverage}x
                                         </span>
+                                    )}
+                                </div>
+                                <div className="text-right text-2xs text-muted-foreground tabular-nums relative group/vol">
+                                    {arbData ? formatVolume(arbData.totalVolume) : '-'}
+                                    {arbData && arbData.totalVolume > 0 && (
+                                        <div className="absolute right-0 top-full mt-1 z-[80] hidden group-hover/vol:block bg-popover border border-border rounded-lg px-3 py-2 shadow-xl whitespace-nowrap">
+                                            <div className="text-3xs text-muted-foreground mb-1">Volume breakdown</div>
+                                            <div className="flex flex-col gap-0.5">
+                                                <div className="flex justify-between gap-4 text-2xs">
+                                                    <span className="text-muted-foreground">{arbData.labelA}</span>
+                                                    <span className="text-foreground tabular-nums">{formatVolume(arbData.volumeA)}</span>
+                                                </div>
+                                                <div className="flex justify-between gap-4 text-2xs">
+                                                    <span className="text-muted-foreground">{arbData.labelB}</span>
+                                                    <span className="text-foreground tabular-nums">{formatVolume(arbData.volumeB)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
                                 <div className="text-right text-2xs text-foreground tabular-nums">

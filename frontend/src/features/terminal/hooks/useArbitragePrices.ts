@@ -8,6 +8,8 @@ export type ArbitragePrice = {
   priceB: number;
   spread: number;
   spreadPct: number;
+  volumeA: number;
+  volumeB: number;
 };
 
 export const useArbitragePrices = (
@@ -39,14 +41,18 @@ export const useArbitragePrices = (
       // All symbols in parallel — no batching
       const results = await Promise.allSettled(
         commonSymbols.map(async (symbol) => {
-          const [pA, pB] = await Promise.allSettled([
-            ExtendedDatafeed.getMidPrice(exchangeA!, symbol),
-            ExtendedDatafeed.getMidPrice(exchangeB!, symbol),
+          const [tA, tB] = await Promise.allSettled([
+            ExtendedDatafeed.getTicker(exchangeA!, symbol),
+            ExtendedDatafeed.getTicker(exchangeB!, symbol),
           ]);
+          const tickerA = tA.status === 'fulfilled' ? tA.value : null;
+          const tickerB = tB.status === 'fulfilled' ? tB.value : null;
           return {
             symbol,
-            priceA: pA.status === 'fulfilled' ? (pA.value ?? 0) : 0,
-            priceB: pB.status === 'fulfilled' ? (pB.value ?? 0) : 0,
+            priceA: tickerA?.midPrice ?? tickerA?.lastPrice ?? 0,
+            priceB: tickerB?.midPrice ?? tickerB?.lastPrice ?? 0,
+            volumeA: tickerA?.volume24h ?? 0,
+            volumeB: tickerB?.volume24h ?? 0,
           };
         }),
       );
@@ -54,7 +60,7 @@ export const useArbitragePrices = (
       let failedCount = 0;
       for (const result of results) {
         if (result.status === 'fulfilled') {
-          const { symbol, priceA, priceB } = result.value;
+          const { symbol, priceA, priceB, volumeA, volumeB } = result.value;
           if (priceA <= 0 || priceB <= 0) {
             failedCount++;
             continue;
@@ -62,7 +68,7 @@ export const useArbitragePrices = (
           const spread = priceB - priceA;
           const spreadPct = priceA > 0 ? (spread / priceA) * 100 : 0;
           const pairKey = symbol.replace('-', '/');
-          map.set(pairKey, { priceA, priceB, spread, spreadPct });
+          map.set(pairKey, { priceA, priceB, spread, spreadPct, volumeA, volumeB });
         } else {
           failedCount++;
         }

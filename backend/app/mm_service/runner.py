@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from app.mm_service.strategies.avellaneda import AvellanedaStoikovConfig, run_avellaneda_strategy
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
+from app.mm_service.strategies.hedged_mm import HedgedMMConfig, run_hedged_mm_strategy
 from app.exchanges.service import ExchangeService
 from app.models import (
     BotRun,
@@ -245,6 +246,31 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
     )
 
 
+def _build_hedged_mm_config(config: dict[str, Any]) -> HedgedMMConfig | None:
+    market_a = config.get("market_a")
+    market_b = config.get("market_b")
+    target_volume = _to_decimal(config.get("target_volume_notional"))
+    target_oi = _to_decimal(config.get("target_oi_notional"))
+    session_hours = config.get("session_hours")
+    if not market_a or not market_b or not target_volume or not target_oi or not session_hours:
+        return None
+    return HedgedMMConfig(
+        market_a=str(market_a),
+        market_b=str(market_b),
+        target_volume_notional=target_volume,
+        target_oi_notional=target_oi,
+        session_hours=float(session_hours),
+        order_size=_to_decimal(config.get("order_size")),
+        min_order_size=_to_decimal(config.get("min_order_size")),
+        tick_size=_to_decimal(config.get("tick_size")) or Decimal("0.1"),
+        margin=_to_decimal(config.get("margin")),
+        stop_loss_pct=float(config.get("stop_loss_pct", 75)),
+        buildup_side=str(config.get("buildup_side", "buy")),
+        cooldown_seconds=float(config.get("cooldown_seconds", 2)),
+        unwind_timeout=float(config.get("unwind_timeout", 60)),
+    )
+
+
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         await _update_bot_status(bot_run_id, BotStatus.RUNNING)
@@ -278,44 +304,50 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 .first()
                 is not None
             )
+            strategy_config = strategy.config or {}
+            dry_run = bool(strategy_config.get("dry_run", False))
+            strategy_type = (strategy.strategy_type or "grid").lower()
             exchange = session.get(Exchange, strategy.exchange_id)
             if not exchange:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
                 return
-            credential_statement = (
-                select(ExchangeCredential)
-                .where(ExchangeCredential.user_id == strategy.user_id)
-                .where(ExchangeCredential.exchange_id == exchange.id)
-            )
-            if strategy.credential_id:
-                credential_statement = credential_statement.where(
-                    ExchangeCredential.id == strategy.credential_id
+            credential: ExchangeCredential | None = None
+            requires_strategy_credential = not (strategy_type == "hedged_mm" and has_legs)
+            if requires_strategy_credential:
+                credential_statement = (
+                    select(ExchangeCredential)
+                    .where(ExchangeCredential.user_id == strategy.user_id)
+                    .where(ExchangeCredential.exchange_id == exchange.id)
                 )
-            credential = session.exec(credential_statement).first()
-            if not credential:
-                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
-                return
-            strategy_config = strategy.config or {}
-            dry_run = bool(strategy_config.get("dry_run", False))
-            strategy_type = (strategy.strategy_type or "grid").lower()
+                if strategy.credential_id:
+                    credential_statement = credential_statement.where(
+                        ExchangeCredential.id == strategy.credential_id
+                    )
+                credential = session.exec(credential_statement).first()
+                if not credential:
+                    await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                    return
 
         if dry_run:
             await _heartbeat_loop(bot_run_id, stop_event)
             return
 
-        if has_legs:
+        if strategy_type == "hedged_mm" and has_legs:
+            await _run_hedged_mm(
+                bot_run_id, stop_event, exchange_service, strategy, strategy_config
+            )
+        elif has_legs:
             await _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
             return
-
-        if strategy_type not in {"grid", "avellaneda"}:
+        elif strategy_type == "hedged_mm":
             await _update_bot_status(
-                bot_run_id,
-                BotStatus.ERROR,
-                f"Strategy not implemented: {strategy_type}",
+                bot_run_id, BotStatus.ERROR, "hedged_mm requires strategy legs"
             )
             return
-
-        if strategy_type == "avellaneda":
+        elif strategy_type == "avellaneda":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
             as_config = _build_avellaneda_config(strategy_config)
             if as_config is None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
@@ -329,8 +361,6 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                         connector,
                         as_config,
                         stop_event=stop_event,
-                        # NOTE: on_state is a sync callback from the strategy hot loop.
-                        # Queue/debounce DB writes to avoid unbounded background tasks.
                         on_state=lambda state: _queue_runtime_state_update(
                             bot_run_id, state
                         ),
@@ -341,7 +371,10 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             finally:
                 stop_event.set()
                 heartbeat_task.cancel()
-        else:
+        elif strategy_type == "grid":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
             mm_config = _build_mm_config(strategy_config)
             if mm_config is None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
@@ -355,8 +388,6 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                         connector,
                         mm_config,
                         stop_event=stop_event,
-                        # NOTE: on_state is a sync callback from the strategy hot loop.
-                        # Queue/debounce DB writes to avoid unbounded background tasks.
                         on_state=lambda state: _queue_runtime_state_update(
                             bot_run_id, state
                         ),
@@ -367,10 +398,106 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             finally:
                 stop_event.set()
                 heartbeat_task.cancel()
+        else:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                f"Strategy not implemented: {strategy_type}",
+            )
+            return
 
         await _update_bot_status(bot_run_id, BotStatus.STOPPED)
     finally:
         await _drain_runtime_state_updates(bot_run_id)
+
+
+async def _run_hedged_mm(
+    bot_run_id: uuid.UUID,
+    stop_event: asyncio.Event,
+    exchange_service: ExchangeService,
+    strategy: Strategy,
+    strategy_config: dict[str, Any],
+) -> None:
+    """Resolve legs and run hedged MM strategy with two connectors."""
+    # Resolve legs from DB
+    with Session(engine) as session:
+        legs = list(
+            session.exec(
+                select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id)
+            )
+        )
+        maker_leg = next((l for l in legs if l.role == "maker"), None)
+        taker_leg = next((l for l in legs if l.role == "taker"), None)
+        if not maker_leg or not taker_leg:
+            await _update_bot_status(
+                bot_run_id, BotStatus.ERROR, "hedged_mm needs maker and taker legs"
+            )
+            return
+        if not maker_leg.credential_id or not taker_leg.credential_id:
+            await _update_bot_status(
+                bot_run_id, BotStatus.ERROR, "hedged_mm legs missing credentials"
+            )
+            return
+        if maker_leg.credential_id == taker_leg.credential_id:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                "hedged_mm maker and taker credentials must differ",
+            )
+            return
+        maker_market = str(maker_leg.market or "").strip()
+        taker_market = str(taker_leg.market or "").strip()
+        if not maker_market or not taker_market:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                "hedged_mm legs missing markets",
+            )
+            return
+
+        maker_cred = session.get(ExchangeCredential, maker_leg.credential_id)
+        taker_cred = session.get(ExchangeCredential, taker_leg.credential_id)
+        maker_exchange = session.get(Exchange, maker_leg.exchange_id)
+        taker_exchange = session.get(Exchange, taker_leg.exchange_id)
+
+    if not maker_cred or not taker_cred or not maker_exchange or not taker_exchange:
+        await _update_bot_status(
+            bot_run_id, BotStatus.ERROR, "hedged_mm credentials or exchanges not found"
+        )
+        return
+
+    # Legs are the source of truth for leg exchange/market routing.
+    runtime_config = dict(strategy_config)
+    runtime_config["market_a"] = maker_market
+    runtime_config["market_b"] = taker_market
+    hmm_config = _build_hedged_mm_config(runtime_config)
+    if hmm_config is None:
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid hedged_mm config")
+        return
+
+    heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+    try:
+        async with exchange_service.connector_for_credential(
+            maker_exchange.slug, maker_cred
+        ) as connector_a, exchange_service.connector_for_credential(
+            taker_exchange.slug, taker_cred
+        ) as connector_b:
+            await run_hedged_mm_strategy(
+                connector_a,
+                connector_b,
+                hmm_config,
+                stop_event=stop_event,
+                on_state=lambda state: _queue_runtime_state_update(
+                    bot_run_id, state
+                ),
+            )
+    except Exception as exc:  # pragma: no cover - runtime guard
+        logger.error("hedged_mm error: %s", exc, exc_info=True)
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+        return
+    finally:
+        stop_event.set()
+        heartbeat_task.cancel()
 
 
 async def start_run(bot_run_id: uuid.UUID) -> None:

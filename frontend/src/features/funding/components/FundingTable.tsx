@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
-import { RefreshCw, Info, ChevronUp, ChevronDown } from 'lucide-react';
+import { RefreshCw, Info, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -162,17 +163,23 @@ const FundingTable = ({
                     </span>
                 </div>
                 <div className="flex items-center gap-2">
-                    <div className="flex bg-card border border-border rounded-lg p-0.5">
-                        {PERIODS.map(period => (
-                            <button
-                                key={period}
-                                onClick={() => setSelectedPeriod(period)}
-                                className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${selectedPeriod === period ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                            >
-                                {period.toUpperCase()}
-                            </button>
-                        ))}
-                    </div>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-0.5">
+                                {PERIODS.map(period => (
+                                    <button
+                                        key={period}
+                                        onClick={() => setSelectedPeriod(period)}
+                                        className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${selectedPeriod === period ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                    >
+                                        {period.toUpperCase()}
+                                    </button>
+                                ))}
+                                <HelpCircle className="w-3 h-3 text-muted-foreground ml-0.5 mr-1" />
+                            </div>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">APR display period</TooltipContent>
+                    </Tooltip>
                     <Button
                         variant="ghost"
                         onClick={onRefresh}
@@ -194,17 +201,23 @@ const FundingTable = ({
                     </label>
 
                     {backtestEnabled && (
-                        <div className="flex bg-card border border-border rounded-lg p-0.5">
-                            {BACKTEST_PERIODS.map(p => (
-                                <button
-                                    key={p}
-                                    onClick={() => setBacktestPeriod(p)}
-                                    className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${backtestPeriod === p ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                                >
-                                    {p.toUpperCase()}
-                                </button>
-                            ))}
-                        </div>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <div className="flex items-center gap-1 bg-card border border-border rounded-lg p-0.5">
+                                    {BACKTEST_PERIODS.map(p => (
+                                        <button
+                                            key={p}
+                                            onClick={() => setBacktestPeriod(p)}
+                                            className={`px-1.5 py-0.5 text-2xs font-bold rounded-md transition-colors ${backtestPeriod === p ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                        >
+                                            {p.toUpperCase()}
+                                        </button>
+                                    ))}
+                                    <HelpCircle className="w-3 h-3 text-muted-foreground ml-0.5 mr-1" />
+                                </div>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">Backtest data period</TooltipContent>
+                        </Tooltip>
                     )}
                 </div>
             </div>

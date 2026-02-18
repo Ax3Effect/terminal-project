@@ -11,6 +11,7 @@ class ExchangeCapabilitySeed(TypedDict):
     supports_ws: bool
     supports_ws_orders: bool
     supports_ws_trades: bool
+    supports_ws_account: bool
     supports_subaccounts: bool
     supports_activity_points: bool
 
@@ -92,6 +93,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "supports_ws": True,
             "supports_ws_orders": True,
             "supports_ws_trades": True,
+            "supports_ws_account": True,
             "supports_subaccounts": False,
             "supports_activity_points": False,
         },
@@ -158,7 +160,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
-        "strategy_types": ["grid", "avellaneda", "funding_arbitrage"],
+        "strategy_types": ["grid", "avellaneda", "funding_arbitrage", "hedged_mm"],
     },
     {
         "slug": "variational-omni",
@@ -180,6 +182,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "supports_ws": True,
             "supports_ws_orders": False,
             "supports_ws_trades": False,
+            "supports_ws_account": False,
             "supports_subaccounts": False,
             "supports_activity_points": False,
         },
@@ -219,7 +222,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
-        "strategy_types": ["grid", "funding_arbitrage"],
+        "strategy_types": ["grid", "funding_arbitrage", "hedged_mm"],
     },
     {
         "slug": "ethereal",
@@ -236,6 +239,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "supports_ws": False,
             "supports_ws_orders": False,
             "supports_ws_trades": False,
+            "supports_ws_account": True,
             "supports_subaccounts": True,
             "supports_activity_points": False,
         },

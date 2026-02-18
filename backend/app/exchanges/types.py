@@ -116,6 +116,7 @@ class ExchangeCapabilities(BaseModel):
     supports_ws: bool = False
     supports_ws_orders: bool = False
     supports_ws_trades: bool = False
+    supports_ws_account: bool = False
     supports_subaccounts: bool = False
     supports_activity_points: bool = False
 

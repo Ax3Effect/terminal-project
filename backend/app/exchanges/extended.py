@@ -113,6 +113,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
             supports_ws=True,
             supports_ws_orders=True,
             supports_ws_trades=True,
+            supports_ws_account=True,
             supports_subaccounts=False,
             supports_activity_points=False,
         )

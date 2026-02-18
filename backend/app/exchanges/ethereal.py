@@ -18,7 +18,12 @@ from app.exchanges.exceptions import (
     NetworkError,
     OrderRejected,
 )
+import logging
+
+import socketio
+
 from app.exchanges.types import (
+    AccountStreamUpdate,
     Balance,
     EtherealExchangeCredentials,
     ExchangeCapabilities,
@@ -41,11 +46,18 @@ from app.exchanges.types import (
     Trade,
 )
 
+logger = logging.getLogger(__name__)
+
 class EtherealExchangeConnector(ExchangeConnector):
     DEFAULT_RPC_URLS = {
         "mainnet": "https://rpc.ethereal.trade/",
         "testnet": "https://rpc.etherealtest.net",
     }
+    WS_URLS = {
+        "mainnet": "https://ws.ethereal.trade",
+        "testnet": "https://ws.etherealtest.net",
+    }
+    WS_NAMESPACE = "/v1/stream"
     MARKET_CACHE_TTL = timedelta(seconds=60)
 
     def __init__(
@@ -167,6 +179,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             supports_batch=False,
             supports_amend=False,
             supports_ws=False,
+            supports_ws_account=True,
             supports_subaccounts=True,
             supports_activity_points=False,
         )
@@ -429,6 +442,139 @@ class EtherealExchangeConnector(ExchangeConnector):
 
     async def subscribe_orders(self, market: str | None = None) -> AsyncIterator[Order]:
         raise NotImplementedError
+
+    async def subscribe_account(
+        self, market: str | None = None
+    ) -> AsyncIterator[AccountStreamUpdate]:
+        """Stream account updates (fills, orders) via Ethereal Socket.IO WS."""
+        subaccount_id, _ = await self._resolve_subaccount()
+
+        product_id: str | None = None
+        if market:
+            product = await self._resolve_product(market)
+            product_id = str(product.id)
+
+        queue: asyncio.Queue[AccountStreamUpdate] = asyncio.Queue()
+        ns = self.WS_NAMESPACE
+        ws_url = self.WS_URLS.get(self._network(), self.WS_URLS["mainnet"])
+
+        sio = socketio.AsyncClient(
+            reconnection=True,
+            reconnection_attempts=0,
+            reconnection_delay=1,
+            reconnection_delay_max=30,
+            logger=False,
+            engineio_logger=False,
+        )
+
+        @sio.on("OrderFill", namespace=ns)
+        async def _on_order_fill(data: Any) -> None:
+            fills_data = data.get("data", []) if isinstance(data, dict) else []
+            fills: list[OrderFill] = []
+            for f in fills_data:
+                fill_product_id = str(f.get("productId", ""))
+                if product_id and fill_product_id != product_id:
+                    continue
+                fill_market = market or ""
+                if not fill_market and fill_product_id:
+                    p = await self._resolve_product_by_id(fill_product_id)
+                    fill_market = (
+                        self._market_symbol_for_product(p) if p else fill_product_id
+                    )
+                fills.append(
+                    OrderFill(
+                        id=str(f.get("id", "")),
+                        order_id=str(f.get("orderId", "")),
+                        market=fill_market,
+                        side=self._side_from_value(f.get("side")),
+                        price=self._as_decimal(f.get("price")) or Decimal("0"),
+                        size=self._as_decimal(f.get("filled")) or Decimal("0"),
+                        fee_paid=self._as_decimal(f.get("feeUsd")),
+                        fee_asset="USD",
+                        timestamp=self._to_datetime_ms(f.get("createdAt")),
+                        raw=f,
+                    )
+                )
+            if fills:
+                await queue.put(AccountStreamUpdate(fills=fills))
+
+        @sio.on("OrderUpdate", namespace=ns)
+        async def _on_order_update(data: Any) -> None:
+            orders_data = data.get("data", []) if isinstance(data, dict) else []
+            orders: list[Order] = []
+            for o in orders_data:
+                order_product_id = str(o.get("productId", ""))
+                if product_id and order_product_id != product_id:
+                    continue
+                order_market = market or ""
+                if not order_market and order_product_id:
+                    p = await self._resolve_product_by_id(order_product_id)
+                    order_market = (
+                        self._market_symbol_for_product(p) if p else order_product_id
+                    )
+                price_val = self._as_decimal(o.get("price"))
+                if price_val is not None and price_val == 0:
+                    price_val = None
+                orders.append(
+                    Order(
+                        id=str(o.get("id", "")),
+                        client_order_id=o.get("clientOrderId"),
+                        market=order_market,
+                        side=self._side_from_value(o.get("side")),
+                        order_type=(
+                            OrderType.MARKET
+                            if str(o.get("type", "")).upper() == "MARKET"
+                            else OrderType.LIMIT
+                        ),
+                        status=self._map_order_status(o.get("status")),
+                        price=price_val,
+                        size=self._as_decimal(o.get("quantity")),
+                        filled_size=self._as_decimal(o.get("filled")),
+                        raw=o,
+                    )
+                )
+            if orders:
+                await queue.put(AccountStreamUpdate(orders=orders))
+
+        @sio.on("exception", namespace=ns)
+        async def _on_exception(data: Any) -> None:
+            logger.warning("Ethereal WS account exception: %s", data)
+
+        try:
+            await asyncio.wait_for(
+                sio.connect(
+                    ws_url,
+                    socketio_path="socket.io",
+                    namespaces=[ns],
+                    transports=["websocket"],
+                    wait=True,
+                    wait_timeout=10,
+                ),
+                timeout=12,
+            )
+            await sio.emit(
+                "subscribe",
+                {"type": "OrderFill", "subaccountId": subaccount_id},
+                namespace=ns,
+            )
+            await sio.emit(
+                "subscribe",
+                {"type": "OrderUpdate", "subaccountId": subaccount_id},
+                namespace=ns,
+            )
+            logger.info("Ethereal WS account stream connected (subaccount=%s)", subaccount_id)
+
+            while sio.connected:
+                try:
+                    update = await asyncio.wait_for(queue.get(), timeout=30.0)
+                    yield update
+                except asyncio.TimeoutError:
+                    continue
+        finally:
+            try:
+                await sio.disconnect()
+            except Exception:
+                pass
 
     async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:
         if self._client is None:

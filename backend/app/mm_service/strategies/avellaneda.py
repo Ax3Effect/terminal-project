@@ -592,17 +592,16 @@ async def _ws_account_feed(
 ) -> None:
     """Background task: stream full account updates (orders, fills, positions).
 
-    Only works with connectors that expose ``subscribe_account`` (Extended).
-    Falls back silently if the method is absent.
+    Only works with connectors that support ``subscribe_account`` (Extended).
+    Falls back silently if the connector lacks WS account support.
     """
-    subscribe_account = getattr(connector, "subscribe_account", None)
-    if subscribe_account is None:
+    if not connector.get_capabilities().supports_ws_account:
         return  # connector doesn't support it — REST path will be used
 
     state.ws_account_active = True
     state.ws_orders_active = True  # account feed includes order events
     try:
-        async for update in subscribe_account(market):
+        async for update in connector.subscribe_account(market):
             if stop_event.is_set():
                 return
             if not state.ws_open_orders_ready:
@@ -736,7 +735,7 @@ async def run_avellaneda_strategy(
 
     if use_ws_orders:
         # Prefer account stream (orders + fills + positions in one WS)
-        if hasattr(connector, "subscribe_account"):
+        if connector.get_capabilities().supports_ws_account:
             ws_tasks.append(asyncio.create_task(
                 _ws_account_feed(connector, config.market, live_state, stop_event)
             ))
