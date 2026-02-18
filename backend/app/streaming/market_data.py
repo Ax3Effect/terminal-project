@@ -12,8 +12,18 @@ from typing import Any
 import websockets
 from fastapi import WebSocket
 
-from app.exchanges.service import ExchangeService
 from app.exchanges.exceptions import MarketNotFoundError
+from app.exchanges.service import ExchangeService
+from app.observability import (
+    dec_market_ws_connected,
+    inc_market_ws_connected,
+    observe_market_staleness,
+    record_market_error,
+    record_market_message,
+    record_market_reconnect,
+    set_market_active_subscribers,
+    set_market_active_topics,
+)
 from app.streaming.ethereal_gateway import EtherealGatewayPublicClient
 
 logger = logging.getLogger("app.streaming.market_data")
@@ -140,6 +150,26 @@ class MarketDataBroker:
         self._ethereal_products_by_symbol: dict[str, str] = {}
         self._ethereal_products_loaded_at: float = 0.0
         self._ethereal_products_lock = asyncio.Lock()
+        self._topic_metric_counts: dict[tuple[str, str], int] = {}
+        set_market_active_subscribers(0)
+
+    def _refresh_activity_metrics_locked(self) -> None:
+        counts: dict[tuple[str, str], int] = {}
+        for topic, state in self._topics.items():
+            if not state.subscribers:
+                continue
+            key = (topic.exchange, topic.channel)
+            counts[key] = counts.get(key, 0) + 1
+
+        for (exchange, channel), count in counts.items():
+            set_market_active_topics(exchange=exchange, channel=channel, count=count)
+
+        stale_keys = set(self._topic_metric_counts) - set(counts)
+        for exchange, channel in stale_keys:
+            set_market_active_topics(exchange=exchange, channel=channel, count=0)
+
+        self._topic_metric_counts = counts
+        set_market_active_subscribers(len(self._ws_topics))
 
     async def subscribe(
         self, websocket: WebSocket, topics: list[MarketTopic]
@@ -170,6 +200,7 @@ class MarketDataBroker:
                     self._run_topic(topic),
                     name=f"market-data:{topic.exchange}:{topic.symbol}:{topic.channel}",
                 )
+            self._refresh_activity_metrics_locked()
 
         return snapshots
 
@@ -198,6 +229,7 @@ class MarketDataBroker:
 
             if not ws_topics:
                 self._ws_topics.pop(websocket, None)
+            self._refresh_activity_metrics_locked()
 
     async def _run_topic(self, topic: MarketTopic) -> None:
         task = asyncio.current_task()
@@ -229,6 +261,11 @@ class MarketDataBroker:
                 except asyncio.CancelledError:
                     raise
                 except MarketNotFoundError as exc:
+                    record_market_error(
+                        exchange=topic.exchange,
+                        channel=topic.channel,
+                        stage="market_not_found",
+                    )
                     # Permanent condition (unsupported symbol on that exchange). Broadcast once then stop
                     # the topic to avoid hammering the exchange and spamming logs.
                     logger.info(
@@ -251,6 +288,11 @@ class MarketDataBroker:
                     )
                     return
                 except Exception as exc:
+                    record_market_error(
+                        exchange=topic.exchange,
+                        channel=topic.channel,
+                        stage="run_topic",
+                    )
                     logger.exception(
                         "Market data stream error for %s:%s:%s",
                         topic.exchange,
@@ -309,6 +351,11 @@ class MarketDataBroker:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                record_market_error(
+                    exchange=topic.exchange,
+                    channel=topic.channel,
+                    stage="ethereal_stream",
+                )
                 logger.exception(
                     "Ethereal WS stream error for %s:%s:%s",
                     topic.exchange,
@@ -326,11 +373,13 @@ class MarketDataBroker:
                         "ts": time.time(),
                     },
                 )
+                record_market_reconnect(exchange=topic.exchange, channel=topic.channel)
 
             await asyncio.sleep(reconnect_delay)
             reconnect_delay = min(reconnect_delay * 2, 5.0)
 
     async def _run_ethereal_session(self, topic: MarketTopic, product_id: str) -> None:
+        inc_market_ws_connected(exchange=topic.exchange, channel=topic.channel)
         queue: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
 
         async def on_update() -> None:
@@ -342,52 +391,55 @@ class MarketDataBroker:
             except asyncio.QueueFull:
                 return
 
-        if topic.channel in {"orderbook", "top_of_book"}:
-            unsubscribe = await self._ethereal_gateway.subscribe_book_depth(
-                product_id, on_update=on_update
-            )
-            try:
-                while True:
-                    async with self._lock:
-                        state = self._topics.get(topic)
-                        if state is None or not state.subscribers:
-                            return
+        try:
+            if topic.channel in {"orderbook", "top_of_book"}:
+                unsubscribe = await self._ethereal_gateway.subscribe_book_depth(
+                    product_id, on_update=on_update
+                )
+                try:
+                    while True:
+                        async with self._lock:
+                            state = self._topics.get(topic)
+                            if state is None or not state.subscribers:
+                                return
 
-                    await queue.get()
-                    if topic.channel == "orderbook":
-                        data = self._ethereal_gateway.build_orderbook_snapshot(
-                            product_id, depth=topic.depth
-                        )
-                    else:
-                        data = self._ethereal_gateway.build_top_of_book_snapshot(product_id)
-                    if data is None:
-                        continue
-                    payload = await self._build_payload(topic, data)
-                    await self._broadcast(topic, payload)
-            finally:
-                await unsubscribe()
-            return
+                        await queue.get()
+                        if topic.channel == "orderbook":
+                            data = self._ethereal_gateway.build_orderbook_snapshot(
+                                product_id, depth=topic.depth
+                            )
+                        else:
+                            data = self._ethereal_gateway.build_top_of_book_snapshot(product_id)
+                        if data is None:
+                            continue
+                        payload = await self._build_payload(topic, data)
+                        await self._broadcast(topic, payload)
+                finally:
+                    await unsubscribe()
+                return
 
-        if topic.channel == "ticker":
-            unsubscribe = await self._ethereal_gateway.subscribe_market_price(
-                product_id, on_update=on_update
-            )
-            try:
-                while True:
-                    async with self._lock:
-                        state = self._topics.get(topic)
-                        if state is None or not state.subscribers:
-                            return
+            if topic.channel == "ticker":
+                unsubscribe = await self._ethereal_gateway.subscribe_market_price(
+                    product_id, on_update=on_update
+                )
+                try:
+                    while True:
+                        async with self._lock:
+                            state = self._topics.get(topic)
+                            if state is None or not state.subscribers:
+                                return
 
-                    await queue.get()
-                    data = self._ethereal_gateway.build_ticker_snapshot(product_id)
-                    if data is None:
-                        continue
-                    payload = await self._build_payload(topic, data)
-                    await self._broadcast(topic, payload)
-            finally:
-                await unsubscribe()
-            return
+                        await queue.get()
+                        data = self._ethereal_gateway.build_ticker_snapshot(product_id)
+                        if data is None:
+                            continue
+                        payload = await self._build_payload(topic, data)
+                        await self._broadcast(topic, payload)
+                finally:
+                    await unsubscribe()
+                return
+        finally:
+            dec_market_ws_connected(exchange=topic.exchange, channel=topic.channel)
 
     @staticmethod
     def _poll_interval(topic: MarketTopic) -> float:
@@ -409,12 +461,18 @@ class MarketDataBroker:
             except asyncio.CancelledError:
                 raise
             except Exception:
+                record_market_error(
+                    exchange=topic.exchange,
+                    channel=topic.channel,
+                    stage="extended_stream",
+                )
                 logger.exception(
                     "Extended orderbook stream error for %s:%s",
                     topic.symbol,
                     topic.channel,
                 )
                 await self._broadcast_snapshot_fallback(topic)
+                record_market_reconnect(exchange=topic.exchange, channel=topic.channel)
 
             await asyncio.sleep(reconnect_delay)
             reconnect_delay = min(reconnect_delay * 2, 5.0)
@@ -437,6 +495,7 @@ class MarketDataBroker:
             ping_interval=20,
             ping_timeout=20,
         ) as ws:
+            inc_market_ws_connected(exchange=topic.exchange, channel=topic.channel)
 
             async def _reader() -> None:
                 nonlocal last_seq, reader_error, need_reconnect, last_market_ts
@@ -506,7 +565,6 @@ class MarketDataBroker:
 
             reader_task = asyncio.create_task(_reader())
             try:
-                last_broadcast = 0.0
                 while True:
                     # Check subscribers before blocking
                     async with self._lock:
@@ -548,6 +606,7 @@ class MarketDataBroker:
                     await reader_task
                 except asyncio.CancelledError:
                     pass
+                dec_market_ws_connected(exchange=topic.exchange, channel=topic.channel)
 
     async def _broadcast_snapshot_fallback(self, topic: MarketTopic) -> None:
         try:
@@ -557,6 +616,11 @@ class MarketDataBroker:
         except asyncio.CancelledError:
             raise
         except Exception:
+            record_market_error(
+                exchange=topic.exchange,
+                channel=topic.channel,
+                stage="snapshot_fallback",
+            )
             logger.exception(
                 "Extended snapshot fallback failed for %s:%s",
                 topic.symbol,
@@ -810,6 +874,13 @@ class MarketDataBroker:
             if topic.channel in {"top_of_book", "orderbook"}:
                 payload["depth"] = topic.depth
             state.latest_payload = payload
+            market_timestamp_raw = data.get("market_timestamp")
+            if isinstance(market_timestamp_raw, int | float):
+                observe_market_staleness(
+                    exchange=topic.exchange,
+                    channel=topic.channel,
+                    market_timestamp=float(market_timestamp_raw),
+                )
             return payload
 
     async def _broadcast(self, topic: MarketTopic, payload: dict[str, Any]) -> None:
@@ -818,6 +889,8 @@ class MarketDataBroker:
             if state is None:
                 return
             subscribers = list(state.subscribers)
+
+        record_market_message(exchange=topic.exchange, channel=topic.channel)
 
         disconnected: list[WebSocket] = []
         for websocket in subscribers:
