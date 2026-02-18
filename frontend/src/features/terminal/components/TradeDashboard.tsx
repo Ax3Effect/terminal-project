@@ -132,6 +132,20 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         try { return localStorage.getItem('cent_arbitrage_mode') === 'true'; } catch { return false; }
     });
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
+    // Check if we have saved arb exchange IDs — used to avoid flashing normal layout while exchanges load
+    const savedArbIdsRef = useRef<string[] | null>(
+        arbitrageMode ? (() => {
+            try {
+                const ids = JSON.parse(localStorage.getItem('cent_arb_exchange_ids') ?? '[]');
+                return Array.isArray(ids) && ids.length >= 2 ? ids as string[] : null;
+            } catch { return null; }
+        })() : null
+    );
+    // Clear the ref once arb exchanges are restored (so the placeholder stops showing)
+    if (savedArbIdsRef.current && arbitrageExchanges.length >= 2) {
+        savedArbIdsRef.current = null;
+    }
+    const arbPendingRestore = arbitrageMode && savedArbIdsRef.current !== null && arbitrageExchanges.length < 2;
     const [fundingMode, setFundingModeRaw] = useState(() => {
         try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
     });
@@ -594,6 +608,11 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     }, [arbitrageMode, arbitrageExchanges, tabs, activeTabId, allCredentials]);
 
     const tradingStream = useTradingStream(effectiveCredId, safeExchange.id);
+
+    // Arbitrage mode is saved but exchanges haven't loaded yet — show empty container to prevent layout flash
+    if (arbPendingRestore) {
+        return <div className="h-full bg-background" />;
+    }
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-background">

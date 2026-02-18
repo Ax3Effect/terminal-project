@@ -271,7 +271,7 @@ class StrategyCreate(SQLModel):
     name: str
     template_key: str | None = None
     strategy_type: (
-        Literal["grid", "avellaneda", "funding_arbitrage"] | None
+        Literal["grid", "avellaneda", "funding_arbitrage", "hedged_mm"] | None
     ) = None
     credential_id: uuid.UUID | None = None
     config: dict[str, Any] = Field(default_factory=dict)
@@ -281,7 +281,7 @@ class StrategyUpdate(SQLModel):
     name: str | None = None
     status: StrategyStatus | None = None
     strategy_type: (
-        Literal["grid", "avellaneda", "funding_arbitrage"] | None
+        Literal["grid", "avellaneda", "funding_arbitrage", "hedged_mm"] | None
     ) = None
     credential_id: uuid.UUID | None = None
     config: dict[str, Any] | None = None

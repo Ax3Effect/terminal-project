@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import AsyncIterator, Iterable
 
 from app.exchanges.types import (
+    AccountStreamUpdate,
     Balance,
     ExchangeCapabilities,
     ExchangeCredentials,
@@ -71,6 +72,18 @@ class ExchangeConnector(ABC):
     @abstractmethod
     async def subscribe_orders(self, market: str | None = None) -> AsyncIterator[Order]:
         raise NotImplementedError
+
+    async def subscribe_account(
+        self, market: str | None = None
+    ) -> AsyncIterator[AccountStreamUpdate]:
+        """Stream account updates (fills, orders, positions) via WebSocket.
+
+        Optional — only connectors with ``supports_ws_account`` implement this.
+        Default raises ``NotImplementedError``.
+        """
+        raise NotImplementedError
+        # Make the type checker happy — this is never reached.
+        yield  # type: ignore[misc]  # pragma: no cover
 
     @abstractmethod
     async def get_recent_trades(self, market: str, limit: int = 20) -> list[Trade]:

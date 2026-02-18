@@ -27,6 +27,8 @@ from app.models import (
     Strategy,
     StrategyCreate,
     StrategyLeg,
+    StrategyLegCreate,
+    StrategyLegPublic,
     StrategyPublic,
     StrategyStatus,
     StrategySummary,
@@ -373,6 +375,26 @@ async def _validate_avellaneda_config(
         )
 
 
+async def _validate_hedged_mm_config(
+    config: dict[str, Any],
+) -> None:
+    market_a = str(config.get("market_a") or "").strip()
+    market_b = str(config.get("market_b") or "").strip()
+    if not market_a or not market_b:
+        raise HTTPException(status_code=400, detail="Missing market_a or market_b")
+
+    target_volume = config.get("target_volume_notional")
+    target_oi = config.get("target_oi_notional")
+    session_hours = config.get("session_hours")
+
+    if not target_volume or _as_decimal(target_volume, "target_volume_notional") <= 0:
+        raise HTTPException(status_code=400, detail="Invalid target_volume_notional")
+    if not target_oi or _as_decimal(target_oi, "target_oi_notional") <= 0:
+        raise HTTPException(status_code=400, detail="Invalid target_oi_notional")
+    if not session_hours or float(session_hours) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid session_hours")
+
+
 async def _validate_strategy_config(
     strategy_type: str,
     exchange_slug: str,
@@ -384,6 +406,8 @@ async def _validate_strategy_config(
         await _validate_grid_config(exchange_slug, credential, config)
     elif normalized_strategy_type == "avellaneda":
         await _validate_avellaneda_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "hedged_mm":
+        await _validate_hedged_mm_config(config)
     else:
         raise HTTPException(
             status_code=400,
@@ -493,7 +517,11 @@ async def list_strategy_summary(
             lifecycle_status = "active"
         elif run and (run.status == BotStatus.ERROR or stale_run):
             lifecycle_status = "error"
-        market = str(strategy.config.get("market") or "")
+        market = str(
+            strategy.config.get("market")
+            or strategy.config.get("market_a")
+            or ""
+        )
         symbol = _market_symbol(market)
         token_value = 0.0
         notional_value = 0.0
@@ -624,6 +652,38 @@ def create_strategy(
     session.commit()
     session.refresh(strategy)
     return strategy
+
+
+@router.post("/{strategy_id}/legs", response_model=StrategyLegPublic)
+def create_strategy_leg(
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    strategy_id: uuid.UUID,
+    leg_in: StrategyLegCreate,
+) -> StrategyLegPublic:
+    strategy = session.get(Strategy, strategy_id)
+    if not strategy or strategy.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    exchange = _get_exchange_by_slug(session, leg_in.exchange_slug)
+    if leg_in.credential_id:
+        credential = session.get(ExchangeCredential, leg_in.credential_id)
+        if (
+            not credential
+            or credential.user_id != current_user.id
+            or credential.exchange_id != exchange.id
+        ):
+            raise HTTPException(status_code=400, detail="Invalid credential")
+    leg = StrategyLeg(
+        strategy_id=strategy.id,
+        exchange_id=exchange.id,
+        credential_id=leg_in.credential_id,
+        market=leg_in.market,
+        role=leg_in.role,
+    )
+    session.add(leg)
+    session.commit()
+    session.refresh(leg)
+    return leg
 
 
 @router.post("/quick-start", response_model=BotRun)
@@ -807,21 +867,26 @@ async def start_strategy(
             strategy.strategy_type, exchange.slug, credential, strategy.config or {}
         )
     if legs:
-        for leg in legs:
-            if not leg.credential_id:
-                continue
-            credential = session.get(ExchangeCredential, leg.credential_id)
-            if not credential:
-                continue
-            exchange = session.get(Exchange, leg.exchange_id)
-            if not exchange:
-                continue
-            leg_config = dict(strategy.config or {})
-            if leg.market:
-                leg_config["market"] = leg.market
-            await _validate_strategy_config(
-                strategy.strategy_type, exchange.slug, credential, leg_config
-            )
+        strategy_type = (strategy.strategy_type or "").strip().lower()
+        if strategy_type == "hedged_mm":
+            # hedged_mm validates at strategy level, not per-leg
+            await _validate_hedged_mm_config(strategy.config or {})
+        else:
+            for leg in legs:
+                if not leg.credential_id:
+                    continue
+                credential = session.get(ExchangeCredential, leg.credential_id)
+                if not credential:
+                    continue
+                exchange = session.get(Exchange, leg.exchange_id)
+                if not exchange:
+                    continue
+                leg_config = dict(strategy.config or {})
+                if leg.market:
+                    leg_config["market"] = leg.market
+                await _validate_strategy_config(
+                    strategy.strategy_type, exchange.slug, credential, leg_config
+                )
     bot_run = BotRun(
         strategy_id=strategy.id,
         status=BotStatus.RUNNING,
