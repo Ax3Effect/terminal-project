@@ -12,22 +12,13 @@ Covers:
 from __future__ import annotations
 
 import asyncio
-import time
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, AsyncIterator, Iterable
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
+from unittest.mock import patch
 
 import pytest
-
-pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture(params=["asyncio"])
-def anyio_backend(request):
-    return request.param
-
 
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.types import (
@@ -54,8 +45,6 @@ from app.exchanges.types import (
 from app.mm_service.runner import _build_hedged_mm_config
 from app.mm_service.strategies.hedged_mm import (
     HedgedMMConfig,
-    _State,
-    _Ticker,
     _adaptive_cooldown,
     _adaptive_fill_timeout,
     _adaptive_size_multiplier,
@@ -64,13 +53,22 @@ from app.mm_service.strategies.hedged_mm import (
     _place_maker,
     _reconcile,
     _snapshot,
-    _urgency,
+    _State,
+    _Ticker,
     _unwind,
+    _urgency,
     _wait_for_fill,
     run_hedged_mm_strategy,
 )
 
 _ZERO = Decimal("0")
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(params=["asyncio"])
+def anyio_backend(request):
+    return request.param
 
 
 # ---------------------------------------------------------------------------
@@ -229,20 +227,20 @@ class MockConnector(ExchangeConnector):
 
 
 def _make_config(**overrides: Any) -> HedgedMMConfig:
-    defaults = dict(
-        market_a="ETH-USD",
-        market_b="ETH-USD",
-        target_volume_notional=Decimal("10000"),
-        target_oi_notional=Decimal("100"),
-        session_hours=1.0,
-        tick_size=Decimal("0.1"),
-        cooldown_seconds=0.01,  # fast for tests
-        fill_poll_interval=0.01,
-        buildup_time_pct=0.05,
-        max_consecutive_errors=3,
-        hedge_max_retries=2,
-        unwind_timeout=0.5,
-    )
+    defaults = {
+        "market_a": "ETH-USD",
+        "market_b": "ETH-USD",
+        "target_volume_notional": Decimal("10000"),
+        "target_oi_notional": Decimal("100"),
+        "session_hours": 1.0,
+        "tick_size": Decimal("0.1"),
+        "cooldown_seconds": 0.01,  # fast for tests
+        "fill_poll_interval": 0.01,
+        "buildup_time_pct": 0.05,
+        "max_consecutive_errors": 3,
+        "hedge_max_retries": 2,
+        "unwind_timeout": 0.5,
+    }
     defaults.update(overrides)
     return HedgedMMConfig(**defaults)
 
@@ -519,7 +517,7 @@ class TestMarginMath:
     def test_total_cost_accumulation(self):
         state = _make_state()
         # Simulate 3 cycles of fills with spread + fees
-        for i in range(3):
+        for _ in range(3):
             state.total_spread_cost += Decimal("1.5")   # $1.50 spread per cycle
             state.total_fees_a += Decimal("0.05")        # maker fee
             state.total_fees_b += Decimal("0.12")        # taker fee
@@ -994,8 +992,8 @@ class TestStrategyLoop:
             timeout=5.0,
         )
         # Should have run unwind and emitted final state
-        if states:
-            assert states[-1]["phase"] == "stopped"
+        assert states
+        assert states[-1]["phase"] == "stopped"
 
     async def test_session_timeout(self):
         """Strategy exits when session time is up."""
@@ -1166,8 +1164,8 @@ class TestStrategyLoop:
         await asyncio.wait_for(run_and_stop(), timeout=10.0)
         # First maker order should be BUY
         maker_orders = [o for o in connector_a.placed_orders if o.order_type == OrderType.POST_ONLY]
-        if maker_orders:
-            assert maker_orders[0].side == OrderSide.BUY
+        assert maker_orders
+        assert maker_orders[0].side == OrderSide.BUY
 
     async def test_buildup_side_sell(self):
         """Short mode: sells on maker, buys on taker."""
@@ -1190,8 +1188,8 @@ class TestStrategyLoop:
             timeout=10.0,
         )
         maker_orders = [o for o in connector_a.placed_orders if o.order_type == OrderType.POST_ONLY]
-        if maker_orders:
-            assert maker_orders[0].side == OrderSide.SELL
+        assert maker_orders
+        assert maker_orders[0].side == OrderSide.SELL
 
     async def test_unwind_closes_positions(self):
         """Unwind should try to close both A and B positions."""
@@ -1219,10 +1217,8 @@ class TestStrategyLoop:
         assert "__all__" in connector_a.cancelled_ids
         # B should get a market close
         b_orders = connector_b.placed_orders
-        if b_orders:
-            close_b = [o for o in b_orders if o.reduce_only]
-            # At minimum, the unwind tries to close B
-            assert len(close_b) >= 0  # May or may not depending on position state
+        close_b = [o for o in b_orders if o.reduce_only]
+        assert close_b
 
     async def test_no_fill_increments_no_fills_counter(self):
         """When no fills arrive, consecutive_no_fills should increment."""
@@ -1242,9 +1238,9 @@ class TestStrategyLoop:
             timeout=10.0,
         )
         # At least some cycles should have no_fills > 0
-        if states:
-            no_fills_values = [int(s.get("no_fills", 0)) for s in states]
-            assert max(no_fills_values) > 0
+        assert states
+        no_fills_values = [int(s.get("no_fills", 0)) for s in states]
+        assert max(no_fills_values) > 0
 
     async def test_state_callback_receives_all_fields(self):
         """on_state callback receives a dict with all expected fields."""
@@ -1506,8 +1502,8 @@ class TestUnwind:
         )
         # A close should be BUY (closing short)
         maker_close = [o for o in connector_a.placed_orders if o.order_type in (OrderType.POST_ONLY, OrderType.MARKET)]
-        if maker_close:
-            assert maker_close[0].side == OrderSide.BUY
+        assert maker_close
+        assert maker_close[0].side == OrderSide.BUY
 
 
 # ---------------------------------------------------------------------------
@@ -1606,9 +1602,7 @@ class TestMarginStopE2E:
         assert limit == Decimal("15")
 
         state = _make_state()
-        cost_per_cycle = Decimal("1.35")
-
-        for i in range(12):
+        for _ in range(12):
             state.total_spread_cost += Decimal("1.0")
             state.total_fees_a += Decimal("0.10")
             state.total_fees_b += Decimal("0.25")
@@ -1619,7 +1613,7 @@ class TestMarginStopE2E:
 
         # Verify at 11 cycles it wouldn't have stopped
         state2 = _make_state()
-        for i in range(11):
+        for _ in range(11):
             state2.total_spread_cost += Decimal("1.0")
             state2.total_fees_a += Decimal("0.10")
             state2.total_fees_b += Decimal("0.25")
