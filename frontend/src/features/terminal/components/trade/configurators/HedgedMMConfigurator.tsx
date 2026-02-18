@@ -206,6 +206,7 @@ const HedgedMMConfigurator = ({
     }, [credentials]);
 
     const isValid =
+        makerCredentialId !== takerCredentialId &&
         makerCredentialId &&
         takerCredentialId &&
         targetVolumeNum > 0 &&
@@ -215,6 +216,10 @@ const HedgedMMConfigurator = ({
 
     const handleDeploy = async () => {
         if (!isValid) return;
+        if (makerCredentialId === takerCredentialId) {
+            setError('Maker and taker credentials must differ');
+            return;
+        }
         setIsDeploying(true);
         setError(null);
 

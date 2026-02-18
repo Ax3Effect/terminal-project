@@ -378,10 +378,12 @@ async def _validate_avellaneda_config(
 async def _validate_hedged_mm_config(
     config: dict[str, Any],
 ) -> None:
-    market_a = str(config.get("market_a") or "").strip()
-    market_b = str(config.get("market_b") or "").strip()
-    if not market_a or not market_b:
-        raise HTTPException(status_code=400, detail="Missing market_a or market_b")
+    market_a = config.get("market_a")
+    market_b = config.get("market_b")
+    if market_a is not None and not str(market_a).strip():
+        raise HTTPException(status_code=400, detail="Invalid market_a")
+    if market_b is not None and not str(market_b).strip():
+        raise HTTPException(status_code=400, detail="Invalid market_b")
 
     target_volume = config.get("target_volume_notional")
     target_oi = config.get("target_oi_notional")
@@ -391,8 +393,84 @@ async def _validate_hedged_mm_config(
         raise HTTPException(status_code=400, detail="Invalid target_volume_notional")
     if not target_oi or _as_decimal(target_oi, "target_oi_notional") <= 0:
         raise HTTPException(status_code=400, detail="Invalid target_oi_notional")
-    if not session_hours or float(session_hours) <= 0:
+    try:
+        session_hours_value = float(session_hours)
+    except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid session_hours")
+    if session_hours_value <= 0:
+        raise HTTPException(status_code=400, detail="Invalid session_hours")
+
+    order_size = config.get("order_size")
+    if order_size is not None and _as_decimal(order_size, "order_size") <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    min_order_size = config.get("min_order_size")
+    if min_order_size is not None and _as_decimal(min_order_size, "min_order_size") <= 0:
+        raise HTTPException(status_code=400, detail="Invalid min_order_size")
+
+    margin = config.get("margin")
+    if margin is not None and _as_decimal(margin, "margin") <= 0:
+        raise HTTPException(status_code=400, detail="Invalid margin")
+
+    try:
+        cooldown_seconds = float(config.get("cooldown_seconds", 2))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid cooldown_seconds")
+    if cooldown_seconds < 0.1:
+        raise HTTPException(
+            status_code=400, detail="cooldown_seconds must be >= 0.1"
+        )
+
+    try:
+        unwind_timeout = float(config.get("unwind_timeout", 60))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid unwind_timeout")
+    if unwind_timeout < 1:
+        raise HTTPException(status_code=400, detail="unwind_timeout must be >= 1")
+
+    try:
+        stop_loss_pct = float(config.get("stop_loss_pct", 75))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid stop_loss_pct")
+    if stop_loss_pct <= 0 or stop_loss_pct > 100:
+        raise HTTPException(
+            status_code=400, detail="stop_loss_pct must be between 0 and 100"
+        )
+
+    buildup_side = str(config.get("buildup_side", "buy")).strip().lower()
+    if buildup_side not in {"buy", "sell"}:
+        raise HTTPException(
+            status_code=400, detail="buildup_side must be either 'buy' or 'sell'"
+        )
+
+
+async def _validate_leg_market_exists(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    market: str | None,
+    role: str,
+) -> None:
+    market_name = str(market or "").strip()
+    if not market_name:
+        raise HTTPException(status_code=400, detail=f"Missing {role} market")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market_name)), None
+    )
+    if market_info is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{role} market not found on {exchange_slug}",
+        )
 
 
 async def _validate_strategy_config(
@@ -869,8 +947,48 @@ async def start_strategy(
     if legs:
         strategy_type = (strategy.strategy_type or "").strip().lower()
         if strategy_type == "hedged_mm":
+            maker_leg = next((leg for leg in legs if leg.role == "maker"), None)
+            taker_leg = next((leg for leg in legs if leg.role == "taker"), None)
+            if not maker_leg or not taker_leg:
+                raise HTTPException(
+                    status_code=400,
+                    detail="hedged_mm requires maker and taker legs",
+                )
+            if maker_leg.credential_id == taker_leg.credential_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="hedged_mm maker and taker credentials must differ",
+                )
+            maker_credential = (
+                session.get(ExchangeCredential, maker_leg.credential_id)
+                if maker_leg.credential_id
+                else None
+            )
+            taker_credential = (
+                session.get(ExchangeCredential, taker_leg.credential_id)
+                if taker_leg.credential_id
+                else None
+            )
+            maker_exchange = session.get(Exchange, maker_leg.exchange_id)
+            taker_exchange = session.get(Exchange, taker_leg.exchange_id)
+            if (
+                maker_credential is None
+                or taker_credential is None
+                or maker_exchange is None
+                or taker_exchange is None
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="hedged_mm credentials or exchanges not found",
+                )
             # hedged_mm validates at strategy level, not per-leg
             await _validate_hedged_mm_config(strategy.config or {})
+            await _validate_leg_market_exists(
+                maker_exchange.slug, maker_credential, maker_leg.market, "maker"
+            )
+            await _validate_leg_market_exists(
+                taker_exchange.slug, taker_credential, taker_leg.market, "taker"
+            )
         else:
             for leg in legs:
                 if not leg.credential_id:

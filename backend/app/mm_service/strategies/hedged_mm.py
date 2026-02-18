@@ -99,9 +99,12 @@ class _State:
     total_fees_b: Decimal = _ZERO        # cumulative taker fees
     last_fill_price_a: Decimal = _ZERO
     # WebSocket fill stream
-    fill_queue: asyncio.Queue[OrderFill] = field(default_factory=asyncio.Queue)
+    fill_queue: asyncio.Queue[OrderFill | tuple[str, str]] = field(
+        default_factory=asyncio.Queue
+    )
     ws_active: bool = False
     pending_order_id: str | None = None
+    tracked_order_ids_a: set[str] = field(default_factory=set)
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +408,8 @@ async def _ws_fill_listener(
             for fill in update.fills:
                 if fill.id in state.seen_fill_ids_a:
                     continue
+                if fill.order_id not in state.tracked_order_ids_a:
+                    continue
 
                 state.seen_fill_ids_a.add(fill.id)
                 sign = fill.size if fill.side == OrderSide.BUY else -fill.size
@@ -422,14 +427,12 @@ async def _ws_fill_listener(
 
             # Track order cancellations/rejections so main loop can stop waiting
             for order in update.orders:
-                if (
-                    state.pending_order_id
-                    and order.id == state.pending_order_id
-                    and order.status not in (OrderStatus.OPEN, OrderStatus.PARTIAL)
-                ):
-                    # Order is terminal (filled/cancelled/rejected) —
-                    # push a sentinel None so _wait_for_fill_ws unblocks
-                    await state.fill_queue.put(None)  # type: ignore[arg-type]
+                if order.status not in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                    state.tracked_order_ids_a.discard(order.id)
+                    if state.pending_order_id and order.id == state.pending_order_id:
+                        # Order is terminal (filled/cancelled/rejected) —
+                        # push an order-bound sentinel so stale events are ignored.
+                        await state.fill_queue.put(("terminal", order.id))
 
     except asyncio.CancelledError:
         return
@@ -449,13 +452,6 @@ async def _wait_for_fill_ws(
     filled = _ZERO
     deadline = time.monotonic() + timeout
 
-    # Drain stale items left from previous cycles
-    while True:
-        try:
-            state.fill_queue.get_nowait()
-        except asyncio.QueueEmpty:
-            break
-
     state.pending_order_id = order_id
 
     try:
@@ -471,20 +467,23 @@ async def _wait_for_fill_ws(
             except asyncio.TimeoutError:
                 break
 
-            if isinstance(item, OrderFill) and item.order_id == order_id:
+            if isinstance(item, OrderFill):
+                if item.order_id != order_id:
+                    continue
                 filled += item.size
                 break  # Got a fill — drain partials below
 
-            # Sentinel None for terminal order status (cancelled/rejected)
-            if item is None:
+            # Order-bound terminal sentinel (cancelled/rejected/filled elsewhere).
+            if item[0] == "terminal" and item[1] == order_id:
                 break
 
         # Drain any additional partial fills already queued
         while True:
             try:
                 item = state.fill_queue.get_nowait()
-                if isinstance(item, OrderFill) and item.order_id == order_id:
-                    filled += item.size
+                if isinstance(item, OrderFill):
+                    if item.order_id == order_id:
+                        filled += item.size
             except asyncio.QueueEmpty:
                 break
     finally:
@@ -597,6 +596,7 @@ async def _unwind(
             )
 
             if order_id:
+                state.tracked_order_ids_a.add(order_id)
                 logger.info("[hmm] unwind A: limit %s %s @ %s (urg=%.1f, elapsed=%.0fs)",
                             close_side.value, remaining_size, price, urg, elapsed)
                 # Wait for fill with reprice interval as timeout
@@ -609,6 +609,7 @@ async def _unwind(
                     )
                 filled_a += fill
                 await _cancel_order(connector_a, order_id)
+                state.tracked_order_ids_a.discard(order_id)
             else:
                 await asyncio.sleep(1.0)
 
@@ -941,6 +942,7 @@ async def run_hedged_mm_strategy(
             if need_new_order:
                 if live_order_id is not None:
                     await _cancel_order(connector_a, live_order_id)
+                    state.tracked_order_ids_a.discard(live_order_id)
                     live_order_id = None
 
                 order_id = await _place_maker(
@@ -952,6 +954,7 @@ async def run_hedged_mm_strategy(
                     continue
 
                 live_order_id = order_id
+                state.tracked_order_ids_a.add(order_id)
                 live_order_price = price
                 live_order_side = maker_side
 
@@ -966,6 +969,7 @@ async def run_hedged_mm_strategy(
             if filled > _ZERO:
                 # --- Fill: cancel remainder, hedge, reset ---
                 await _cancel_order(connector_a, live_order_id)
+                state.tracked_order_ids_a.discard(live_order_id)
                 live_order_id = None
                 state.consecutive_no_fills = 0
                 await _place_hedge(
@@ -981,8 +985,10 @@ async def run_hedged_mm_strategy(
                             market=config.market_a,
                         )
                         if not any(o.id == live_order_id for o in open_orders):
+                            state.tracked_order_ids_a.discard(live_order_id)
                             live_order_id = None
                     except Exception:
+                        state.tracked_order_ids_a.discard(live_order_id)
                         live_order_id = None
 
             await asyncio.sleep(cooldown)

@@ -304,26 +304,29 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 .first()
                 is not None
             )
+            strategy_config = strategy.config or {}
+            dry_run = bool(strategy_config.get("dry_run", False))
+            strategy_type = (strategy.strategy_type or "grid").lower()
             exchange = session.get(Exchange, strategy.exchange_id)
             if not exchange:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
                 return
-            credential_statement = (
-                select(ExchangeCredential)
-                .where(ExchangeCredential.user_id == strategy.user_id)
-                .where(ExchangeCredential.exchange_id == exchange.id)
-            )
-            if strategy.credential_id:
-                credential_statement = credential_statement.where(
-                    ExchangeCredential.id == strategy.credential_id
+            credential: ExchangeCredential | None = None
+            requires_strategy_credential = not (strategy_type == "hedged_mm" and has_legs)
+            if requires_strategy_credential:
+                credential_statement = (
+                    select(ExchangeCredential)
+                    .where(ExchangeCredential.user_id == strategy.user_id)
+                    .where(ExchangeCredential.exchange_id == exchange.id)
                 )
-            credential = session.exec(credential_statement).first()
-            if not credential:
-                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
-                return
-            strategy_config = strategy.config or {}
-            dry_run = bool(strategy_config.get("dry_run", False))
-            strategy_type = (strategy.strategy_type or "grid").lower()
+                if strategy.credential_id:
+                    credential_statement = credential_statement.where(
+                        ExchangeCredential.id == strategy.credential_id
+                    )
+                credential = session.exec(credential_statement).first()
+                if not credential:
+                    await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                    return
 
         if dry_run:
             await _heartbeat_loop(bot_run_id, stop_event)
@@ -342,6 +345,9 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             )
             return
         elif strategy_type == "avellaneda":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
             as_config = _build_avellaneda_config(strategy_config)
             if as_config is None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
@@ -366,6 +372,9 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 stop_event.set()
                 heartbeat_task.cancel()
         elif strategy_type == "grid":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
             mm_config = _build_mm_config(strategy_config)
             if mm_config is None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
@@ -410,11 +419,6 @@ async def _run_hedged_mm(
     strategy_config: dict[str, Any],
 ) -> None:
     """Resolve legs and run hedged MM strategy with two connectors."""
-    hmm_config = _build_hedged_mm_config(strategy_config)
-    if hmm_config is None:
-        await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid hedged_mm config")
-        return
-
     # Resolve legs from DB
     with Session(engine) as session:
         legs = list(
@@ -434,6 +438,22 @@ async def _run_hedged_mm(
                 bot_run_id, BotStatus.ERROR, "hedged_mm legs missing credentials"
             )
             return
+        if maker_leg.credential_id == taker_leg.credential_id:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                "hedged_mm maker and taker credentials must differ",
+            )
+            return
+        maker_market = str(maker_leg.market or "").strip()
+        taker_market = str(taker_leg.market or "").strip()
+        if not maker_market or not taker_market:
+            await _update_bot_status(
+                bot_run_id,
+                BotStatus.ERROR,
+                "hedged_mm legs missing markets",
+            )
+            return
 
         maker_cred = session.get(ExchangeCredential, maker_leg.credential_id)
         taker_cred = session.get(ExchangeCredential, taker_leg.credential_id)
@@ -444,6 +464,15 @@ async def _run_hedged_mm(
         await _update_bot_status(
             bot_run_id, BotStatus.ERROR, "hedged_mm credentials or exchanges not found"
         )
+        return
+
+    # Legs are the source of truth for leg exchange/market routing.
+    runtime_config = dict(strategy_config)
+    runtime_config["market_a"] = maker_market
+    runtime_config["market_b"] = taker_market
+    hmm_config = _build_hedged_mm_config(runtime_config)
+    if hmm_config is None:
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid hedged_mm config")
         return
 
     heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
