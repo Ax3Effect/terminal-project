@@ -7,14 +7,17 @@ import socket
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 from sqlmodel import Session, select
 
 from app.core.db import engine
-from decimal import Decimal
-
-from app.mm_service.strategies.avellaneda import AvellanedaStoikovConfig, run_avellaneda_strategy
+from app.exchanges.service import ExchangeService
+from app.mm_service.strategies.avellaneda import (
+    AvellanedaStoikovConfig,
+    run_avellaneda_strategy,
+)
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.mm_service.strategies.range_grid import RangeGridConfig, run_range_grid_strategy
 from app.mm_service.strategies.hedged_mm import HedgedMMConfig, run_hedged_mm_strategy
@@ -24,7 +27,6 @@ from app.mm_service.strategies.chase import ChaseConfig, run_chase_strategy
 from app.mm_service.strategies.twap import TWAPConfig, run_twap_strategy
 from app.mm_service.strategies.vwap import VWAPConfig, run_vwap_strategy
 from app.mm_service.strategies.delta_neutral import DeltaNeutralConfig, run_delta_neutral_strategy
-from app.exchanges.service import ExchangeService
 from app.models import (
     BotRun,
     BotStatus,
@@ -35,8 +37,20 @@ from app.models import (
     StrategyLeg,
     StrategyStatus,
 )
+from app.observability import record_mm_run_status
 
 logger = logging.getLogger(__name__)
+
+
+def _record_run_status_metric(
+    *, strategy_type: str, status: BotStatus | str, reason: str
+) -> None:
+    status_label = status.value if isinstance(status, BotStatus) else str(status)
+    record_mm_run_status(
+        strategy_type=strategy_type,
+        status=status_label,
+        reason=reason,
+    )
 
 
 @dataclass
@@ -509,9 +523,19 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 bot_run_id, stop_event, exchange_service, strategy, strategy_config
             )
         elif has_legs:
+            _record_run_status_metric(
+                strategy_type=strategy_type,
+                status=BotStatus.ERROR,
+                reason="unsupported_strategy_legs",
+            )
             await _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
             return
         elif strategy_type in ("hedged_mm", "delta_neutral"):
+            _record_run_status_metric(
+                strategy_type=strategy_type,
+                status=BotStatus.ERROR,
+                reason="missing_strategy_legs",
+            )
             await _update_bot_status(
                 bot_run_id, BotStatus.ERROR, f"{strategy_type} requires strategy legs"
             )
@@ -733,6 +757,11 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 stop_event.set()
                 heartbeat_task.cancel()
         else:
+            _record_run_status_metric(
+                strategy_type=strategy_type,
+                status=BotStatus.ERROR,
+                reason="strategy_not_implemented",
+            )
             await _update_bot_status(
                 bot_run_id,
                 BotStatus.ERROR,
@@ -740,6 +769,11 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             )
             return
 
+        _record_run_status_metric(
+            strategy_type=strategy_type,
+            status=BotStatus.STOPPED,
+            reason="completed",
+        )
         await _update_bot_status(bot_run_id, BotStatus.STOPPED)
     finally:
         await _drain_runtime_state_updates(bot_run_id)
@@ -760,19 +794,34 @@ async def _run_hedged_mm(
                 select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id)
             )
         )
-        maker_leg = next((l for l in legs if l.role == "maker"), None)
-        taker_leg = next((l for l in legs if l.role == "taker"), None)
+        maker_leg = next((leg for leg in legs if leg.role == "maker"), None)
+        taker_leg = next((leg for leg in legs if leg.role == "taker"), None)
         if not maker_leg or not taker_leg:
+            _record_run_status_metric(
+                strategy_type="hedged_mm",
+                status=BotStatus.ERROR,
+                reason="missing_maker_or_taker_leg",
+            )
             await _update_bot_status(
                 bot_run_id, BotStatus.ERROR, "hedged_mm needs maker and taker legs"
             )
             return
         if not maker_leg.credential_id or not taker_leg.credential_id:
+            _record_run_status_metric(
+                strategy_type="hedged_mm",
+                status=BotStatus.ERROR,
+                reason="missing_leg_credentials",
+            )
             await _update_bot_status(
                 bot_run_id, BotStatus.ERROR, "hedged_mm legs missing credentials"
             )
             return
         if maker_leg.credential_id == taker_leg.credential_id:
+            _record_run_status_metric(
+                strategy_type="hedged_mm",
+                status=BotStatus.ERROR,
+                reason="same_maker_taker_credential",
+            )
             await _update_bot_status(
                 bot_run_id,
                 BotStatus.ERROR,
@@ -782,6 +831,11 @@ async def _run_hedged_mm(
         maker_market = str(maker_leg.market or "").strip()
         taker_market = str(taker_leg.market or "").strip()
         if not maker_market or not taker_market:
+            _record_run_status_metric(
+                strategy_type="hedged_mm",
+                status=BotStatus.ERROR,
+                reason="missing_leg_markets",
+            )
             await _update_bot_status(
                 bot_run_id,
                 BotStatus.ERROR,
@@ -795,6 +849,11 @@ async def _run_hedged_mm(
         taker_exchange = session.get(Exchange, taker_leg.exchange_id)
 
     if not maker_cred or not taker_cred or not maker_exchange or not taker_exchange:
+        _record_run_status_metric(
+            strategy_type="hedged_mm",
+            status=BotStatus.ERROR,
+            reason="missing_leg_credentials_or_exchange",
+        )
         await _update_bot_status(
             bot_run_id, BotStatus.ERROR, "hedged_mm credentials or exchanges not found"
         )
@@ -806,6 +865,11 @@ async def _run_hedged_mm(
     runtime_config["market_b"] = taker_market
     hmm_config = _build_hedged_mm_config(runtime_config)
     if hmm_config is None:
+        _record_run_status_metric(
+            strategy_type="hedged_mm",
+            status=BotStatus.ERROR,
+            reason="invalid_runtime_config",
+        )
         await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid hedged_mm config")
         return
 
@@ -827,6 +891,11 @@ async def _run_hedged_mm(
             )
     except Exception as exc:  # pragma: no cover - runtime guard
         logger.error("hedged_mm error: %s", exc, exc_info=True)
+        _record_run_status_metric(
+            strategy_type="hedged_mm",
+            status=BotStatus.ERROR,
+            reason="runtime_exception",
+        )
         await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
         return
     finally:

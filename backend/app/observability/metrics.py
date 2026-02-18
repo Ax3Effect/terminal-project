@@ -64,6 +64,27 @@ ORDER_OPERATION_DURATION_SECONDS = Histogram(
     ["exchange", "operation", "result"],
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
 )
+STRATEGY_START_VALIDATION_TOTAL = Counter(
+    "cent_strategy_start_validation_total",
+    "Strategy start-time validation failures.",
+    ["strategy_type", "reason"],
+)
+MM_RUN_STATUS_TOTAL = Counter(
+    "cent_mm_run_status_total",
+    "MM run lifecycle status updates.",
+    ["strategy_type", "status", "reason"],
+)
+HEDGED_MM_WS_FILLS_TOTAL = Counter(
+    "cent_hedged_mm_ws_fills_total",
+    "Hedged MM websocket fill listener events.",
+    ["event"],
+)
+HEDGED_MM_FILL_WAIT_SECONDS = Histogram(
+    "cent_hedged_mm_fill_wait_seconds",
+    "Hedged MM fill wait latency in seconds.",
+    ["mode", "result"],
+    buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
+)
 
 MARKET_DATA_ACTIVE_TOPICS = Gauge(
     "cent_market_data_active_topics",
@@ -153,6 +174,36 @@ def record_exchange_request(
 
 def set_exchange_health(*, exchange: str, ok: bool) -> None:
     EXCHANGE_HEALTH.labels(exchange=_normalize_label(exchange)).set(1 if ok else 0)
+
+
+def record_strategy_start_validation(*, strategy_type: str, reason: str) -> None:
+    STRATEGY_START_VALIDATION_TOTAL.labels(
+        strategy_type=_normalize_label(strategy_type, fallback="unknown_strategy"),
+        reason=_normalize_label(reason, fallback="unknown_reason"),
+    ).inc()
+
+
+def record_mm_run_status(*, strategy_type: str, status: str, reason: str) -> None:
+    MM_RUN_STATUS_TOTAL.labels(
+        strategy_type=_normalize_label(strategy_type, fallback="unknown_strategy"),
+        status=_normalize_label(status, fallback="unknown_status"),
+        reason=_normalize_label(reason, fallback="unknown_reason"),
+    ).inc()
+
+
+def record_hedged_mm_ws_fill_event(*, event: str) -> None:
+    HEDGED_MM_WS_FILLS_TOTAL.labels(
+        event=_normalize_label(event, fallback="unknown_event")
+    ).inc()
+
+
+def observe_hedged_mm_fill_wait(
+    *, mode: str, result: str, duration_seconds: float
+) -> None:
+    HEDGED_MM_FILL_WAIT_SECONDS.labels(
+        mode=_normalize_label(mode, fallback="unknown_mode"),
+        result=_normalize_label(result, fallback="unknown_result"),
+    ).observe(max(0.0, duration_seconds))
 
 
 def record_order_operation(

@@ -18,3 +18,7 @@ def test_metrics_endpoint_exposes_core_metrics(client: TestClient) -> None:
     assert "cent_exchange_requests_total" in payload
     assert "cent_order_operations_total" in payload
     assert "cent_market_data_messages_total" in payload
+    assert "cent_strategy_start_validation_total" in payload
+    assert "cent_mm_run_status_total" in payload
+    assert "cent_hedged_mm_ws_fills_total" in payload
+    assert "cent_hedged_mm_fill_wait_seconds" in payload
