@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_DOWN
+from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -9,9 +9,6 @@ from pydantic import BaseModel, Field
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
-from app.exchanges.catalog import get_exchange_seed
-from app.exchanges.exceptions import ExchangeError
-from app.exchanges.service import ExchangeService
 from app.bots.mm_client import (
     MmBotError,
     get_account_snapshot,
@@ -19,11 +16,16 @@ from app.bots.mm_client import (
     start_run,
     stop_run,
 )
+from app.exchanges.catalog import get_exchange_seed
+from app.exchanges.exceptions import ExchangeError
+from app.exchanges.service import ExchangeService
 from app.models import (
     BotRun,
     BotStatus,
     Exchange,
     ExchangeCredential,
+    Message,
+    RiskState,
     Strategy,
     StrategyCreate,
     StrategyLeg,
@@ -33,8 +35,6 @@ from app.models import (
     StrategyStatus,
     StrategySummary,
     StrategyUpdate,
-    RiskState,
-    Message,
 )
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
@@ -1048,6 +1048,10 @@ async def stop_strategy(
     ).first()
     if bot_run is None:
         raise HTTPException(status_code=400, detail="No running bot found")
+    try:
+        await stop_run(str(bot_run.id))
+    except MmBotError as exc:
+        raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
     bot_run.status = BotStatus.STOPPED
     bot_run.stopped_at = datetime.now(timezone.utc)
     strategy.status = StrategyStatus.PAUSED
@@ -1056,10 +1060,6 @@ async def stop_strategy(
     session.add(strategy)
     session.commit()
     session.refresh(bot_run)
-    try:
-        await stop_run(str(bot_run.id))
-    except MmBotError as exc:
-        raise HTTPException(status_code=502, detail="MM bot unavailable") from exc
     return bot_run
 
 
@@ -1078,20 +1078,20 @@ async def delete_strategy(
         .where(BotRun.status == BotStatus.RUNNING)
     ).first()
     if running is not None:
+        try:
+            await stop_run(str(running.id))
+        except MmBotError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="MM bot unavailable; stop strategy before deleting",
+            ) from exc
         running.status = BotStatus.STOPPED
         running.stopped_at = datetime.now(timezone.utc)
         session.add(running)
-        session.commit()
-        try:
-            await stop_run(str(running.id))
-        except MmBotError:
-            # Best-effort stop; still allow delete for paused/stale runs.
-            pass
     if strategy.status == StrategyStatus.ACTIVE:
         strategy.status = StrategyStatus.PAUSED
         strategy.updated_at = datetime.now(timezone.utc)
         session.add(strategy)
-        session.commit()
     session.delete(strategy)
     session.commit()
     return Message(message="deleted")
