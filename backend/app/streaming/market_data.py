@@ -450,19 +450,33 @@ class MarketDataBroker:
                     continue
 
                 if event_type == "SNAPSHOT":
-                    bids.clear()
-                    asks.clear()
+                    # BBA snapshots contain only 1-2 levels — do NOT
+                    # clear the full book.  Full snapshots (every ~60s)
+                    # contain all levels — replace the book entirely.
+                    b_levels = data.get("b") or []
+                    a_levels = data.get("a") or []
+                    is_full = len(b_levels) > 2 or len(a_levels) > 2
+                    if is_full:
+                        bids.clear()
+                        asks.clear()
+                    elif last_seq is not None and seq is not None and seq != last_seq + 1:
+                        # Seq gap before a BBA snapshot — missed deltas,
+                        # book may be stale. Reconnect for a fresh snapshot.
+                        raise RuntimeError(
+                            f"Extended orderbook seq gap (BBA): {last_seq} -> {seq}"
+                        )
                     self._apply_extended_orderbook_levels(
-                        levels=data.get("b"),
+                        levels=b_levels,
                         side_levels=bids,
                         is_delta=False,
                     )
                     self._apply_extended_orderbook_levels(
-                        levels=data.get("a"),
+                        levels=a_levels,
                         side_levels=asks,
                         is_delta=False,
                     )
-                    last_seq = seq
+                    if seq is not None:
+                        last_seq = seq
                 elif event_type == "DELTA":
                     if last_seq is not None and seq is not None and seq != last_seq + 1:
                         raise RuntimeError(
@@ -478,7 +492,8 @@ class MarketDataBroker:
                         side_levels=asks,
                         is_delta=True,
                     )
-                    last_seq = seq if seq is not None else last_seq
+                    if seq is not None:
+                        last_seq = seq
                 else:
                     continue
 
@@ -521,12 +536,17 @@ class MarketDataBroker:
                 continue
             try:
                 price = float(entry.get("p", 0))
-                qty = float(entry.get("q", 0))
+                # 'c' is always absolute size (snapshot & delta).
+                # 'q' is absolute in snapshots but additive in deltas.
+                c_val = entry.get("c")
+                if c_val is not None:
+                    qty = float(c_val)
+                else:
+                    qty = float(entry.get("q", 0))
+                    if is_delta:
+                        qty = side_levels.get(price, 0.0) + qty
             except (TypeError, ValueError):
                 continue
-
-            if is_delta:
-                qty = side_levels.get(price, 0.0) + qty
 
             if qty <= 1e-8:
                 side_levels.pop(price, None)

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
-import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator, HedgedMMConfigurator } from './configurators';
+import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator, HedgedMMConfigurator, RangeGridConfigurator, SpreadGridConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
@@ -286,7 +286,7 @@ const TradeBottomPanel = ({
         [queryClient],
     );
     const [activePanel, setActivePanel] = useState('positions');
-    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'mm' | 'dn' | 'funding' | 'avellaneda' | 'hedged_mm' | null>(null);
+    const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'range_grid' | 'spread_grid' | 'mm' | 'dn' | 'funding' | 'avellaneda' | 'hedged_mm' | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [allMarkets, setAllMarkets] = useState(() => {
         const stored = localStorage.getItem('trade-all-markets');
@@ -299,6 +299,8 @@ const TradeBottomPanel = ({
 
     const strategyButtons: StrategyButtonConfig[] = [
         { id: 'grid', label: 'Grid' },
+        { id: 'spread_grid', label: 'Spread' },
+        { id: 'range_grid', label: 'Range Grid' },
         { id: 'mm', label: 'MM' },
         { id: 'avellaneda', label: 'AS' },
         { id: 'hedged_mm', label: 'Hedged' },
@@ -327,6 +329,10 @@ const TradeBottomPanel = ({
                 return <AvellanedaConfigurator {...commonProps} />;
             case 'hedged_mm':
                 return <HedgedMMConfigurator {...commonProps} />;
+            case 'range_grid':
+                return <RangeGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} />;
+            case 'spread_grid':
+                return <SpreadGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} />;
             default:
                 return null;
         }

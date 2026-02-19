@@ -5,3 +5,5 @@ export { default as DNConfigurator } from './DNConfigurator';
 export { default as FundingConfigurator } from './FundingConfigurator';
 export { default as AvellanedaConfigurator } from './AvellanedaConfigurator';
 export { default as HedgedMMConfigurator } from './HedgedMMConfigurator';
+export { default as RangeGridConfigurator } from './RangeGridConfigurator';
+export { default as SpreadGridConfigurator } from './SpreadGridConfigurator';

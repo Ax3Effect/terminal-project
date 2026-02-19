@@ -379,52 +379,108 @@ class ExtendedExchangeConnector(ExchangeConnector):
     async def subscribe_orderbook(
         self, market: str, depth: int = 20
     ) -> AsyncIterator[OrderBook]:
-        if self._client is None:
+        """Stream orderbook via raw WS (same approach as market_data.py).
+
+        Uses raw websockets + json.loads instead of x10 library to avoid
+        Decimal key mismatches and to get seq-gap detection.
+        """
+        if self._config is None:
             raise RuntimeError("Connector not connected.")
-        import asyncio
 
-        from x10.perpetual.orderbook import OrderBook as X10OrderBook
+        import json
+        import websockets
+        from app.streaming.market_data import MarketDataBroker
+        _apply_levels = MarketDataBroker._apply_extended_orderbook_levels
 
-        queue: "asyncio.Queue[OrderBook]" = asyncio.Queue()
+        # Match market_data.py URL construction exactly
+        ws_url = f"{self._config.stream_url}/orderbooks/{market}"
+        logger.info("Extended WS orderbook connecting to %s", ws_url)
 
-        def snapshot_from_book(orderbook: X10OrderBook) -> OrderBook:
-            bids = list(orderbook._bid_prices.items())  # type: ignore[attr-defined]
-            asks = list(orderbook._ask_prices.items())  # type: ignore[attr-defined]
-            bids = list(reversed(bids))[:depth]
-            asks = asks[:depth]
-            return OrderBook(
-                market=market,
-                bids=[
-                    OrderBookLevel(price=price, size=entry.amount)
-                    for price, entry in bids
-                ],
-                asks=[
-                    OrderBookLevel(price=price, size=entry.amount)
-                    for price, entry in asks
-                ],
-                timestamp=datetime.now(timezone.utc),
-            )
+        while True:
+            bids: dict[float, float] = {}
+            asks: dict[float, float] = {}
+            last_seq: int | None = None
 
-        async def on_best_ask(_: Any) -> None:
-            await queue.put(snapshot_from_book(orderbook))
+            try:
+                async with websockets.connect(
+                    ws_url, max_size=2**22, ping_interval=20, ping_timeout=20,
+                ) as ws:
+                    logger.info("Extended WS orderbook connected for %s", market)
+                    while True:
+                        raw = await ws.recv()
+                        if isinstance(raw, bytes):
+                            raw = raw.decode("utf-8", errors="replace")
+                        if raw == "ping":
+                            await ws.send("pong")
+                            continue
 
-        async def on_best_bid(_: Any) -> None:
-            await queue.put(snapshot_from_book(orderbook))
+                        try:
+                            event = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
 
-        orderbook = await X10OrderBook.create(
-            self._config,
-            market_name=market,
-            best_ask_change_callback=on_best_ask,
-            best_bid_change_callback=on_best_bid,
-            start=True,
-            depth=depth,
-        )
+                        event_type = str(event.get("type") or "").upper()
+                        seq_raw = event.get("seq")
+                        seq = int(seq_raw) if isinstance(seq_raw, (int, float, str)) else None
+                        data = event.get("data")
+                        if not isinstance(data, dict):
+                            continue
 
-        try:
-            while True:
-                yield await queue.get()
-        finally:
-            await orderbook.close()
+                        if event_type == "SNAPSHOT":
+                            # BBA snapshots have 1-2 levels — don't wipe the book.
+                            # Full snapshots (every ~60s) have many levels — replace.
+                            b_levels = data.get("b") or []
+                            a_levels = data.get("a") or []
+                            is_full = len(b_levels) > 2 or len(a_levels) > 2
+                            if is_full:
+                                bids.clear()
+                                asks.clear()
+                            elif last_seq is not None and seq is not None and seq != last_seq + 1:
+                                # Seq gap before a BBA snapshot — missed deltas,
+                                # book is stale. Reconnect for a fresh full snapshot.
+                                logger.warning(
+                                    "Extended orderbook seq gap (BBA) for %s: %d -> %d, reconnecting",
+                                    market, last_seq, seq,
+                                )
+                                break
+                            _apply_levels(levels=b_levels, side_levels=bids, is_delta=False)
+                            _apply_levels(levels=a_levels, side_levels=asks, is_delta=False)
+                            if seq is not None:
+                                last_seq = seq
+                        elif event_type == "DELTA":
+                            if last_seq is not None and seq is not None and seq != last_seq + 1:
+                                logger.warning(
+                                    "Extended orderbook seq gap for %s: %d -> %d, reconnecting",
+                                    market, last_seq, seq,
+                                )
+                                break  # reconnect to get fresh snapshot
+                            _apply_levels(levels=data.get("b"), side_levels=bids, is_delta=True)
+                            _apply_levels(levels=data.get("a"), side_levels=asks, is_delta=True)
+                            if seq is not None:
+                                last_seq = seq
+                        else:
+                            continue
+
+                        sorted_bids = sorted(bids.items(), key=lambda x: x[0], reverse=True)[:depth]
+                        sorted_asks = sorted(asks.items(), key=lambda x: x[0])[:depth]
+                        yield OrderBook(
+                            market=market,
+                            bids=[
+                                OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
+                                for px, qty in sorted_bids
+                            ],
+                            asks=[
+                                OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
+                                for px, qty in sorted_asks
+                            ],
+                            timestamp=datetime.now(timezone.utc),
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Extended WS orderbook error for %s: %s", market, exc)
+            await asyncio.sleep(1)
+
 
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
         if self._config is None:

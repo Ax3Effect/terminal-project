@@ -16,7 +16,9 @@ from decimal import Decimal
 
 from app.mm_service.strategies.avellaneda import AvellanedaStoikovConfig, run_avellaneda_strategy
 from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
+from app.mm_service.strategies.range_grid import RangeGridConfig, run_range_grid_strategy
 from app.mm_service.strategies.hedged_mm import HedgedMMConfig, run_hedged_mm_strategy
+from app.mm_service.strategies.spread_grid import SpreadGridConfig, run_spread_grid_strategy
 from app.exchanges.service import ExchangeService
 from app.models import (
     BotRun,
@@ -246,6 +248,31 @@ def _build_avellaneda_config(config: dict[str, Any]) -> AvellanedaStoikovConfig 
     )
 
 
+def _build_range_grid_config(config: dict[str, Any]) -> RangeGridConfig | None:
+    market = config.get("market")
+    order_size = _to_decimal(config.get("order_size"))
+    lower_price = _to_decimal(config.get("lower_price"))
+    upper_price = _to_decimal(config.get("upper_price"))
+    if not market or not order_size or not lower_price or not upper_price:
+        return None
+    return RangeGridConfig(
+        market=str(market),
+        order_size=order_size,
+        lower_price=lower_price,
+        upper_price=upper_price,
+        num_levels=int(config.get("num_levels", 11)),
+        stop_loss_lower=_to_decimal(config.get("stop_loss_lower")),
+        stop_loss_upper=_to_decimal(config.get("stop_loss_upper")),
+        margin=_to_decimal(config.get("margin")),
+        margin_stop_pct=float(config.get("margin_stop_pct", 20)),
+        tick_size=_to_decimal(config.get("tick_size")) or Decimal("0.1"),
+        min_order_size=_to_decimal(config.get("min_order_size")),
+        post_only=bool(config.get("post_only", True)),
+        cooldown_seconds=float(config.get("cooldown_seconds", 2)),
+        max_consecutive_errors=int(config.get("max_consecutive_errors", 10)),
+    )
+
+
 def _build_hedged_mm_config(config: dict[str, Any]) -> HedgedMMConfig | None:
     market_a = config.get("market_a")
     market_b = config.get("market_b")
@@ -268,6 +295,37 @@ def _build_hedged_mm_config(config: dict[str, Any]) -> HedgedMMConfig | None:
         buildup_side=str(config.get("buildup_side", "buy")),
         cooldown_seconds=float(config.get("cooldown_seconds", 2)),
         unwind_timeout=float(config.get("unwind_timeout", 60)),
+    )
+
+
+def _build_spread_grid_config(config: dict[str, Any]) -> SpreadGridConfig | None:
+    market = config.get("market")
+    order_size = _to_decimal(config.get("order_size"))
+    if not market or not order_size:
+        return None
+    # spacing_bps: allow -1 (Join BBA), so use _to_decimal directly
+    spacing_raw = _to_decimal(config.get("spacing_bps"))
+    spacing_bps = spacing_raw if spacing_raw is not None else Decimal("-1")
+    return SpreadGridConfig(
+        market=str(market),
+        order_size=order_size,
+        spacing_bps=spacing_bps,
+        reset_threshold_bps=_to_decimal(config.get("reset_threshold_bps")) or Decimal("20"),
+        min_spread_ticks=int(config.get("min_spread_ticks", 2)),
+        chase_on_fill=bool(config.get("chase_on_fill", True)),
+        max_inventory=_to_decimal(config.get("max_inventory")) or Decimal("50"),
+        session_stop_loss_usd=_to_decimal(config.get("session_stop_loss_usd")) or Decimal("50"),
+        max_resets_per_minute=int(config.get("max_resets_per_minute", 5)),
+        close_on_stop=bool(config.get("close_on_stop", True)),
+        latency_warning_ms=int(config.get("latency_warning_ms", 500)),
+        unwind_mode=str(config.get("unwind_mode", "MARKET")).upper(),
+        unwind_limit_offset_bps=_to_decimal(config.get("unwind_limit_offset_bps")) or Decimal("50"),
+        requote_interval_ms=int(config.get("requote_interval_ms", 200)),
+        cooldown_after_reset_ms=int(config.get("cooldown_after_reset_ms", 1000)),
+        funding_dodge=bool(config.get("funding_dodge", False)),
+        funding_dodge_seconds=int(config.get("funding_dodge_seconds", 30)),
+        reconcile_interval_s=int(config.get("reconcile_interval_s", 60)),
+        max_consecutive_errors=int(config.get("max_consecutive_errors", 10)),
     )
 
 
@@ -360,6 +418,60 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                     await run_avellaneda_strategy(
                         connector,
                         as_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "range_grid":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            rg_config = _build_range_grid_config(strategy_config)
+            if rg_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_range_grid_strategy(
+                        connector,
+                        rg_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "spread_grid":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            sg_config = _build_spread_grid_config(strategy_config)
+            if sg_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_spread_grid_strategy(
+                        connector,
+                        sg_config,
                         stop_event=stop_event,
                         on_state=lambda state: _queue_runtime_state_update(
                             bot_run_id, state

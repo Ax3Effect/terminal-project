@@ -160,7 +160,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
-        "strategy_types": ["grid", "avellaneda", "funding_arbitrage", "hedged_mm"],
+        "strategy_types": ["grid", "range_grid", "avellaneda", "funding_arbitrage", "hedged_mm", "spread_grid"],
     },
     {
         "slug": "variational-omni",
@@ -222,7 +222,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
-        "strategy_types": ["grid", "funding_arbitrage", "hedged_mm"],
+        "strategy_types": ["grid", "range_grid", "funding_arbitrage", "hedged_mm"],
     },
     {
         "slug": "ethereal",
@@ -288,7 +288,7 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "ethereal_wallet_export",
         },
-        "strategy_types": ["grid", "funding_arbitrage"],
+        "strategy_types": ["grid", "range_grid", "funding_arbitrage"],
     },
 ]
 
