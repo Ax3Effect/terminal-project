@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -47,14 +48,20 @@ class PollTarget:
 
 
 def _json_safe(obj: Any) -> Any:
-    """Recursively convert Decimal values to strings for JSON serialization."""
-    if isinstance(obj, Decimal):
-        return str(obj)
+    """Recursively convert non-JSON-native types for JSON serialization.
+
+    Exchange connectors return raw payloads containing arbitrary types
+    (UUID, Decimal, enums, custom classes like Type4, etc.).
+    Whitelist JSON-native types and str() everything else to avoid
+    TypeError on insert into the ``raw`` JSON column of OrderFill.
+    """
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
     if isinstance(obj, dict):
-        return {k: _json_safe(v) for k, v in obj.items()}
+        return {str(k): _json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
-    return obj
+    return str(obj)
 
 
 def _serialize(item: Any) -> dict[str, Any]:
@@ -231,7 +238,7 @@ def _upsert_fills(
         )
         raw_payload = _json_safe(fill.raw)
         if raw_payload is None:
-            raw_payload = fill.model_dump(mode="json")
+            raw_payload = _json_safe(fill.model_dump(mode="json"))
         session.add(
             OrderFill(
                 order_intent_id=intent.id,
@@ -411,39 +418,57 @@ class TradingSnapshotPoller:
 
                 polled_at = datetime.now(timezone.utc)
                 with Session(engine) as session:
-                    _upsert_orders(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        orders=orders,
-                    )
-                    _upsert_fills(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        fills=fills,
-                    )
-                    _insert_positions(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        positions=positions,
-                        timestamp=polled_at,
-                    )
-                    unrealized = _calculate_unrealized(positions)
-                    realized = Decimal("0")
-                    session.add(
-                        EquitySnapshot(
+                    # Race condition guard: strategy can be deleted between
+                    # _resolve_active_credentials and the DB write below
+                    # (e.g. user stops+deletes strategy while poll is in-flight).
+                    # Check existence first; catch IntegrityError as a safety net.
+                    if not session.get(Strategy, target.strategy_id):
+                        logger.debug(
+                            "Strategy %s deleted before snapshot write, skipping",
+                            target.strategy_id,
+                        )
+                        return
+                    try:
+                        _upsert_orders(
+                            session,
                             strategy_id=target.strategy_id,
-                            credential_id=target.credential.id,
-                            realized_pnl=realized,
-                            unrealized_pnl=unrealized,
-                            equity=unrealized,
+                            exchange_id=target.exchange.id,
+                            orders=orders,
+                        )
+                        _upsert_fills(
+                            session,
+                            strategy_id=target.strategy_id,
+                            exchange_id=target.exchange.id,
+                            fills=fills,
+                        )
+                        _insert_positions(
+                            session,
+                            strategy_id=target.strategy_id,
+                            exchange_id=target.exchange.id,
+                            positions=positions,
                             timestamp=polled_at,
                         )
-                    )
-                    _update_last_polled_state(session, target.bot_run_ids, polled_at)
-                    session.commit()
+                        unrealized = _calculate_unrealized(positions)
+                        realized = Decimal("0")
+                        session.add(
+                            EquitySnapshot(
+                                strategy_id=target.strategy_id,
+                                credential_id=target.credential.id,
+                                realized_pnl=realized,
+                                unrealized_pnl=unrealized,
+                                equity=unrealized,
+                                timestamp=polled_at,
+                            )
+                        )
+                        _update_last_polled_state(session, target.bot_run_ids, polled_at)
+                        session.commit()
+                    except IntegrityError:
+                        session.rollback()
+                        logger.debug(
+                            "Strategy %s deleted during snapshot write, skipping",
+                            target.strategy_id,
+                        )
+                        return
                 self._last_polled_at[str(target.credential.id)] = polled_at
 
                 await trading_stream_client.emit_snapshot(

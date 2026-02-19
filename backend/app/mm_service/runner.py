@@ -317,13 +317,10 @@ def _build_spread_grid_config(config: dict[str, Any]) -> SpreadGridConfig | None
         session_stop_loss_usd=_to_decimal(config.get("session_stop_loss_usd")) or Decimal("50"),
         max_resets_per_minute=int(config.get("max_resets_per_minute", 5)),
         close_on_stop=bool(config.get("close_on_stop", True)),
-        latency_warning_ms=int(config.get("latency_warning_ms", 500)),
         unwind_mode=str(config.get("unwind_mode", "MARKET")).upper(),
         unwind_limit_offset_bps=_to_decimal(config.get("unwind_limit_offset_bps")) or Decimal("50"),
         requote_interval_ms=int(config.get("requote_interval_ms", 200)),
         cooldown_after_reset_ms=int(config.get("cooldown_after_reset_ms", 1000)),
-        funding_dodge=bool(config.get("funding_dodge", False)),
-        funding_dodge_seconds=int(config.get("funding_dodge_seconds", 30)),
         reconcile_interval_s=int(config.get("reconcile_interval_s", 60)),
         max_consecutive_errors=int(config.get("max_consecutive_errors", 10)),
     )

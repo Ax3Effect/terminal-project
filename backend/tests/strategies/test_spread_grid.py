@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections import deque
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -249,13 +248,10 @@ def _make_config(**overrides: Any) -> SpreadGridConfig:
         session_stop_loss_usd=Decimal("50"),
         max_resets_per_minute=5,
         close_on_stop=True,
-        latency_warning_ms=500,
         unwind_mode="MARKET",
         unwind_limit_offset_bps=Decimal("50"),
         requote_interval_ms=200,
         cooldown_after_reset_ms=10,  # fast for tests
-        funding_dodge=False,
-        funding_dodge_seconds=30,
         reconcile_interval_s=60,
         max_consecutive_errors=10,
     )
@@ -1382,88 +1378,8 @@ class TestConfigValidation:
 # ---------------------------------------------------------------------------
 
 
-class TestLatencyMonitor:
-    def test_latency_skips_few_samples(self):
-        strat = _make_strategy()
-        strat._latency_samples = deque([100.0, 200.0, 300.0], maxlen=200)
-        strat._check_latency_stats()
-        # With < 5 samples, no-op → p99 stays at 0
-        assert strat._latency_p99 == 0.0
-
-    def test_latency_p99_full_deque(self):
-        """Fix 5: uses all 200 samples, not just 50."""
-        strat = _make_strategy()
-        # Fill with 200 samples: 190 fast + 10 slow
-        samples = [10.0] * 190 + [1000.0] * 10
-        strat._latency_samples = deque(samples, maxlen=200)
-        strat._check_latency_stats()
-        # P99 idx = int(200 * 0.99) = 198, sorted[198] = 1000.0
-        # (190 values of 10.0, then 10 values of 1000.0 → idx 190..199 are 1000.0)
-        assert strat._latency_p99 == 1000.0
-
-    def test_latency_warning_logged(self, caplog):
-        strat = _make_strategy(config=_make_config(latency_warning_ms=100))
-        strat._latency_samples = deque([500.0] * 10, maxlen=200)
-
-        with caplog.at_level(logging.WARNING):
-            strat._check_latency_stats()
-
-        assert "HIGH LATENCY" in caplog.text
-
-
 # ---------------------------------------------------------------------------
-# 12. Funding dodge (4 tests)
-# ---------------------------------------------------------------------------
-
-
-class TestFundingDodge:
-    async def test_funding_dodge_disabled(self):
-        strat = _make_strategy(config=_make_config(funding_dodge=False))
-        strat._pnl.net_position = Decimal("10")
-
-        await strat._check_funding_dodge()
-        assert strat._signal_queue.empty()
-
-    async def test_funding_dodge_triggers_reset(self):
-        strat = _make_strategy(config=_make_config(
-            funding_dodge=True, funding_dodge_seconds=9999,
-        ))
-        strat._pnl.net_position = Decimal("10")
-        strat._funding_dodge_active = False
-
-        await strat._check_funding_dodge()
-
-        # With funding_dodge_seconds=9999, we're always "within" the window
-        if not strat._signal_queue.empty():
-            signal = strat._signal_queue.get_nowait()
-            assert isinstance(signal, ResetSignal)
-            assert strat._funding_dodge_active is True
-
-    async def test_funding_dodge_skips_zero_pos(self):
-        strat = _make_strategy(config=_make_config(
-            funding_dodge=True, funding_dodge_seconds=9999,
-        ))
-        strat._pnl.net_position = _ZERO
-
-        await strat._check_funding_dodge()
-        # Even within window, zero position → no reset
-        assert strat._signal_queue.empty()
-
-    async def test_funding_dodge_clears_flag(self):
-        strat = _make_strategy(config=_make_config(
-            funding_dodge=True, funding_dodge_seconds=1,  # Very small window
-        ))
-        strat._funding_dodge_active = True
-
-        await strat._check_funding_dodge()
-        # With 1 second window, we're likely far from funding → flag cleared
-        # (This test can be flaky near funding times, but 0/8/16 UTC funding
-        # means at most 3 seconds per day are "near" funding)
-        # We just verify the flag gets cleared when all_far is True
-
-
-# ---------------------------------------------------------------------------
-# 13. Integration / full run (5 tests)
+# 12. Integration / full run (5 tests)
 # ---------------------------------------------------------------------------
 
 
@@ -1541,7 +1457,7 @@ class TestIntegration:
             "best_bid", "best_ask", "net_position", "avg_entry_price",
             "realized_pnl", "session_pnl", "total_fees", "total_volume",
             "num_fills", "num_resets", "active_orders", "inventory_pct",
-            "consecutive_errors", "latency_p99_ms", "resets_last_minute",
+            "consecutive_errors", "resets_last_minute",
             "spacing_mode",
         }
         assert expected_keys.issubset(states[0].keys())

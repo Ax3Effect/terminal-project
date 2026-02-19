@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, ChevronUp, Inbox, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Inbox, Loader2, Trash2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
@@ -9,7 +9,6 @@ import type { ExchangeAccount } from '../../types/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator, HedgedMMConfigurator, RangeGridConfigurator, SpreadGridConfigurator } from './configurators';
 import type { GridPreviewLine } from './configurators';
@@ -111,6 +110,9 @@ interface Strategy {
     errorMessage?: string | null;
     pnl: { value: string; percent: string; isPositive: boolean };
     uptime: string;
+    createdAt?: string | null;
+    volume: string;
+    cpm: string;
 }
 
 interface BackendStrategySummary {
@@ -122,6 +124,8 @@ interface BackendStrategySummary {
     errorMessage?: string | null;
     pnl?: { value?: string; percent?: string; isPositive?: boolean };
     uptime?: string;
+    createdAt?: string | null;
+    runtimeState?: Record<string, unknown>;
 }
 
 interface ExchangeCredential {
@@ -298,13 +302,9 @@ const TradeBottomPanel = ({
     };
 
     const strategyButtons: StrategyButtonConfig[] = [
-        { id: 'grid', label: 'Grid' },
-        { id: 'spread_grid', label: 'Spread' },
+        { id: 'spread_grid', label: 'Spread Grid' },
         { id: 'range_grid', label: 'Range Grid' },
-        { id: 'mm', label: 'MM' },
-        { id: 'avellaneda', label: 'AS' },
-        { id: 'hedged_mm', label: 'Hedged' },
-        { id: 'dn', label: 'DN' },
+        { id: 'hedged_mm', label: 'Hedged MM' },
         { id: 'funding', label: 'Funding' },
     ];
 
@@ -350,6 +350,7 @@ const TradeBottomPanel = ({
     const [reversePendingKeys, setReversePendingKeys] = useState<Set<string>>(new Set());
     const reverseInFlightRef = useRef<Set<string>>(new Set());
     const [strategyActionId, setStrategyActionId] = useState<string | null>(null);
+    const [deleteAllLoading, setDeleteAllLoading] = useState(false);
     const [reverseConfirm, setReverseConfirm] = useState<{ open: boolean; row: Position | null }>({
         open: false,
         row: null,
@@ -514,9 +515,18 @@ const TradeBottomPanel = ({
                 `/api/v1/strategies/summary${credentialId ? `?credential_id=${credentialId}` : ''}`,
             ),
         enabled: true,
-        staleTime: 15_000,
-        refetchInterval: 30_000,
+        staleTime: 5_000,
+        refetchInterval: 10_000,
     });
+
+    // Refetch strategies after successful deploy
+    useEffect(() => {
+        const handler = () => {
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+        };
+        window.addEventListener('strategy-deployed', handler);
+        return () => window.removeEventListener('strategy-deployed', handler);
+    }, [queryClient]);
 
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
         queryKey: ['terminal', 'markets', activeExchange.id],
@@ -810,12 +820,44 @@ const TradeBottomPanel = ({
         }
     };
 
-    const handleStrategyDelete = async (row: Strategy) => {
-        const confirmed = window.confirm(`Delete strategy "${row.name}"? This cannot be undone.`);
+    const handleDeleteAllStrategies = async () => {
+        const confirmed = window.confirm('Stop and delete ALL strategies? This cannot be undone.');
         if (!confirmed) return;
+        setDeleteAllLoading(true);
+        setStrategyError(null);
+        try {
+            const items = strategiesQuery.data ?? [];
+            // First stop all running strategies
+            for (const item of items) {
+                if (item.status === 'Running') {
+                    try {
+                        await requestWithAuth(`/api/v1/strategies/${item.id}/stop`, { method: 'POST' });
+                    } catch { /* continue */ }
+                }
+            }
+            // Then delete all
+            for (const item of items) {
+                try {
+                    await requestWithAuth(`/api/v1/strategies/${item.id}`, { method: 'DELETE' });
+                } catch { /* continue */ }
+            }
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to delete all strategies';
+            setStrategyError(message);
+        } finally {
+            setDeleteAllLoading(false);
+        }
+    };
+
+    const handleQuickDelete = async (row: Strategy) => {
         setStrategyActionId(row.id);
         setStrategyError(null);
         try {
+            // If running, stop first
+            if (row.status === 'Running') {
+                await requestWithAuth(`/api/v1/strategies/${row.id}/stop`, { method: 'POST' });
+            }
             await requestWithAuth(`/api/v1/strategies/${row.id}`, { method: 'DELETE' });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
         } catch (err) {
@@ -828,7 +870,7 @@ const TradeBottomPanel = ({
 
     const normalizedStrategies = useMemo<Strategy[]>(() => {
         const items = strategiesQuery.data ?? [];
-        return items.map((item, index) => ({
+        const mapped = items.map((item, index) => ({
             id: item.id ?? `strategy-${index}`,
             name: item.name ?? 'Strategy',
             market: item.market ?? '-',
@@ -845,7 +887,38 @@ const TradeBottomPanel = ({
                 isPositive: item.pnl?.isPositive ?? true,
             },
             uptime: item.uptime ?? '—',
+            createdAt: item.createdAt ?? null,
+            volume: (() => {
+                const rs = (item as any).runtimeState ?? (item as any).runtime_state;
+                if (!rs || typeof rs !== 'object') return '$0.00';
+                const raw = String(rs.total_volume ?? rs.volume ?? rs.volume_done ?? '0');
+                const num = parseFloat(raw);
+                if (!Number.isFinite(num)) return '$0.00';
+                return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            })(),
+            cpm: (() => {
+                const rs = (item as any).runtimeState ?? (item as any).runtime_state;
+                if (!rs || typeof rs !== 'object') return '—';
+                const vol = parseFloat(String(rs.total_volume ?? rs.volume ?? rs.volume_done ?? '0'));
+                if (!Number.isFinite(vol) || vol <= 0) return '—';
+                const fees = parseFloat(String(rs.total_fees ?? rs.total_cost ?? '0'));
+                const pnl = parseFloat(String(rs.session_pnl ?? rs.total_pnl ?? '0'));
+                const netCost = (Number.isFinite(fees) ? fees : 0) - (Number.isFinite(pnl) ? pnl : 0);
+                const cpm = (netCost / vol) * 1_000_000;
+                const sign = cpm >= 0 ? '' : '-';
+                return `${sign}$${Math.abs(cpm).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            })(),
         }));
+        // Sort: Running first, then by createdAt newest-first
+        mapped.sort((a, b) => {
+            const aRunning = a.status === 'Running' ? 0 : 1;
+            const bRunning = b.status === 'Running' ? 0 : 1;
+            if (aRunning !== bRunning) return aRunning - bRunning;
+            const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return bTime - aTime;
+        });
+        return mapped;
     }, [strategiesQuery.data]);
 
     const formatTimestamp = (value: string | null | undefined) => {
@@ -1382,19 +1455,26 @@ const TradeBottomPanel = ({
             {
                 header: 'Status',
                 accessor: 'status',
-                render: (row: Strategy) => (
-                    <div className="flex flex-col">
-                        <span className={`${row.errorMessage ? 'text-short bg-short/20' : 'text-long bg-long/20'} px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit`}>
-                            <div className={`w-1.5 h-1.5 rounded-full ${row.errorMessage ? 'bg-short' : 'bg-long'}`}></div>
-                            {row.status}
-                        </span>
-                        {row.errorMessage && (
-                            <span className="text-2xs text-short mt-1 max-w-[220px] truncate" title={row.errorMessage}>
-                                {row.errorMessage}
+                render: (row: Strategy) => {
+                    const isRunning = row.status === 'Running' && !row.errorMessage;
+                    const isError = !!row.errorMessage;
+                    const isStopped = row.status === 'Stopped' && !row.errorMessage;
+                    const textColor = isRunning ? 'text-long bg-long/20' : (isError || isStopped) ? 'text-short bg-short/20' : 'text-muted-foreground bg-accent';
+                    const dotColor = isRunning ? 'bg-long' : (isError || isStopped) ? 'bg-short' : 'bg-muted-foreground';
+                    return (
+                        <div className="flex flex-col">
+                            <span className={`${textColor} px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit`}>
+                                <div className={`w-1.5 h-1.5 rounded-full ${dotColor}`}></div>
+                                {row.status}
                             </span>
-                        )}
-                    </div>
-                )
+                            {row.errorMessage && (
+                                <span className="text-2xs text-short mt-1 max-w-[220px] truncate" title={row.errorMessage}>
+                                    {row.errorMessage}
+                                </span>
+                            )}
+                        </div>
+                    );
+                }
             },
             { header: 'Market', accessor: 'market', className: 'text-foreground' },
             {
@@ -1416,10 +1496,30 @@ const TradeBottomPanel = ({
                     </div>
                 )
             },
+            { header: 'Volume', accessor: 'volume', className: 'text-foreground' },
+            { header: 'CPM', accessor: 'cpm', className: 'text-foreground' },
             { header: 'Uptime', accessor: 'uptime', className: 'text-muted-foreground ' },
+            {
+                header: '',
+                accessor: 'delete',
+                width: '40px',
+                render: (row: Strategy) => (
+                    <Button
+                        onClick={() => handleQuickDelete(row)}
+                        disabled={strategyActionId === row.id}
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-short hover:bg-short/10"
+                        aria-label="Delete strategy"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                )
+            },
             {
                 header: 'Actions',
                 accessor: 'actions',
+                width: 'minmax(80px, 0.7fr)',
                 render: (row: Strategy) => (
                     <div className="flex items-center gap-2">
                         {row.status === 'Running' ? (
@@ -1439,31 +1539,6 @@ const TradeBottomPanel = ({
                                 {strategyActionId === row.id ? 'Starting...' : 'Resume'}
                             </Button>
                         )}
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="text-muted-foreground hover:text-foreground hover:bg-accent"
-                                    aria-label="Strategy actions"
-                                >
-                                    <MoreHorizontal className="w-4 h-4" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="bg-card border-border">
-                                <DropdownMenuItem className="text-xs text-foreground">
-                                    Config
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    className="text-xs text-short focus:text-short"
-                                    onClick={() => handleStrategyDelete(row)}
-                                    disabled={strategyActionId === row.id}
-                                >
-                                    <Trash2 className="w-3 h-3 mr-2" />
-                                    Delete
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
                     </div>
                 )
             }
@@ -1950,12 +2025,23 @@ const TradeBottomPanel = ({
                 {activePanel === 'strategies' && (
                     <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
                         <span className="text-xs text-muted-foreground">Manage your strategies or create a new one.</span>
-                        <Button
-                            asChild
-                            className="h-8 px-3 text-xs bg-primary text-black hover:bg-primary/80"
-                        >
-                            <Link to="/execution">Create a strategy</Link>
-                        </Button>
+                        <div className="flex items-center gap-2">
+                            {currentData.strategies.length > 0 && (
+                                <Button
+                                    onClick={handleDeleteAllStrategies}
+                                    disabled={deleteAllLoading}
+                                    className="h-8 px-3 text-xs bg-short/10 hover:bg-short/20 text-short rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    {deleteAllLoading ? 'Deleting...' : 'Delete All'}
+                                </Button>
+                            )}
+                            <Button
+                                asChild
+                                className="h-8 px-3 text-xs bg-primary text-black hover:bg-primary/80"
+                            >
+                                <Link to="/execution">Create a strategy</Link>
+                            </Button>
+                        </div>
                     </div>
                 )}
                 <div

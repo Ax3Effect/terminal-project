@@ -1,13 +1,12 @@
-"""Replay WS messages in isolation — test BOTH delta interpretations.
+"""Test delta accumulation by comparing against NEXT WS snapshot.
 
-Maintains two orderbooks in parallel:
-  1. ADDITIVE: new_qty = old_qty + q   (current production logic)
-  2. ABSOLUTE: new_qty = q             (alternative: q is the new absolute qty)
-
-Compares both against REST every 10s to see which interpretation matches.
+No REST calls — purely WS-based correctness test.
+Receives snapshot A, accumulates deltas, then when snapshot B arrives,
+compares the accumulated book against snapshot B.
+If they match, the delta logic is correct.
 
 Usage:  python -m tests.ws_dump
-        python -m tests.ws_dump --market BTC-USD --seconds 120
+        python -m tests.ws_dump --market BTC-USD --seconds 180
 """
 from __future__ import annotations
 
@@ -16,13 +15,6 @@ import asyncio
 import json
 import logging
 import time
-from decimal import Decimal
-
-from sqlmodel import Session, select
-
-from app.core.db import engine
-from app.exchanges.service import ExchangeService
-from app.models import Exchange, ExchangeCredential
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
 for quiet in ("websockets", "urllib3", "httpcore", "httpx", "engineio",
@@ -31,27 +23,12 @@ for quiet in ("websockets", "urllib3", "httpcore", "httpx", "engineio",
 logger = logging.getLogger("ws_replay")
 
 EXTENDED_WS_BASE = "wss://api.starknet.extended.exchange"
-COMPARE_LEVELS = 5
-TOLERANCE_BPS = 1.0
-QTY_TOLERANCE_PCT = 20
-
-
-def _get_credential(session: Session) -> ExchangeCredential:
-    exchange = session.exec(select(Exchange).where(Exchange.slug == "extended")).first()
-    if not exchange:
-        raise SystemExit("Exchange 'extended' not found")
-    cred = session.exec(
-        select(ExchangeCredential)
-        .where(ExchangeCredential.exchange_id == exchange.id)
-        .order_by(ExchangeCredential.created_at.desc())  # type: ignore[union-attr]
-    ).first()
-    if not cred:
-        raise SystemExit("No credentials for 'extended'")
-    return cred
+COMPARE_LEVELS = 10
+QTY_TOLERANCE_PCT = 0.01  # essentially exact match (0.01%)
 
 
 def apply_additive(levels: list[dict], book: dict[float, float], is_delta: bool) -> None:
-    """Current production logic: q in deltas is additive change."""
+    """Production logic: q in deltas is additive (signed change)."""
     for entry in levels:
         if not isinstance(entry, dict):
             continue
@@ -68,85 +45,74 @@ def apply_additive(levels: list[dict], book: dict[float, float], is_delta: bool)
             book[price] = qty
 
 
-def apply_absolute(levels: list[dict], book: dict[float, float], is_delta: bool) -> None:
-    """Alternative: q in deltas is the new absolute quantity (0 or negative = remove)."""
-    for entry in levels:
-        if not isinstance(entry, dict):
-            continue
-        try:
-            price = float(entry.get("p", 0))
-            qty = float(entry.get("q", 0))
-        except (TypeError, ValueError):
-            continue
-        if qty <= 1e-8:
-            book.pop(price, None)
-        else:
-            book[price] = qty
+def build_fresh_book(b_levels: list[dict], a_levels: list[dict]) -> tuple[dict[float, float], dict[float, float]]:
+    """Build a fresh book from a snapshot (for comparison target)."""
+    bids: dict[float, float] = {}
+    asks: dict[float, float] = {}
+    apply_additive(b_levels, bids, is_delta=False)
+    apply_additive(a_levels, asks, is_delta=False)
+    return bids, asks
 
 
-def score_top(
-    ws_book: dict[float, float],
-    rest_levels: list[tuple[Decimal, Decimal]],
+def compare_books(
+    accumulated: dict[float, float],
+    fresh: dict[float, float],
     side: str,
     reverse: bool,
-) -> tuple[list[str], float]:
-    """Compare top levels. Returns (error_strings, total_qty_error_pct)."""
-    ws_sorted = sorted(ws_book.items(), key=lambda x: x[0], reverse=reverse)[:COMPARE_LEVELS]
-    errors = []
-    total_qty_err = 0.0
-    n_compared = 0
-    for i in range(min(COMPARE_LEVELS, max(len(ws_sorted), len(rest_levels)))):
-        ws_px, ws_qty = ws_sorted[i] if i < len(ws_sorted) else (None, None)
-        rest_px, rest_qty = rest_levels[i] if i < len(rest_levels) else (None, None)
+    n: int,
+) -> tuple[list[str], float, int]:
+    """Compare top-n levels of accumulated book vs fresh snapshot.
+    Returns (error_strings, total_qty_error_sum, n_compared)."""
+    acc_sorted = sorted(accumulated.items(), key=lambda x: x[0], reverse=reverse)[:n]
+    fresh_sorted = sorted(fresh.items(), key=lambda x: x[0], reverse=reverse)[:n]
 
-        if ws_px is None or rest_px is None:
-            errors.append(f"  {side}[{i}] WS={'MISSING' if ws_px is None else f'{ws_px}x{ws_qty:.4f}'}"
-                         f" REST={'MISSING' if rest_px is None else f'{rest_px}x{rest_qty}'}")
-            total_qty_err += 100.0
+    errors = []
+    total_err = 0.0
+    n_compared = 0
+    for i in range(min(n, max(len(acc_sorted), len(fresh_sorted)))):
+        acc_px, acc_qty = acc_sorted[i] if i < len(acc_sorted) else (None, None)
+        fr_px, fr_qty = fresh_sorted[i] if i < len(fresh_sorted) else (None, None)
+
+        if acc_px is None or fr_px is None:
+            errors.append(
+                f"  {side}[{i}] ACC={'MISS' if acc_px is None else f'{acc_px}x{acc_qty:.4f}'}"
+                f" SNAP={'MISS' if fr_px is None else f'{fr_px}x{fr_qty:.4f}'}"
+            )
+            total_err += 100.0
             n_compared += 1
             continue
 
-        px_diff = abs(ws_px - float(rest_px)) / float(rest_px) * 10000 if rest_px else 0
-        if px_diff > TOLERANCE_BPS:
-            errors.append(f"  {side}[{i}] PRICE: ws={ws_px} rest={rest_px} ({px_diff:.1f}bps)")
+        if acc_px != fr_px:
+            errors.append(f"  {side}[{i}] PRICE: acc={acc_px} snap={fr_px}")
 
-        if rest_qty and rest_qty > 0:
-            qty_pct = abs(ws_qty - float(rest_qty)) / float(rest_qty) * 100
-            total_qty_err += qty_pct
+        if fr_qty and fr_qty > 0:
+            qty_pct = abs(acc_qty - fr_qty) / fr_qty * 100
+            total_err += qty_pct
             n_compared += 1
             if qty_pct > QTY_TOLERANCE_PCT:
-                errors.append(f"  {side}[{i}] QTY: ws={ws_qty:.4f} rest={float(rest_qty):.4f} ({qty_pct:.0f}%)")
+                errors.append(
+                    f"  {side}[{i}] QTY: acc={acc_qty:.6f} snap={fr_qty:.6f} ({qty_pct:.2f}%)"
+                )
 
-    avg_err = total_qty_err / n_compared if n_compared > 0 else 0.0
-    return errors, avg_err
+    return errors, total_err, n_compared
 
 
 async def run(market: str, seconds: float):
     import websockets
 
-    with Session(engine) as session:
-        cred = _get_credential(session)
-    svc = ExchangeService()
-
     ws_url = f"{EXTENDED_WS_BASE}/stream.extended.exchange/v1/orderbooks/{market}"
     logger.info("Connecting to %s  (running for %.0fs)", ws_url, seconds)
 
-    # Book A: additive deltas (current production logic)
-    a_bids: dict[float, float] = {}
-    a_asks: dict[float, float] = {}
-    # Book B: absolute deltas (alternative interpretation)
-    b_bids: dict[float, float] = {}
-    b_asks: dict[float, float] = {}
+    bids: dict[float, float] = {}
+    asks: dict[float, float] = {}
 
     msg_count = 0
     delta_count = 0
     snap_count = 0
     check_count = 0
-    a_pass = 0
-    b_pass = 0
-    last_check = 0.0
+    pass_count = 0
     last_seq: int | None = None
-    last_snap_at = 0.0
+    deltas_since_snap = 0
     start = time.time()
 
     async with websockets.connect(ws_url, max_size=2**22, ping_interval=20, ping_timeout=20) as ws:
@@ -174,95 +140,75 @@ async def run(market: str, seconds: float):
 
             if etype == "SNAPSHOT":
                 is_full = len(b_levels) > 2 or len(a_levels) > 2
-                if is_full:
-                    a_bids.clear(); a_asks.clear()
-                    b_bids.clear(); b_asks.clear()
-                    snap_count += 1
-                    last_snap_at = time.time()
-                    logger.info("SNAPSHOT #%d seq=%s  bids=%d asks=%d", snap_count, seq, len(b_levels), len(a_levels))
-                # Snapshots are always absolute for both interpretations
-                apply_additive(b_levels, a_bids, is_delta=False)
-                apply_additive(a_levels, a_asks, is_delta=False)
-                apply_absolute(b_levels, b_bids, is_delta=False)
-                apply_absolute(a_levels, b_asks, is_delta=False)
+                if not is_full:
+                    # BBA snapshot — apply normally, don't reset
+                    apply_additive(b_levels, bids, is_delta=False)
+                    apply_additive(a_levels, asks, is_delta=False)
+                    if seq is not None:
+                        last_seq = int(seq) if isinstance(seq, (int, float)) else last_seq
+                    continue
+
+                # Full snapshot — COMPARE first, then reset
+                snap_count += 1
+
+                if deltas_since_snap > 0:
+                    fresh_bids, fresh_asks = build_fresh_book(b_levels, a_levels)
+                    check_count += 1
+
+                    bid_err, bid_sum, bid_n = compare_books(
+                        bids, fresh_bids, "bid", reverse=True, n=COMPARE_LEVELS
+                    )
+                    ask_err, ask_sum, ask_n = compare_books(
+                        asks, fresh_asks, "ask", reverse=False, n=COMPARE_LEVELS
+                    )
+                    all_errors = bid_err + ask_err
+                    total_n = bid_n + ask_n
+                    avg_err = (bid_sum + ask_sum) / total_n if total_n > 0 else 0
+
+                    result = "PERFECT" if not all_errors else "FAIL"
+                    if not all_errors:
+                        pass_count += 1
+
+                    logger.info(
+                        "=== CHECK #%d (snap #%d→#%d)  %d deltas  avg_err=%.2f%%  %s ===",
+                        check_count, snap_count - 1, snap_count, deltas_since_snap, avg_err, result,
+                    )
+                    for e in all_errors[:10]:
+                        logger.info("  %s", e)
+
+                # Reset book with the new snapshot
+                bids.clear()
+                asks.clear()
+                apply_additive(b_levels, bids, is_delta=False)
+                apply_additive(a_levels, asks, is_delta=False)
+                deltas_since_snap = 0
+                logger.info(
+                    "SNAPSHOT #%d seq=%s  bids=%d asks=%d",
+                    snap_count, seq, len(b_levels), len(a_levels),
+                )
+
             elif etype == "DELTA":
                 delta_count += 1
+                deltas_since_snap += 1
                 if last_seq is not None and seq is not None and isinstance(seq, int) and seq != last_seq + 1:
                     logger.warning("SEQ GAP: %d -> %d", last_seq, seq)
-                # Apply with both interpretations
-                apply_additive(b_levels, a_bids, is_delta=True)
-                apply_additive(a_levels, a_asks, is_delta=True)
-                apply_absolute(b_levels, b_bids, is_delta=True)
-                apply_absolute(a_levels, b_asks, is_delta=True)
+                apply_additive(b_levels, bids, is_delta=True)
+                apply_additive(a_levels, asks, is_delta=True)
 
             if seq is not None:
                 last_seq = int(seq) if isinstance(seq, (int, float)) else last_seq
 
-            # Compare with REST every 10s (WS paused during REST call)
-            now = time.time()
-            if now - last_check >= 10.0 and msg_count > 1:
-                last_check = now
-                check_count += 1
-                since_snap = now - last_snap_at if last_snap_at > 0 else 0
-
-                try:
-                    async with svc.connector_for_credential("extended", cred) as conn:
-                        rest_book = await conn.get_orderbook(market, depth=COMPARE_LEVELS)
-                except Exception as e:
-                    logger.error("REST error: %s", e)
-                    continue
-
-                rest_bids = [(lvl.price, lvl.size) for lvl in rest_book.bids[:COMPARE_LEVELS]]
-                rest_asks = [(lvl.price, lvl.size) for lvl in rest_book.asks[:COMPARE_LEVELS]]
-
-                # Score book A (additive)
-                a_bid_err, a_bid_avg = score_top(a_bids, rest_bids, "bid", reverse=True)
-                a_ask_err, a_ask_avg = score_top(a_asks, rest_asks, "ask", reverse=False)
-                a_errors = a_bid_err + a_ask_err
-                a_avg = (a_bid_avg + a_ask_avg) / 2
-
-                # Score book B (absolute)
-                b_bid_err, b_bid_avg = score_top(b_bids, rest_bids, "bid", reverse=True)
-                b_ask_err, b_ask_avg = score_top(b_asks, rest_asks, "ask", reverse=False)
-                b_errors = b_bid_err + b_ask_err
-                b_avg = (b_bid_avg + b_ask_avg) / 2
-
-                if not a_errors:
-                    a_pass += 1
-                if not b_errors:
-                    b_pass += 1
-
-                winner = "ADDITIVE" if a_avg <= b_avg else "ABSOLUTE"
-                logger.info(
-                    "CHECK #%d  %.0fs since snap  deltas=%d  msgs=%d",
-                    check_count, since_snap, delta_count, msg_count,
-                )
-                logger.info(
-                    "  ADDITIVE: avg_err=%.1f%%  errors=%d  book=%d/%d  %s",
-                    a_avg, len(a_errors), len(a_bids), len(a_asks),
-                    "OK" if not a_errors else "FAIL",
-                )
-                if a_errors:
-                    for e in a_errors:
-                        logger.info("    %s", e)
-                logger.info(
-                    "  ABSOLUTE: avg_err=%.1f%%  errors=%d  book=%d/%d  %s",
-                    b_avg, len(b_errors), len(b_bids), len(b_asks),
-                    "OK" if not b_errors else "FAIL",
-                )
-                if b_errors:
-                    for e in b_errors:
-                        logger.info("    %s", e)
-                logger.info("  WINNER: %s", winner)
-
-    logger.info("=== DONE: additive=%d/%d  absolute=%d/%d  snaps=%d  deltas=%d  msgs=%d  %.0fs ===",
-                a_pass, check_count, b_pass, check_count, snap_count, delta_count, msg_count, time.time() - start)
+    logger.info(
+        "=== DONE: %d/%d PERFECT  snaps=%d  deltas=%d  msgs=%d  %.0fs ===",
+        pass_count, check_count, snap_count, delta_count, msg_count,
+        time.time() - start,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--market", default="ETH-USD")
-    parser.add_argument("--seconds", type=float, default=120)
+    parser.add_argument("--seconds", type=float, default=180)
     args = parser.parse_args()
     asyncio.run(run(args.market, args.seconds))
 

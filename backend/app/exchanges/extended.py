@@ -379,10 +379,13 @@ class ExtendedExchangeConnector(ExchangeConnector):
     async def subscribe_orderbook(
         self, market: str, depth: int = 20
     ) -> AsyncIterator[OrderBook]:
-        """Stream orderbook via raw WS (same approach as market_data.py).
+        """Stream orderbook via raw WS with background reader.
 
-        Uses raw websockets + json.loads instead of x10 library to avoid
-        Decimal key mismatches and to get seq-gap detection.
+        A background task processes WS messages as fast as possible (just dict
+        updates — no sorting or Decimal conversions).  The generator yields
+        OrderBook snapshots only when the consumer is ready, always reflecting
+        the latest accumulated state.  This prevents the WS book from lagging
+        behind at high message rates (30+ msg/s on Extended).
         """
         if self._config is None:
             raise RuntimeError("Connector not connected.")
@@ -390,91 +393,118 @@ class ExtendedExchangeConnector(ExchangeConnector):
         import json
         import websockets
         from app.streaming.market_data import MarketDataBroker
-        _apply_levels = MarketDataBroker._apply_extended_orderbook_levels
+        _apply = MarketDataBroker._apply_extended_orderbook_levels
 
-        # Match market_data.py URL construction exactly
         ws_url = f"{self._config.stream_url}/orderbooks/{market}"
-        logger.info("Extended WS orderbook connecting to %s", ws_url)
+        logger.warning("Extended WS orderbook connecting to %s", ws_url)
 
         while True:
             bids: dict[float, float] = {}
             asks: dict[float, float] = {}
             last_seq: int | None = None
+            update_event = asyncio.Event()
+            reader_error: BaseException | None = None
+            need_reconnect = False
 
             try:
                 async with websockets.connect(
                     ws_url, max_size=2**22, ping_interval=20, ping_timeout=20,
                 ) as ws:
-                    logger.info("Extended WS orderbook connected for %s", market)
-                    while True:
-                        raw = await ws.recv()
-                        if isinstance(raw, bytes):
-                            raw = raw.decode("utf-8", errors="replace")
-                        if raw == "ping":
-                            await ws.send("pong")
-                            continue
+                    logger.warning("Extended WS orderbook connected for %s", market)
 
+                    async def _reader() -> None:
+                        nonlocal last_seq, reader_error, need_reconnect
                         try:
-                            event = json.loads(raw)
-                        except json.JSONDecodeError:
-                            continue
+                            while True:
+                                raw = await ws.recv()
+                                if isinstance(raw, bytes):
+                                    raw = raw.decode("utf-8", errors="replace")
+                                if raw == "ping":
+                                    await ws.send("pong")
+                                    continue
 
-                        event_type = str(event.get("type") or "").upper()
-                        seq_raw = event.get("seq")
-                        seq = int(seq_raw) if isinstance(seq_raw, (int, float, str)) else None
-                        data = event.get("data")
-                        if not isinstance(data, dict):
-                            continue
+                                try:
+                                    event = json.loads(raw)
+                                except json.JSONDecodeError:
+                                    continue
 
-                        if event_type == "SNAPSHOT":
-                            # BBA snapshots have 1-2 levels — don't wipe the book.
-                            # Full snapshots (every ~60s) have many levels — replace.
-                            b_levels = data.get("b") or []
-                            a_levels = data.get("a") or []
-                            is_full = len(b_levels) > 2 or len(a_levels) > 2
-                            if is_full:
-                                bids.clear()
-                                asks.clear()
-                            elif last_seq is not None and seq is not None and seq != last_seq + 1:
-                                # Seq gap before a BBA snapshot — missed deltas,
-                                # book is stale. Reconnect for a fresh full snapshot.
+                                etype = str(event.get("type") or "").upper()
+                                seq_raw = event.get("seq")
+                                seq = int(seq_raw) if isinstance(seq_raw, (int, float, str)) else None
+                                data = event.get("data")
+                                if not isinstance(data, dict):
+                                    continue
+
+                                if etype == "SNAPSHOT":
+                                    b_levels = data.get("b") or []
+                                    a_levels = data.get("a") or []
+                                    is_full = len(b_levels) > 2 or len(a_levels) > 2
+                                    if is_full:
+                                        bids.clear()
+                                        asks.clear()
+                                    elif last_seq is not None and seq is not None and seq != last_seq + 1:
+                                        need_reconnect = True
+                                        update_event.set()
+                                        return
+                                    _apply(levels=b_levels, side_levels=bids, is_delta=False)
+                                    _apply(levels=a_levels, side_levels=asks, is_delta=False)
+                                    if seq is not None:
+                                        last_seq = seq
+                                elif etype == "DELTA":
+                                    if last_seq is not None and seq is not None and seq != last_seq + 1:
+                                        need_reconnect = True
+                                        update_event.set()
+                                        return
+                                    _apply(levels=data.get("b"), side_levels=bids, is_delta=True)
+                                    _apply(levels=data.get("a"), side_levels=asks, is_delta=True)
+                                    if seq is not None:
+                                        last_seq = seq
+                                else:
+                                    continue
+
+                                update_event.set()
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            reader_error = exc
+                            update_event.set()
+
+                    reader_task = asyncio.create_task(_reader())
+                    try:
+                        while True:
+                            await update_event.wait()
+                            update_event.clear()
+
+                            if reader_error is not None:
+                                raise reader_error
+                            if need_reconnect:
                                 logger.warning(
-                                    "Extended orderbook seq gap (BBA) for %s: %d -> %d, reconnecting",
-                                    market, last_seq, seq,
+                                    "Extended orderbook seq gap for %s, reconnecting", market,
                                 )
                                 break
-                            _apply_levels(levels=b_levels, side_levels=bids, is_delta=False)
-                            _apply_levels(levels=a_levels, side_levels=asks, is_delta=False)
-                            if seq is not None:
-                                last_seq = seq
-                        elif event_type == "DELTA":
-                            if last_seq is not None and seq is not None and seq != last_seq + 1:
-                                logger.warning(
-                                    "Extended orderbook seq gap for %s: %d -> %d, reconnecting",
-                                    market, last_seq, seq,
-                                )
-                                break  # reconnect to get fresh snapshot
-                            _apply_levels(levels=data.get("b"), side_levels=bids, is_delta=True)
-                            _apply_levels(levels=data.get("a"), side_levels=asks, is_delta=True)
-                            if seq is not None:
-                                last_seq = seq
-                        else:
-                            continue
+                            if not bids and not asks:
+                                continue
 
-                        sorted_bids = sorted(bids.items(), key=lambda x: x[0], reverse=True)[:depth]
-                        sorted_asks = sorted(asks.items(), key=lambda x: x[0])[:depth]
-                        yield OrderBook(
-                            market=market,
-                            bids=[
-                                OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
-                                for px, qty in sorted_bids
-                            ],
-                            asks=[
-                                OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
-                                for px, qty in sorted_asks
-                            ],
-                            timestamp=datetime.now(timezone.utc),
-                        )
+                            sorted_bids = sorted(bids.items(), key=lambda x: x[0], reverse=True)[:depth]
+                            sorted_asks = sorted(asks.items(), key=lambda x: x[0])[:depth]
+                            yield OrderBook(
+                                market=market,
+                                bids=[
+                                    OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
+                                    for px, qty in sorted_bids
+                                ],
+                                asks=[
+                                    OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty)))
+                                    for px, qty in sorted_asks
+                                ],
+                                timestamp=datetime.now(timezone.utc),
+                            )
+                    finally:
+                        reader_task.cancel()
+                        try:
+                            await reader_task
+                        except asyncio.CancelledError:
+                            pass
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -558,8 +588,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 while True:
                     try:
                         msg = await stream.recv()
-                    except Exception:
-                        break
+                    except Exception as exc:
+                        logger.warning("Extended orders WS disconnected: %s", exc)
+                        raise
                     # msg is WrappedStreamResponse — actual data is in msg.data
                     account_data = getattr(msg, "data", None)
                     if account_data is None:
@@ -630,8 +661,9 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 while True:
                     try:
                         msg = await stream.recv()
-                    except Exception:
-                        break
+                    except Exception as exc:
+                        logger.warning("Extended account WS disconnected: %s", exc)
+                        raise
 
                     # msg is WrappedStreamResponse — actual data is in msg.data
                     account_data = getattr(msg, "data", None)

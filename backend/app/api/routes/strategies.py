@@ -524,22 +524,6 @@ async def _validate_spread_grid_config(
     if requote_ms < 50:
         raise HTTPException(status_code=400, detail="requote_interval_ms must be >= 50")
 
-    try:
-        latency_ms = int(config.get("latency_warning_ms", 500))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Invalid latency_warning_ms") from exc
-    if latency_ms < 100:
-        raise HTTPException(status_code=400, detail="latency_warning_ms must be >= 100")
-
-    funding_dodge = bool(config.get("funding_dodge", False))
-    if funding_dodge:
-        try:
-            dodge_sec = int(config.get("funding_dodge_seconds", 30))
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail="Invalid funding_dodge_seconds") from exc
-        if dodge_sec < 1:
-            raise HTTPException(status_code=400, detail="funding_dodge_seconds must be >= 1")
-
     exchange_service = ExchangeService()
     try:
         async with exchange_service.connector_for_credential(
@@ -866,6 +850,7 @@ async def list_strategy_summary(
                 is_stale=stale_run,
                 strategy_type=strategy.strategy_type or "",
                 runtime_state=run.runtime_state if run else {},
+                created_at=strategy.created_at,
             )
         )
     return response

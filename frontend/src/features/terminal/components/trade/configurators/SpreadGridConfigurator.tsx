@@ -8,7 +8,8 @@ import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
 import type { ExchangeMarketsResponse } from '../../../types/market';
-import { getMarketRules, findMarketBySymbol, normalizeSymbolKey } from '../../../utils/marketMeta';
+import { getMarketRules, findMarketBySymbol, normalizeSymbolKey, parseNumberSafe } from '../../../utils/marketMeta';
+import { truncateToDecimals } from '../../../utils/format';
 import { fetchWithAuth, requestWithAuth } from '../../../utils/requestWithAuth';
 import type { GridPreviewLine } from './GridConfigurator';
 
@@ -98,14 +99,39 @@ const SpreadGridConfigurator = ({
         return found ? getMarketRules(found) : null;
     }, [marketsQuery.data, marketSymbol, asset]);
 
-    const lotSize = useMemo(() => {
+    const marketInfo = useMemo(() => {
         const items = marketsQuery.data?.items || [];
         const found = findMarketBySymbol(items, normalizeSymbolKey(marketSymbol), asset, 'USD');
-        const v = Number(found?.lot_size ?? found?.min_order_size ?? 0);
-        return Number.isFinite(v) && v > 0 ? v : null;
+        if (!found) return { lotSize: null, tickSize: null, minOrderSize: null, assetPrecision: 6 };
+        const lotSize = parseNumberSafe(found.lot_size ?? found.order_size_step ?? null);
+        const tickSize = parseNumberSafe(found.tick_size ?? null);
+        const minOrderSize = parseNumberSafe(found.min_order_size ?? null);
+        const rules = getMarketRules(found);
+        const assetPrecision = rules.assetPrecision ?? 6;
+        return {
+            lotSize: lotSize && lotSize > 0 ? lotSize : null,
+            tickSize: tickSize && tickSize > 0 ? tickSize : null,
+            minOrderSize: minOrderSize && minOrderSize > 0 ? minOrderSize : null,
+            assetPrecision,
+        };
     }, [marketsQuery.data, marketSymbol, asset]);
 
+    const { lotSize, assetPrecision } = marketInfo;
+
     const defaultMaxLev = marketRules?.maxLeverage ?? 20;
+
+    /** Round qty down to lot_size step, or truncate to assetPrecision */
+    const roundQty = (raw: number): number => {
+        if (raw <= 0) return 0;
+        if (lotSize && lotSize > 0) return Math.floor(raw / lotSize) * lotSize;
+        return truncateToDecimals(raw, assetPrecision);
+    };
+
+    /** Format qty for display using assetPrecision */
+    const fmtQty = (qty: number): string => {
+        if (qty <= 0) return '0';
+        return qty.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: assetPrecision });
+    };
 
     // ── Balance ────────────────────────────────────────────────────────
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
@@ -129,18 +155,16 @@ const SpreadGridConfigurator = ({
 
     // ── State ──────────────────────────────────────────────────────────
     const [spacingMode, setSpacingMode] = useState<SpacingMode>('bba');
-    const [orderSizeStr, setOrderSizeStr] = useState('');
+    const [orderSizeUsdStr, setOrderSizeUsdStr] = useState('');   // notional USD per order
     const [spacingBpsStr, setSpacingBpsStr] = useState('20');
     const [resetThresholdStr, setResetThresholdStr] = useState('20');
-    const [maxInventoryStr, setMaxInventoryStr] = useState('50');
+    const [maxInvUsdStr, setMaxInvUsdStr] = useState('');         // max inventory in USD
     const [stopLossStr, setStopLossStr] = useState('50');
     const [leverageStr, setLeverageStr] = useState('');
     const [marginStr, setMarginStr] = useState('');
 
     // Phase 2 fields
     const [chaseOnFill, setChaseOnFill] = useState(true);
-    const [fundingDodge, setFundingDodge] = useState(false);
-    const [fundingDodgeSecondsStr, setFundingDodgeSecondsStr] = useState('30');
     const [maxResetsStr, setMaxResetsStr] = useState('5');
     const [minSpreadTicksStr, setMinSpreadTicksStr] = useState('1');
     const [closeOnStop, setCloseOnStop] = useState(true);
@@ -156,7 +180,7 @@ const SpreadGridConfigurator = ({
         if (leverageInitRef.current) return;
         if (defaultMaxLev > 0) {
             leverageInitRef.current = true;
-            setLeverageStr(String(Math.min(defaultMaxLev, 20)));
+            setLeverageStr(String(defaultMaxLev));
         }
     }, [defaultMaxLev]);
 
@@ -165,22 +189,33 @@ const SpreadGridConfigurator = ({
     const leverageNum = parseFloat(leverageStr) || 1;
     const notional = marginNum * leverageNum;
 
-    const autoOrderSize = useMemo(() => {
-        if (currentPrice <= 0 || notional <= 0) return 0;
-        // Spread grid places 1 buy + 1 sell, so half notional per side
-        const raw = notional / 2 / currentPrice;
-        return lotSize ? Math.floor(raw / lotSize) * lotSize : parseFloat(raw.toFixed(6));
-    }, [currentPrice, notional, lotSize]);
+    // Order size: user types USD notional, we convert to qty for API
+    const orderSizeUsdNum = parseFloat(orderSizeUsdStr) || 0;
 
-    // If user hasn't typed a custom order size, use auto-computed
-    const orderSizeNum = parseFloat(orderSizeStr) || autoOrderSize;
+    // Auto order size from margin (fallback when user hasn't typed)
+    const autoOrderSizeUsd = useMemo(() => {
+        if (notional <= 0) return 0;
+        return notional / 2;  // half notional per side
+    }, [notional]);
+
+    const effectiveOrderSizeUsd = orderSizeUsdNum > 0 ? orderSizeUsdNum : autoOrderSizeUsd;
+    const effectiveOrderSizeQty = useMemo(() => {
+        if (currentPrice <= 0 || effectiveOrderSizeUsd <= 0) return 0;
+        return roundQty(effectiveOrderSizeUsd / currentPrice);
+    }, [currentPrice, effectiveOrderSizeUsd, lotSize, assetPrecision]);
+
+    // Max inventory: user types USD, convert to qty for API
+    const maxInvUsdNum = parseFloat(maxInvUsdStr) || 0;
+    const maxInventoryQty = useMemo(() => {
+        if (currentPrice <= 0 || maxInvUsdNum <= 0) return 0;
+        return roundQty(maxInvUsdNum / currentPrice);
+    }, [currentPrice, maxInvUsdNum, lotSize, assetPrecision]);
+
     const spacingBpsNum = parseFloat(spacingBpsStr) || 20;
     const resetThresholdNum = parseFloat(resetThresholdStr) || 20;
-    const maxInventoryNum = parseFloat(maxInventoryStr) || 50;
     const stopLossNum = parseFloat(stopLossStr) || 50;
     const maxResetsNum = parseInt(maxResetsStr) || 5;
     const minSpreadTicksNum = parseInt(minSpreadTicksStr) ?? 1;
-    const fundingDodgeSeconds = parseInt(fundingDodgeSecondsStr) || 30;
 
     // Effective spacing_bps for API
     const effectiveSpacingBps = spacingMode === 'bba' ? -1 : spacingBpsNum;
@@ -214,21 +249,22 @@ const SpreadGridConfigurator = ({
         const errors: string[] = [];
         if (!credentialId) errors.push('Connect exchange credentials');
         if (currentPrice <= 0) errors.push('Waiting for market price');
-        if (orderSizeNum <= 0) errors.push('Order size must be positive');
-        if (lotSize && orderSizeNum > 0 && orderSizeNum < lotSize)
-            errors.push(`Order size below exchange minimum (${lotSize})`);
-        if (maxInventoryNum <= orderSizeNum) errors.push('Max inventory must be greater than order size');
+        if (effectiveOrderSizeQty <= 0) errors.push('Order size must be positive');
+        const minSize = marketInfo.minOrderSize ?? lotSize;
+        if (minSize && effectiveOrderSizeQty > 0 && effectiveOrderSizeQty < minSize)
+            errors.push(`Order size below exchange minimum (${fmtQty(minSize)} ${asset})`);
+        if (maxInvUsdNum > 0 && maxInventoryQty <= effectiveOrderSizeQty) errors.push('Max inventory must be greater than order size');
+        if (maxInvUsdNum <= 0) errors.push('Max inventory must be positive');
         if (stopLossNum <= 0) errors.push('Stop loss must be positive');
         if (spacingMode === 'fixed' && spacingBpsNum <= 0) errors.push('Spacing must be positive');
         if (spacingMode === 'fixed' && resetThresholdNum <= spacingBpsNum)
             errors.push('Reset threshold must be greater than spacing');
         if (maxResetsNum < 1) errors.push('Max resets/min must be at least 1');
         if (isNaN(minSpreadTicksNum) || minSpreadTicksNum < 0) errors.push('Min spread ticks must be >= 0');
-        if (fundingDodge && fundingDodgeSeconds < 1) errors.push('Funding dodge seconds must be at least 1');
         return errors;
-    }, [credentialId, currentPrice, orderSizeNum, lotSize, maxInventoryNum,
+    }, [credentialId, currentPrice, effectiveOrderSizeQty, lotSize, maxInvUsdNum, maxInventoryQty,
         stopLossNum, spacingMode, spacingBpsNum, resetThresholdNum,
-        maxResetsNum, minSpreadTicksNum, fundingDodge, fundingDodgeSeconds]);
+        maxResetsNum, minSpreadTicksNum]);
 
     const isValid = validationErrors.length === 0;
 
@@ -242,18 +278,16 @@ const SpreadGridConfigurator = ({
 
         const configPayload: Record<string, unknown> = {
             market: marketSymbol,
-            order_size: String(orderSizeNum),
+            order_size: String(effectiveOrderSizeQty),
             spacing_bps: String(effectiveSpacingBps),
             reset_threshold_bps: String(resetThresholdNum),
             min_spread_ticks: minSpreadTicksNum,
             chase_on_fill: chaseOnFill,
-            max_inventory: String(maxInventoryNum),
+            max_inventory: String(maxInventoryQty),
             session_stop_loss_usd: String(stopLossNum),
             max_resets_per_minute: maxResetsNum,
             close_on_stop: closeOnStop,
             unwind_mode: unwindMode,
-            funding_dodge: fundingDodge,
-            funding_dodge_seconds: fundingDodgeSeconds,
         };
 
         try {
@@ -344,7 +378,7 @@ const SpreadGridConfigurator = ({
                         </div>
                     </div>
                     <div className={cellHint}>
-                        {currentPrice > 0 && <span className="text-2xs text-muted-foreground">${fmt(currentPrice)}</span>}
+                        {currentPrice > 0 && <span className="text-2xs text-muted-foreground">{fmt(currentPrice)} USD</span>}
                     </div>
                     <div className={cellSlider}>
                         {spreadBps > 0 && <span className="text-2xs text-muted-foreground">spread {spreadBps.toFixed(1)}bps</span>}
@@ -364,7 +398,7 @@ const SpreadGridConfigurator = ({
                         <div className={cellHint}>
                             {currentPrice > 0 && spacingBpsNum > 0 && (
                                 <span className="text-2xs text-muted-foreground">
-                                    ±${fmt(currentPrice * spacingBpsNum / 10000)}
+                                    ±{fmt(currentPrice * spacingBpsNum / 10000)} USD
                                 </span>
                             )}
                         </div>
@@ -375,21 +409,24 @@ const SpreadGridConfigurator = ({
                     </div>
                 )}
 
-                {/* Order Size */}
+                {/* Order Size (USD notional) */}
                 <div>
                     <div className={cellLabel}>
                         <label className="text-2xs text-muted-foreground uppercase">Order Size</label>
                     </div>
                     <div className={cellInput}>
-                        <Input type="number" value={orderSizeStr || (autoOrderSize > 0 ? String(autoOrderSize) : '')}
-                            onChange={e => setOrderSizeStr(e.target.value)}
-                            placeholder={autoOrderSize > 0 ? String(autoOrderSize) : '0.001'}
-                            className={inputClass} />
+                        <div className="relative">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">USD</span>
+                            <Input type="number" value={orderSizeUsdStr || (autoOrderSizeUsd > 0 ? String(Math.round(autoOrderSizeUsd)) : '')}
+                                onChange={e => setOrderSizeUsdStr(e.target.value)}
+                                placeholder={autoOrderSizeUsd > 0 ? String(Math.round(autoOrderSizeUsd)) : '100'}
+                                className={`${inputClass} pl-10`} />
+                        </div>
                     </div>
                     <div className={cellHint}>
-                        {orderSizeNum > 0 && currentPrice > 0 && (
+                        {effectiveOrderSizeQty > 0 && (
                             <span className="text-2xs text-muted-foreground">
-                                ${fmt(orderSizeNum * currentPrice)} notional
+                                {fmtQty(effectiveOrderSizeQty)} {asset}
                             </span>
                         )}
                     </div>
@@ -402,15 +439,15 @@ const SpreadGridConfigurator = ({
                         <label className="text-2xs text-muted-foreground uppercase flex items-center gap-1">
                             Margin
                             {availableBalance != null && (
-                                <span className="text-muted-foreground font-normal normal-case">· ${fmt(availableBalance)}</span>
+                                <span className="text-muted-foreground font-normal normal-case">· {fmt(availableBalance)} USD</span>
                             )}
                         </label>
                     </div>
                     <div className={cellInput}>
                         <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">USD</span>
                             <Input type="number" value={marginStr} onChange={e => setMarginStr(e.target.value)}
-                                placeholder="0.00" className={`${inputClass} pl-6 ${availableBalance != null ? 'pr-14' : ''}`} />
+                                placeholder="0.00" className={`${inputClass} pl-10 ${availableBalance != null ? 'pr-14' : ''}`} />
                             {availableBalance != null && (
                                 <button onClick={() => setMarginStr(String(availableBalance))}
                                     className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs font-medium text-primary hover:text-primary transition-colors">
@@ -420,9 +457,20 @@ const SpreadGridConfigurator = ({
                         </div>
                     </div>
                     <div className={cellHint}>
-                        <span className="text-2xs text-muted-foreground">
-                            {leverageNum}x · ${fmt(notional)} notional
-                        </span>
+                        <div className="flex items-center gap-1">
+                            {[5, 10, 20, defaultMaxLev].filter((v, i, a) => a.indexOf(v) === i && v <= defaultMaxLev).map(lev => (
+                                <button key={lev}
+                                    onClick={() => setLeverageStr(String(lev))}
+                                    className={`px-1.5 py-0 text-2xs rounded transition-colors cursor-pointer ${
+                                        leverageNum === lev
+                                            ? 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}>
+                                    {lev}x
+                                </button>
+                            ))}
+                            <span className="text-2xs text-muted-foreground ml-1">{fmt(notional)} USD</span>
+                        </div>
                     </div>
                     <div className={cellSlider}>
                         {availableBalance != null && availableBalance > 0 && (
@@ -432,19 +480,22 @@ const SpreadGridConfigurator = ({
                     </div>
                 </div>
 
-                {/* Max Inventory */}
+                {/* Max Inventory (USD) */}
                 <div>
                     <div className={cellLabel}>
                         <label className="text-2xs text-muted-foreground uppercase">Max Inv</label>
                     </div>
                     <div className={cellInput}>
-                        <Input type="number" value={maxInventoryStr} onChange={e => setMaxInventoryStr(e.target.value)}
-                            placeholder="50" min={0} className={inputClass} />
+                        <div className="relative">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">USD</span>
+                            <Input type="number" value={maxInvUsdStr} onChange={e => setMaxInvUsdStr(e.target.value)}
+                                placeholder="5000" min={0} className={`${inputClass} pl-10`} />
+                        </div>
                     </div>
                     <div className={cellHint}>
-                        {maxInventoryNum > 0 && currentPrice > 0 && (
+                        {maxInventoryQty > 0 && (
                             <span className="text-2xs text-muted-foreground">
-                                ${fmt(maxInventoryNum * currentPrice)}
+                                {fmtQty(maxInventoryQty)} {asset}
                             </span>
                         )}
                     </div>
@@ -458,16 +509,28 @@ const SpreadGridConfigurator = ({
                     </div>
                     <div className={cellInput}>
                         <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">$</span>
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">USD</span>
                             <Input type="number" value={stopLossStr} onChange={e => setStopLossStr(e.target.value)}
-                                placeholder="50" min={1} className={`${inputClass} pl-6`} />
+                                placeholder="50" min={1} className={`${inputClass} pl-10`} />
                         </div>
                     </div>
                     <div className={cellHint}>
-                        <span className="text-2xs text-muted-foreground">session PnL limit</span>
+                        <div className="flex items-center gap-1">
+                            {[5, 10, 25, 50].map(pct => (
+                                <button key={pct}
+                                    onClick={() => marginNum > 0 && setStopLossStr(String(Math.round(marginNum * pct / 100)))}
+                                    className={`px-1.5 py-0 text-2xs rounded transition-colors ${
+                                        marginNum > 0 && stopLossNum === Math.round(marginNum * pct / 100)
+                                            ? 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    } ${marginNum <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                    {pct}%
+                                </button>
+                            ))}
+                        </div>
                     </div>
                     <div className={cellSlider}>
-                        <Slider min={10} max={500} step={10} value={[stopLossNum]}
+                        <Slider min={10} max={Math.max(500, marginNum)} step={10} value={[stopLossNum]}
                             onValueChange={([v]) => setStopLossStr(String(v))} className="w-full" />
                     </div>
                 </div>
@@ -533,24 +596,24 @@ const SpreadGridConfigurator = ({
                         </div>
                     </div>
 
-                    {/* Min Spread Ticks */}
+                    {/* Min Spread Ticks (STP) */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">STP Ticks</label>
+                            <label className="text-2xs text-muted-foreground uppercase" title="Self-Trade Prevention: minimum tick gap between your own buy and sell orders to avoid trading against yourself">STP Ticks</label>
                         </div>
                         <div className={cellInput}>
                             <Input type="number" value={minSpreadTicksStr} onChange={e => setMinSpreadTicksStr(e.target.value)}
                                 placeholder="1" min={0} max={10} className={inputClass} />
                         </div>
                         <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">min bid-ask gap</span>
+                            <span className="text-2xs text-muted-foreground">prevents self-trading</span>
                         </div>
                     </div>
 
                     {/* Chase on Fill toggle */}
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">Chase Fills</label>
+                            <label className="text-2xs text-muted-foreground uppercase" title="When at max inventory, moves exit order to best price (BBO) to close position faster instead of waiting at the original level">Chase Fills</label>
                         </div>
                         <div className={cellInput}>
                             <button onClick={() => setChaseOnFill(!chaseOnFill)}
@@ -563,34 +626,7 @@ const SpreadGridConfigurator = ({
                             </button>
                         </div>
                         <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">cancel+replace exits</span>
-                        </div>
-                    </div>
-
-                    {/* Funding Dodge toggle */}
-                    <div>
-                        <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">Funding Dodge</label>
-                        </div>
-                        <div className={cellInput}>
-                            <button onClick={() => setFundingDodge(!fundingDodge)}
-                                className={`w-full h-9 text-sm rounded-lg border transition-colors ${
-                                    fundingDodge
-                                        ? 'bg-amber-500/20 border-amber-500/30 text-amber-400'
-                                        : 'bg-input border-border text-muted-foreground'
-                                }`}>
-                                {fundingDodge ? 'ON' : 'OFF'}
-                            </button>
-                        </div>
-                        <div className={cellHint}>
-                            {fundingDodge && (
-                                <div className="flex items-center gap-1">
-                                    <Input type="number" value={fundingDodgeSecondsStr}
-                                        onChange={e => setFundingDodgeSecondsStr(e.target.value)}
-                                        className="h-5 w-12 text-2xs text-right bg-input border-border px-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
-                                    <span className="text-2xs text-muted-foreground">s before</span>
-                                </div>
-                            )}
+                            <span className="text-2xs text-muted-foreground">chase exit to BBO at max inv</span>
                         </div>
                     </div>
 
@@ -644,14 +680,13 @@ const SpreadGridConfigurator = ({
             <div className="mt-2 px-1 text-2xs text-muted-foreground">
                 {currentPrice > 0 && (
                     <span>
-                        Mid: ${fmt(currentPrice)}
-                        {bestBid > 0 && <>{' · '}Bid: ${fmt4(bestBid)}</>}
-                        {bestAsk > 0 && <>{' · '}Ask: ${fmt4(bestAsk)}</>}
+                        Mid: {fmt(currentPrice)}
+                        {bestBid > 0 && <>{' · '}Bid: {fmt4(bestBid)}</>}
+                        {bestAsk > 0 && <>{' · '}Ask: {fmt4(bestAsk)}</>}
                         {spreadBps > 0 && <>{' · '}Spread: {spreadBps.toFixed(1)}bps</>}
-                        {orderSizeNum > 0 && <>{' · '}{orderSizeNum} {asset}/order</>}
+                        {effectiveOrderSizeQty > 0 && <>{' · '}{fmtQty(effectiveOrderSizeQty)} {asset}/order ({fmt(effectiveOrderSizeUsd)} USD)</>}
                         {spacingMode === 'bba' && <>{' · '}<span className="text-sky-400">Join BBA</span></>}
                         {chaseOnFill && <>{' · '}<span className="text-emerald-400">chase</span></>}
-                        {fundingDodge && <>{' · '}<span className="text-amber-400">dodge</span></>}
                     </span>
                 )}
             </div>
