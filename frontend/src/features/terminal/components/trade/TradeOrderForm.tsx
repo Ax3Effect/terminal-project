@@ -433,6 +433,102 @@ const TradeOrderForm = ({
         setSliderVal(0);
     };
 
+    const handleSubmitProOrder = async (side: 'buy' | 'sell') => {
+        if (!selectedCredentialId || !activeExchange) {
+            setSubmitError('Connect an API key to place orders.');
+            return;
+        }
+        const amountValue = parseFloat(amount.replace(/,/g, ''));
+        if (!amountValue || amountValue <= 0) {
+            setSubmitError('Enter a valid amount.');
+            return;
+        }
+        const market = marketSymbol;
+        const sizeValue = amountMode === 'USD' ? amountValue / executionPrice : amountValue;
+
+        setIsSubmitting(true);
+        setSubmitError(null);
+        setSubmitSuccess(null);
+
+        try {
+            let strategyType: string;
+            let config: Record<string, unknown>;
+
+            if (proMode === 'SPLIT') {
+                strategyType = splitStrategy; // 'twap' or 'vwap'
+                const durationMap: Record<string, number> = {
+                    '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400,
+                };
+                const duration = splitDuration === 'custom'
+                    ? parseInt(splitCustomDuration || '1800', 10)
+                    : durationMap[splitDuration] || 1800;
+                config = {
+                    market,
+                    side,
+                    total_qty: sizeValue,
+                    duration_seconds: duration,
+                    urgency_bps: splitUrgency * 2, // 0-100 slider -> 0-200 bps
+                    limit_only: splitLimitOnly,
+                };
+            } else if (proMode === 'CHASE') {
+                strategyType = 'chase';
+                config = {
+                    market,
+                    side,
+                    total_qty: sizeValue,
+                    chase_distance_bps: parseFloat(chaseDistance) * 100, // % to bps
+                    max_deviation_bps: parseFloat(chaseMax) * 100,
+                    retry_interval_ms: parseInt(chaseRetry, 10) || 100,
+                };
+            } else {
+                // SCALED
+                strategyType = 'scale';
+                config = {
+                    market,
+                    side,
+                    total_qty: sizeValue,
+                    price_from: parseFloat(scaledPriceFrom.replace(/,/g, '')) || 0,
+                    price_to: parseFloat(scaledPriceTo.replace(/,/g, '')) || 0,
+                    num_orders: parseInt(scaledOrderCount, 10) || 5,
+                    distribution: scaledDistribution,
+                    skew: scaledSkew,
+                };
+            }
+
+            // 1. Create strategy
+            const createRes = await requestWithAuth<{ id: string }>('/api/v1/strategies', {
+                method: 'POST',
+                body: {
+                    exchange_slug: activeExchange.id,
+                    name: `${strategyType.toUpperCase()} ${market} ${side}`,
+                    strategy_type: strategyType,
+                    credential_id: selectedCredentialId,
+                    config,
+                },
+            });
+            if (!createRes.id) {
+                setSubmitError((createRes as any).detail || 'Failed to create strategy.');
+                return;
+            }
+
+            // 2. Start strategy
+            const startRes = await requestWithAuth<{ id: string }>(`/api/v1/strategies/${createRes.id}/start`, {
+                method: 'POST',
+            });
+            if (!startRes.id) {
+                setSubmitError((startRes as any).detail || 'Failed to start strategy.');
+                return;
+            }
+
+            setSubmitSuccess(`${strategyType.toUpperCase()} order started`);
+            refreshAfterTrade(selectedCredentialId);
+        } catch (err: any) {
+            setSubmitError(err?.message || 'Failed to submit PRO order.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     const handleSubmitOrder = async (side: 'buy' | 'sell') => {
         setSubmitError(null);
         setSubmitSuccess(null);
@@ -442,7 +538,7 @@ const TradeOrderForm = ({
             return;
         }
         if (orderType === 'PRO') {
-            setSubmitError('Stop orders are not supported yet.');
+            await handleSubmitProOrder(side);
             return;
         }
 
@@ -1814,7 +1910,7 @@ const TradeOrderForm = ({
                         {orderType === 'PRO' && proMode === 'SCALED' ? (
                             /* Single button for SCALED mode based on price range position */
                             <Button
-                                disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
+                                disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                 onClick={() => handleSubmitOrder(scaledSide)}
                                 className={`w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg ${
                                     scaledSide === 'buy'
@@ -1827,14 +1923,14 @@ const TradeOrderForm = ({
                         ) : (
                             <div className="grid grid-cols-2 gap-2">
                                 <Button
-                                    disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
+                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                     onClick={() => handleSubmitOrder('buy')}
                                     className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-long hover:bg-long-light disabled:bg-long/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                                 >
                                     {isSubmitting ? 'Submitting...' : 'BUY / LONG'}
                                 </Button>
                                 <Button
-                                    disabled={orderType === 'PRO' || orderValue === 0 || isOverBalance || isSubmitting}
+                                    disabled={orderValue === 0 || isOverBalance || isSubmitting}
                                     onClick={() => handleSubmitOrder('sell')}
                                     className="w-full h-9 rounded-xl font-bold text-2xs text-black transition-all active:scale-[0.98] shadow-lg bg-short hover:bg-red-400 disabled:bg-short/50 disabled:cursor-not-allowed disabled:shadow-none truncate"
                                 >

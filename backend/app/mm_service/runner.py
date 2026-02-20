@@ -19,6 +19,11 @@ from app.mm_service.strategies.grid import GridStrategyConfig, run_grid_strategy
 from app.mm_service.strategies.range_grid import RangeGridConfig, run_range_grid_strategy
 from app.mm_service.strategies.hedged_mm import HedgedMMConfig, run_hedged_mm_strategy
 from app.mm_service.strategies.spread_grid import SpreadGridConfig, run_spread_grid_strategy
+from app.mm_service.strategies.scale import ScaleConfig, run_scale_strategy
+from app.mm_service.strategies.chase import ChaseConfig, run_chase_strategy
+from app.mm_service.strategies.twap import TWAPConfig, run_twap_strategy
+from app.mm_service.strategies.vwap import VWAPConfig, run_vwap_strategy
+from app.mm_service.strategies.delta_neutral import DeltaNeutralConfig, run_delta_neutral_strategy
 from app.exchanges.service import ExchangeService
 from app.models import (
     BotRun,
@@ -326,6 +331,97 @@ def _build_spread_grid_config(config: dict[str, Any]) -> SpreadGridConfig | None
     )
 
 
+def _build_scale_config(config: dict[str, Any]) -> ScaleConfig | None:
+    market = config.get("market")
+    side = config.get("side")
+    total_qty = _to_decimal(config.get("total_qty"))
+    price_from = _to_decimal(config.get("price_from"))
+    price_to = _to_decimal(config.get("price_to"))
+    if not market or not side or not total_qty or not price_from or not price_to:
+        return None
+    return ScaleConfig(
+        market=str(market),
+        side=str(side),
+        total_qty=total_qty,
+        price_from=price_from,
+        price_to=price_to,
+        num_orders=int(config.get("num_orders", 5)),
+        distribution=str(config.get("distribution", "linear")),
+        skew=_to_decimal(config.get("skew")) or Decimal("50"),
+        post_only=bool(config.get("post_only", True)),
+    )
+
+
+def _build_chase_config(config: dict[str, Any]) -> ChaseConfig | None:
+    market = config.get("market")
+    side = config.get("side")
+    total_qty = _to_decimal(config.get("total_qty"))
+    if not market or not side or not total_qty:
+        return None
+    return ChaseConfig(
+        market=str(market),
+        side=str(side),
+        total_qty=total_qty,
+        chase_distance_bps=_to_decimal(config.get("chase_distance_bps")) or Decimal("1"),
+        max_deviation_bps=_to_decimal(config.get("max_deviation_bps")) or Decimal("50"),
+        retry_interval_ms=float(config.get("retry_interval_ms", 100)),
+        post_only=bool(config.get("post_only", True)),
+    )
+
+
+def _build_twap_config(config: dict[str, Any]) -> TWAPConfig | None:
+    market = config.get("market")
+    side = config.get("side")
+    total_qty = _to_decimal(config.get("total_qty"))
+    if not market or not side or not total_qty:
+        return None
+    return TWAPConfig(
+        market=str(market),
+        side=str(side),
+        total_qty=total_qty,
+        duration_seconds=int(config.get("duration_seconds", 1800)),
+        urgency_bps=_to_decimal(config.get("urgency_bps")) or Decimal("0"),
+        num_slices=int(config.get("num_slices", 0)),
+        randomize_pct=float(config.get("randomize_pct", 15.0)),
+        limit_only=bool(config.get("limit_only", True)),
+    )
+
+
+def _build_vwap_config(config: dict[str, Any]) -> VWAPConfig | None:
+    market = config.get("market")
+    side = config.get("side")
+    total_qty = _to_decimal(config.get("total_qty"))
+    if not market or not side or not total_qty:
+        return None
+    return VWAPConfig(
+        market=str(market),
+        side=str(side),
+        total_qty=total_qty,
+        duration_seconds=int(config.get("duration_seconds", 1800)),
+        urgency_bps=_to_decimal(config.get("urgency_bps")) or Decimal("0"),
+        num_slices=int(config.get("num_slices", 0)),
+        randomize_pct=float(config.get("randomize_pct", 15.0)),
+        limit_only=bool(config.get("limit_only", True)),
+        lookback_hours=float(config.get("lookback_hours", 4.0)),
+        num_buckets=int(config.get("num_buckets", 20)),
+        fallback_to_twap=bool(config.get("fallback_to_twap", True)),
+    )
+
+
+def _build_delta_neutral_config(config: dict[str, Any]) -> DeltaNeutralConfig | None:
+    total_qty = _to_decimal(config.get("total_qty"))
+    if not total_qty:
+        return None
+    return DeltaNeutralConfig(
+        total_qty=total_qty,
+        leg_a_mode=str(config.get("leg_a_mode", "taker")),
+        leg_b_mode=str(config.get("leg_b_mode", "taker")),
+        maker_limit_offset_bps=_to_decimal(config.get("maker_limit_offset_bps")) or Decimal("1"),
+        maker_timeout_seconds=float(config.get("maker_timeout_seconds", 30)),
+        unwind_on_partial=bool(config.get("unwind_on_partial", True)),
+    )
+
+
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         await _update_bot_status(bot_run_id, BotStatus.RUNNING)
@@ -367,7 +463,7 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
                 return
             credential: ExchangeCredential | None = None
-            requires_strategy_credential = not (strategy_type == "hedged_mm" and has_legs)
+            requires_strategy_credential = not (strategy_type in ("hedged_mm", "delta_neutral") and has_legs)
             if requires_strategy_credential:
                 credential_statement = (
                     select(ExchangeCredential)
@@ -391,12 +487,16 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             await _run_hedged_mm(
                 bot_run_id, stop_event, exchange_service, strategy, strategy_config
             )
+        elif strategy_type == "delta_neutral" and has_legs:
+            await _run_delta_neutral(
+                bot_run_id, stop_event, exchange_service, strategy, strategy_config
+            )
         elif has_legs:
             await _update_bot_status(bot_run_id, BotStatus.ERROR, "Strategy legs not supported")
             return
-        elif strategy_type == "hedged_mm":
+        elif strategy_type in ("hedged_mm", "delta_neutral"):
             await _update_bot_status(
-                bot_run_id, BotStatus.ERROR, "hedged_mm requires strategy legs"
+                bot_run_id, BotStatus.ERROR, f"{strategy_type} requires strategy legs"
             )
             return
         elif strategy_type == "avellaneda":
@@ -469,6 +569,114 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                     await run_spread_grid_strategy(
                         connector,
                         sg_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "scale":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            sc_config = _build_scale_config(strategy_config)
+            if sc_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_scale_strategy(
+                        connector,
+                        sc_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "chase":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            ch_config = _build_chase_config(strategy_config)
+            if ch_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_chase_strategy(
+                        connector,
+                        ch_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "twap":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            tw_config = _build_twap_config(strategy_config)
+            if tw_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_twap_strategy(
+                        connector,
+                        tw_config,
+                        stop_event=stop_event,
+                        on_state=lambda state: _queue_runtime_state_update(
+                            bot_run_id, state
+                        ),
+                    )
+            except Exception as exc:  # pragma: no cover - runtime guard
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+                return
+            finally:
+                stop_event.set()
+                heartbeat_task.cancel()
+        elif strategy_type == "vwap":
+            if credential is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing credentials")
+                return
+            vw_config = _build_vwap_config(strategy_config)
+            if vw_config is None:
+                await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
+                return
+            heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+            try:
+                async with exchange_service.connector_for_credential(
+                    exchange.slug, credential
+                ) as connector:
+                    await run_vwap_strategy(
+                        connector,
+                        vw_config,
                         stop_event=stop_event,
                         on_state=lambda state: _queue_runtime_state_update(
                             bot_run_id, state
@@ -602,6 +810,86 @@ async def _run_hedged_mm(
             )
     except Exception as exc:  # pragma: no cover - runtime guard
         logger.error("hedged_mm error: %s", exc, exc_info=True)
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
+        return
+    finally:
+        stop_event.set()
+        heartbeat_task.cancel()
+
+
+async def _run_delta_neutral(
+    bot_run_id: uuid.UUID,
+    stop_event: asyncio.Event,
+    exchange_service: ExchangeService,
+    strategy: Strategy,
+    strategy_config: dict[str, Any],
+) -> None:
+    """Resolve legs and run delta-neutral strategy with two connectors."""
+    with Session(engine) as session:
+        legs = list(
+            session.exec(
+                select(StrategyLeg).where(StrategyLeg.strategy_id == strategy.id)
+            )
+        )
+        long_leg = next((l for l in legs if l.role in ("long", "maker")), None)
+        short_leg = next((l for l in legs if l.role in ("short", "taker")), None)
+        if not long_leg or not short_leg:
+            await _update_bot_status(
+                bot_run_id, BotStatus.ERROR, "delta_neutral needs long and short legs"
+            )
+            return
+        if not long_leg.credential_id or not short_leg.credential_id:
+            await _update_bot_status(
+                bot_run_id, BotStatus.ERROR, "delta_neutral legs missing credentials"
+            )
+            return
+
+        long_market = str(long_leg.market or "").strip()
+        short_market = str(short_leg.market or "").strip()
+        if not long_market or not short_market:
+            await _update_bot_status(
+                bot_run_id, BotStatus.ERROR, "delta_neutral legs missing markets"
+            )
+            return
+
+        long_cred = session.get(ExchangeCredential, long_leg.credential_id)
+        short_cred = session.get(ExchangeCredential, short_leg.credential_id)
+        long_exchange = session.get(Exchange, long_leg.exchange_id)
+        short_exchange = session.get(Exchange, short_leg.exchange_id)
+
+    if not long_cred or not short_cred or not long_exchange or not short_exchange:
+        await _update_bot_status(
+            bot_run_id, BotStatus.ERROR, "delta_neutral credentials or exchanges not found"
+        )
+        return
+
+    dn_config = _build_delta_neutral_config(strategy_config)
+    if dn_config is None:
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid delta_neutral config")
+        return
+
+    heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
+    try:
+        async with exchange_service.connector_for_credential(
+            long_exchange.slug, long_cred
+        ) as connector_a, exchange_service.connector_for_credential(
+            short_exchange.slug, short_cred
+        ) as connector_b:
+            await run_delta_neutral_strategy(
+                connector_a,
+                connector_b,
+                dn_config,
+                market_a=long_market,
+                market_b=short_market,
+                exchange_a=long_exchange.slug,
+                exchange_b=short_exchange.slug,
+                stop_event=stop_event,
+                on_state=lambda state: _queue_runtime_state_update(
+                    bot_run_id, state
+                ),
+            )
+    except Exception as exc:  # pragma: no cover - runtime guard
+        logger.error("delta_neutral error: %s", exc, exc_info=True)
         await _update_bot_status(bot_run_id, BotStatus.ERROR, str(exc))
         return
     finally:

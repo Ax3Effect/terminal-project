@@ -113,6 +113,8 @@ interface Strategy {
     createdAt?: string | null;
     volume: string;
     cpm: string;
+    strategyType?: string;
+    runtimeState?: Record<string, unknown>;
 }
 
 interface BackendStrategySummary {
@@ -125,6 +127,7 @@ interface BackendStrategySummary {
     pnl?: { value?: string; percent?: string; isPositive?: boolean };
     uptime?: string;
     createdAt?: string | null;
+    strategyType?: string;
     runtimeState?: Record<string, unknown>;
 }
 
@@ -908,6 +911,8 @@ const TradeBottomPanel = ({
                 const sign = cpm >= 0 ? '' : '-';
                 return `${sign}$${Math.abs(cpm).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
             })(),
+            strategyType: (item as any).strategyType ?? (item as any).strategy_type ?? '',
+            runtimeState: (item as any).runtimeState ?? (item as any).runtime_state ?? {},
         }));
         // Sort: Running first, then by createdAt newest-first
         mapped.sort((a, b) => {
@@ -1451,7 +1456,26 @@ const TradeBottomPanel = ({
     // Columns Configuration
     const columns = {
         strategies: [
-            { header: 'Strategy Name', accessor: 'name', className: 'text-foreground font-medium' },
+            {
+                header: 'Strategy Name',
+                accessor: 'name',
+                className: 'text-foreground font-medium',
+                render: (row: Strategy) => {
+                    const st = row.strategyType;
+                    const algoTypes: Record<string, string> = {
+                        twap: 'TWAP', vwap: 'VWAP', chase: 'CHASE', scale: 'SCALE', delta_neutral: 'DN',
+                    };
+                    const badge = st && algoTypes[st];
+                    return (
+                        <div className="flex items-center gap-1.5">
+                            {badge && (
+                                <span className="text-3xs font-bold px-1 py-0.5 rounded bg-primary/15 text-primary shrink-0">{badge}</span>
+                            )}
+                            <span className="truncate">{row.name}</span>
+                        </div>
+                    );
+                },
+            },
             {
                 header: 'Status',
                 accessor: 'status',
@@ -1496,9 +1520,96 @@ const TradeBottomPanel = ({
                     </div>
                 )
             },
-            { header: 'Volume', accessor: 'volume', className: 'text-foreground' },
+            {
+                header: 'Volume / Progress',
+                accessor: 'volume',
+                render: (row: Strategy) => {
+                    const rs = row.runtimeState;
+                    const st = row.strategyType;
+                    if (!rs || !st) return <span className="text-foreground">{row.volume}</span>;
+
+                    const algoTypes = ['twap', 'vwap', 'chase', 'scale', 'delta_neutral'];
+                    if (!algoTypes.includes(st)) return <span className="text-foreground">{row.volume}</span>;
+
+                    const fillPct = parseFloat(String(rs.fill_pct ?? '0'));
+                    const filledQty = String(rs.filled_qty ?? '0');
+                    const totalQty = String(rs.total_qty ?? '0');
+
+                    // Progress bar + percentage
+                    const label = st === 'twap' || st === 'vwap'
+                        ? `${rs.current_slice ?? '?'}/${rs.total_slices ?? '?'} slices`
+                        : st === 'chase'
+                            ? `${rs.num_chases ?? 0} chases`
+                            : st === 'scale'
+                                ? `${rs.num_fills ?? 0}/${rs.num_orders ?? '?'} orders`
+                                : st === 'delta_neutral'
+                                    ? `${(rs.leg_a as any)?.status ?? '?'} / ${(rs.leg_b as any)?.status ?? '?'}`
+                                    : '';
+
+                    return (
+                        <div className="flex flex-col gap-1 min-w-[100px]">
+                            <div className="flex items-center justify-between text-2xs">
+                                <span className="text-foreground font-medium">{fillPct.toFixed(1)}%</span>
+                                <span className="text-muted-foreground">{parseFloat(filledQty).toFixed(4)}/{parseFloat(totalQty).toFixed(4)}</span>
+                            </div>
+                            <div className="w-full h-1.5 bg-border rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-primary rounded-full transition-all duration-300"
+                                    style={{ width: `${Math.min(100, fillPct)}%` }}
+                                />
+                            </div>
+                            <span className="text-3xs text-muted-foreground">{label}</span>
+                        </div>
+                    );
+                },
+            },
             { header: 'CPM', accessor: 'cpm', className: 'text-foreground' },
-            { header: 'Uptime', accessor: 'uptime', className: 'text-muted-foreground ' },
+            {
+                header: 'Uptime / Info',
+                accessor: 'uptime',
+                render: (row: Strategy) => {
+                    const rs = row.runtimeState;
+                    const st = row.strategyType;
+                    if (!rs || !st) return <span className="text-muted-foreground">{row.uptime}</span>;
+
+                    const vwapPrice = parseFloat(String(rs.vwap_price ?? '0'));
+                    const vwapStr = vwapPrice > 0 ? `VWAP: $${vwapPrice.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '';
+
+                    if (st === 'twap' || st === 'vwap') {
+                        const remaining = parseInt(String(rs.time_remaining ?? '0'), 10);
+                        const mins = Math.floor(remaining / 60);
+                        const secs = remaining % 60;
+                        return (
+                            <div className="flex flex-col">
+                                <span className="text-muted-foreground">{row.uptime}</span>
+                                <span className="text-3xs text-primary">{mins > 0 ? `${mins}m ${secs}s left` : `${secs}s left`}</span>
+                                {vwapStr && <span className="text-3xs text-muted-foreground">{vwapStr}</span>}
+                            </div>
+                        );
+                    }
+                    if (st === 'chase') {
+                        const devBps = parseFloat(String(rs.deviation_bps ?? '0'));
+                        const maxDevBps = parseFloat(String(rs.max_deviation_bps ?? '0'));
+                        const orderPrice = String(rs.current_order_price ?? '—');
+                        return (
+                            <div className="flex flex-col">
+                                <span className="text-muted-foreground">{row.uptime}</span>
+                                <span className="text-3xs text-muted-foreground">Dev: {devBps.toFixed(1)}/{maxDevBps}bps</span>
+                                <span className="text-3xs text-muted-foreground">@ {orderPrice}</span>
+                            </div>
+                        );
+                    }
+                    if (st === 'scale') {
+                        return (
+                            <div className="flex flex-col">
+                                <span className="text-muted-foreground">{row.uptime}</span>
+                                {vwapStr && <span className="text-3xs text-muted-foreground">{vwapStr}</span>}
+                            </div>
+                        );
+                    }
+                    return <span className="text-muted-foreground">{row.uptime}</span>;
+                },
+            },
             {
                 header: '',
                 accessor: 'delete',
