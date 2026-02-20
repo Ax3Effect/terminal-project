@@ -35,6 +35,7 @@ export class ExtendedConnector extends BaseExchange {
   private symbolsCacheTime = 0;
   private symbolsCachePromise: Promise<SymbolInfo[]> | null = null;
   private static readonly SYMBOLS_CACHE_TTL = 60_000; // 1 minute
+  private rawMarketsResponse: BackendMarketsResponse | null = null;
 
   protected mapResolutionToApi(resolution: string): string {
     const map: Record<string, string> = {
@@ -75,6 +76,14 @@ export class ExtendedConnector extends BaseExchange {
     return null;
   }
 
+  /** Returns the raw backend markets response, loading if needed. */
+  async getMarketsResponse(): Promise<BackendMarketsResponse> {
+    if (!this.rawMarketsResponse) {
+      await this.getSymbols();
+    }
+    return this.rawMarketsResponse ?? { items: [] };
+  }
+
   async getSymbols(): Promise<SymbolInfo[]> {
     const now = Date.now();
 
@@ -104,6 +113,7 @@ export class ExtendedConnector extends BaseExchange {
       const response = await this.fetchJson<BackendMarketsResponse>(
         `${EXTENDED_BACKEND_BASE}/markets`,
       );
+      this.rawMarketsResponse = response;
       const items = response.items || [];
       return items
         .filter((item) => Boolean(item.symbol))

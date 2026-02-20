@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     ETHEREAL_EXCHANGE_RPC_URL: HttpUrl | None = None
     ETHEREAL_EXCHANGE_BASE_URL: HttpUrl | None = None
     ETHEREAL_EXCHANGE_ARCHIVE_BASE_URL: HttpUrl | None = None
+    HYPERLIQUID_WALLET_ADDRESS: str | None = None
+    HYPERLIQUID_PRIVATE_KEY: str | None = None
+    HYPERLIQUID_USE_VAULT: bool = False
+    HYPERLIQUID_NETWORK: Literal["testnet", "mainnet"] | None = "mainnet"
     PRIVY_JWKS_URL: HttpUrl | None = None
     PRIVY_ISSUER: str | None = "privy.io"
     PRIVY_AUDIENCE: str | None = None

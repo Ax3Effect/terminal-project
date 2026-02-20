@@ -92,13 +92,18 @@ def _round_down(value: Decimal, increment: Decimal | None) -> Decimal:
 
 
 def _normalize_market(market: str) -> str:
-    return (
+    raw = (
         market.replace("/", "-")
         .replace("_", "-")
         .replace("-PERP", "")
         .replace("PERP", "")
         .strip()
     )
+    # Canonical form: lowercase DEX prefix, uppercase rest (e.g. "cash:USA500-USD")
+    if ":" in raw:
+        prefix, rest = raw.split(":", 1)
+        return prefix.lower() + ":" + rest.upper()
+    return raw.upper()
 
 
 def _markets_match(left: str, right: str) -> bool:

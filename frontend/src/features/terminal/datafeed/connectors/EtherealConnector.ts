@@ -89,6 +89,7 @@ export class EtherealConnector extends BaseExchange {
   private symbolsCache: SymbolInfo[] | null = null;
   private symbolsCacheTime = 0;
   private static readonly SYMBOLS_CACHE_TTL = 60_000;
+  private rawMarketsResponse: BackendMarketsResponse | null = null;
 
   protected mapResolutionToApi(resolution: string): string {
     return resolution;
@@ -152,6 +153,7 @@ export class EtherealConnector extends BaseExchange {
           const response = await this.fetchJson<BackendMarketsResponse>(
             `${ETHEREAL_BACKEND_BASE}/markets`,
           );
+          this.rawMarketsResponse = response;
           const items = response.items || [];
           if (items.length > 0) {
             this.defaultMarket = this.canonicalFromSymbol(items[0].symbol);
@@ -472,6 +474,12 @@ export class EtherealConnector extends BaseExchange {
   }
 
   // ─── Public API ───────────────────────────────────────────────────
+
+  /** Returns the raw backend markets response, loading if needed (shared with getSymbols). */
+  async getMarketsResponse(): Promise<BackendMarketsResponse> {
+    await this.ensureMarketsLoaded();
+    return this.rawMarketsResponse ?? { items: [] };
+  }
 
   /** Returns a cached WS ticker synchronously, or null */
   override getCachedTicker(symbol: string): Ticker | null {

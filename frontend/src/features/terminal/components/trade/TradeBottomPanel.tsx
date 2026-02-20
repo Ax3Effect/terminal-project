@@ -532,8 +532,8 @@ const TradeBottomPanel = ({
     }, [queryClient]);
 
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', activeExchange.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange.id}/markets`),
+        queryKey: ['exchange-markets', activeExchange.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(activeExchange.id),
         enabled: Boolean(activeExchange.id),
         staleTime: 60_000,
     });
@@ -593,8 +593,8 @@ const TradeBottomPanel = ({
     });
 
     const arbSecondMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', arbSecondExchange?.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${arbSecondExchange!.id}/markets`),
+        queryKey: ['exchange-markets', arbSecondExchange?.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(arbSecondExchange!.id),
         enabled: Boolean(arbSecondExchange?.id),
         staleTime: 60_000,
     });
@@ -1389,8 +1389,7 @@ const TradeBottomPanel = ({
     const positionSubKey = useMemo(() => {
         return currentData.positions
             .map(pos => {
-                let symbol = pos.market;
-                if (symbol.includes(':')) symbol = symbol.split(':')[1];
+                const symbol = pos.market;
                 const exchangeId = pos.exchangeId || activeExchange.id;
                 return `${exchangeId}:${symbol}`;
             })
@@ -1402,9 +1401,7 @@ const TradeBottomPanel = ({
         const subs: { exchange: string; uid: string }[] = [];
 
         currentData.positions.forEach(pos => {
-            // Parse symbol (e.g., "Extended:BTC-USD" -> "BTC-USD")
-            let symbol = pos.market;
-            if (symbol.includes(':')) symbol = symbol.split(':')[1];
+            const symbol = pos.market;
 
             // In arb mode, use the position's own exchange; otherwise use activeExchange
             const exchangeId = pos.exchangeId || activeExchange.id;
@@ -1661,7 +1658,7 @@ const TradeBottomPanel = ({
                 className: 'text-foreground font-medium',
                 width: 'minmax(220px, 1.8fr)',
                 render: (row: Position) => {
-                    const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
+                    const market = row.market;
                     const isLong = row.side === 'long';
                     const sideLabel = isLong ? 'Long' : 'Short';
                     const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';

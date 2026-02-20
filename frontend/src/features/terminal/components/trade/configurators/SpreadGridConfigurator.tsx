@@ -87,8 +87,8 @@ const SpreadGridConfigurator = ({
 
     // ── Market info ────────────────────────────────────────────────────
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', activeExchange?.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange!.id}/markets`),
+        queryKey: ['exchange-markets', activeExchange?.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(activeExchange!.id),
         enabled: Boolean(activeExchange?.id),
         staleTime: 60_000,
     });

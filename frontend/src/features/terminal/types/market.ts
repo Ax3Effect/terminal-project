@@ -12,6 +12,12 @@ export interface ExchangeMarket {
     min_order_size?: string | number | null;
     order_size_step?: string | number | null;
     max_leverage?: string | number | null;
+    // Optional live snapshot (populated by exchanges that self-provide stats)
+    last_price?: string | number | null;
+    volume_24h?: string | number | null;
+    open_interest?: string | number | null;
+    funding_rate?: string | number | null;
+    prev_day_price?: string | number | null;
 }
 
 export interface ExchangeMarketsResponse {

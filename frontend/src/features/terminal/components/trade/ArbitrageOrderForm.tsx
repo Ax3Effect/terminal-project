@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import {
     findMarketBySymbol,
     getMarketRules,
@@ -81,8 +82,13 @@ const formatInput = (val: string) => {
     return parts.length > 1 ? `${intPart}.${parts[1]}` : intPart;
 };
 
-const formatUsd = (v: number) =>
-    `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatCurrency = (v: number, quote = 'USD') => {
+    const formatted = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (quote === 'USD' || quote === 'USDC') return `$${formatted}`;
+    const display = quote === 'USDE' ? 'USDe' : quote;
+    return `${formatted} ${display}`;
+};
+const formatUsd = (v: number) => formatCurrency(v);
 
 /* ── Market rules extraction ── */
 function extractMarketRules(marketsData: ExchangeMarketsResponse | undefined, marketSymbolKey: string, asset: string, quoteAsset: string) {
@@ -263,14 +269,14 @@ const ArbitrageOrderForm = ({
 
     /* ── Market rules for both exchanges ── */
     const marketsQueryA = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', exchangeA.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeA.id}/markets`),
+        queryKey: ['exchange-markets', exchangeA.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(exchangeA.id),
         enabled: Boolean(exchangeA.id),
         staleTime: 60_000,
     });
     const marketsQueryB = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', exchangeB.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeB.id}/markets`),
+        queryKey: ['exchange-markets', exchangeB.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(exchangeB.id),
         enabled: Boolean(exchangeB.id),
         staleTime: 60_000,
     });
@@ -282,8 +288,10 @@ const ArbitrageOrderForm = ({
     const getBalance = (snapshot: AccountSnapshot | undefined, exchange: ExchangeAccount, credId: string | null | undefined) => {
         if (!credId) return 0;
         const balances = snapshot?.ok ? snapshot.balances || [] : [];
-        const available = balances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
-        const total = balances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
+        // Filter by current market's quote asset
+        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteAsset);
+        const available = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
+        const total = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
         if (snapshot?.ok) return available > 0 ? available : total;
         return parseFloat((exchange.balance || '$0').replace(/,/g, '').replace('$', ''));
     };
@@ -775,7 +783,7 @@ const ArbitrageOrderForm = ({
                                         {ot.toUpperCase()}
                                     </span>
                                     <span className="text-2xs text-muted-foreground">
-                                        Bal: <span className="text-foreground font-medium">{formatUsd(balance)}</span>
+                                        Bal: <span className="text-foreground font-medium">{formatCurrency(balance, quoteAsset)}</span>
                                     </span>
                                 </div>
 

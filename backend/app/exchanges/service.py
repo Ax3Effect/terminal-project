@@ -14,6 +14,7 @@ from app.exchanges.types import (
     EtherealExchangeCredentials,
     ExchangeCredentials,
     ExtendedExchangeCredentials,
+    HyperliquidExchangeCredentials,
 )
 from app.models import ExchangeCredential
 
@@ -68,6 +69,24 @@ class ExchangeService:
                 rpc_url=extra.get("rpc_url"),
                 base_url=extra.get("base_url"),
                 archive_base_url=extra.get("archive_base_url"),
+                extra=extra,
+            )
+        if exchange_slug == "hyperliquid":
+            wallet_address = decrypt_secret(credential.public_key_encrypted) or api_key
+            private_key = decrypt_secret(credential.private_key_encrypted) or ""
+            extra = credential.extra or {}
+            use_vault = str(extra.get("use_vault", "false")).lower() in (
+                "true",
+                "1",
+                "yes",
+            )
+            network = extra.get("network", "mainnet")
+            return HyperliquidExchangeCredentials(
+                api_key=wallet_address,
+                wallet_address=wallet_address,
+                private_key=private_key,
+                use_vault=use_vault,
+                network=network,
                 extra=extra,
             )
         return ExchangeCredentials(

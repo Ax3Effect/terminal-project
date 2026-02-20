@@ -24,6 +24,8 @@ EXCHANGE_ALIASES: dict[str, str] = {
     "ethereal": "ethereal",
     "variational": "variational-omni",
     "variational-omni": "variational-omni",
+    "hyperliquid": "hyperliquid",
+    "hl": "hyperliquid",
 }
 DEFAULT_DEPTH = 20
 MIN_DEPTH = 1
@@ -43,10 +45,22 @@ def _normalize_exchange(exchange: str) -> str:
     return EXCHANGE_ALIASES.get(key, key)
 
 
+_EXCHANGE_PREFIXES = {alias.upper() for alias in EXCHANGE_ALIASES}
+
+
 def _normalize_symbol(symbol: str) -> str:
-    raw = symbol.strip().upper()
+    raw = symbol.strip()
+    # Strip exchange prefix (e.g. "HYPERLIQUID:BTC-USD") but keep
+    # HIP-3 DEX prefix with lowercase (e.g. "xyz:AAPL-USD").
     if ":" in raw:
-        raw = raw.split(":", 1)[1]
+        prefix, rest = raw.split(":", 1)
+        if prefix.upper() in _EXCHANGE_PREFIXES:
+            raw = rest.upper()
+        else:
+            # HIP-3 DEX prefix — lowercase prefix (API convention), uppercase asset
+            raw = prefix.lower() + ":" + rest.upper()
+    else:
+        raw = raw.upper()
     raw = raw.replace("/", "-").replace("_", "-")
     raw = re.sub(r"-?PERP$", "", raw, flags=re.IGNORECASE)
     raw = re.sub(r"-{2,}", "-", raw)

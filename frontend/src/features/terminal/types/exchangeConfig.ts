@@ -53,6 +53,7 @@ export interface ExchangeCapabilitiesConfig {
     supports_ws: boolean;
     supports_ws_orders: boolean;
     supports_ws_trades: boolean;
+    supports_ws_account: boolean;
     supports_subaccounts: boolean;
     supports_activity_points: boolean;
 }

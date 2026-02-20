@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import {
     findMarketBySymbol,
     getMarketRules,
@@ -224,8 +225,8 @@ const TradeOrderForm = ({
     });
 
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', activeExchange?.id ?? ''],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${activeExchange?.id}/markets`),
+        queryKey: ['exchange-markets', activeExchange?.id ?? ''],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(activeExchange?.id ?? ''),
         enabled: Boolean(activeExchange?.id),
         staleTime: 60_000,
     });
@@ -262,11 +263,15 @@ const TradeOrderForm = ({
         ? parseFloat((activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''))
         : 0;
     const snapshotBalances = snapshotQuery.data?.ok ? snapshotQuery.data.balances || [] : [];
-    const availableBalance = snapshotBalances.reduce(
+    // Filter balances by the current market's quote asset (USD, USDT, USDe, etc.)
+    const quoteBalances = snapshotBalances.filter(
+        (bal) => bal.asset.toUpperCase() === quoteAsset,
+    );
+    const availableBalance = quoteBalances.reduce(
         (acc, bal) => acc + toNumber(bal.available ?? bal.total),
         0,
     );
-    const totalBalance = snapshotBalances.reduce(
+    const totalBalance = quoteBalances.reduce(
         (acc, bal) => acc + toNumber(bal.total),
         0,
     );
@@ -275,10 +280,14 @@ const TradeOrderForm = ({
             ? (availableBalance > 0 ? availableBalance : totalBalance)
             : fallbackBalance;
 
-    const displayAvailableBalance = `$${(selectedCredentialId ? balance : 0).toLocaleString('en-US', {
+    const isUsdLike = quoteAsset === 'USD' || quoteAsset === 'USDC';
+    const balanceCurrencySymbol = isUsdLike ? '$' : '';
+    const displayQuote = quoteAsset === 'USDE' ? 'USDe' : quoteAsset;
+    const balanceCurrencySuffix = !isUsdLike ? ` ${displayQuote}` : '';
+    const displayAvailableBalance = `${balanceCurrencySymbol}${(selectedCredentialId ? balance : 0).toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
-    })}`;
+    })}${balanceCurrencySuffix}`;
 
     const marketRules = (() => {
         const items = marketsQuery.data?.items || [];

@@ -2,6 +2,9 @@ import type { Bar, ExchangeConfig, Orderbook, SymbolInfo, Ticker } from "./types
 
 export type SubscriptionCallback<T> = (data: T) => void;
 
+// Dedup in-flight GET requests by URL (shared across all connectors)
+const inflightRequests = new Map<string, Promise<unknown>>();
+
 export abstract class BaseExchange {
   protected config: ExchangeConfig;
 
@@ -47,15 +50,25 @@ export abstract class BaseExchange {
   protected abstract mapResolutionToApi(resolution: string): string;
 
   protected async fetchJson<T>(url: string): Promise<T> {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+    const inflight = inflightRequests.get(url);
+    if (inflight) return inflight as Promise<T>;
+
+    const promise = (async () => {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+        }
+        return (await response.json()) as T;
+      } catch (error) {
+        console.error(`[${this.name}] Fetch Error:`, error);
+        throw error;
+      } finally {
+        inflightRequests.delete(url);
       }
-      return (await response.json()) as T;
-    } catch (error) {
-      console.error(`[${this.name}] Fetch Error:`, error);
-      throw error;
-    }
+    })();
+
+    inflightRequests.set(url, promise);
+    return promise;
   }
 }

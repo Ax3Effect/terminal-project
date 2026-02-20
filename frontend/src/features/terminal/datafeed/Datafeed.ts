@@ -15,8 +15,9 @@ import { BaseExchange } from "./BaseExchange";
 import { BinanceConnector } from "./connectors/BinanceConnector";
 import { ExtendedConnector } from "./connectors/ExtendedConnector";
 import { EtherealConnector } from "./connectors/EtherealConnector";
-
+import { HyperliquidConnector } from "./connectors/HyperliquidConnector";
 import { LighterConnector } from "./connectors/LighterConnector";
+import type { ExchangeMarketsResponse } from "../types/market";
 import type { Bar, ExchangeConfig, Orderbook, SymbolInfo, Ticker } from "./types";
 
 class EmptyConnector extends BaseExchange {
@@ -113,6 +114,13 @@ const FALLBACK_EXCHANGES: ExchangeCatalogItem[] = [
     aliases: ["ethereal", "Ethereal"],
     base_url: "https://tradingview.ethereal.trade",
   },
+  {
+    slug: "hyperliquid",
+    name: "Hyperliquid",
+    status: "active",
+    aliases: ["hyperliquid", "Hyperliquid", "hl"],
+    base_url: null,
+  },
 ];
 
 const chartApiUrlForSlug = (slug: string, baseUrl?: string | null): string => {
@@ -120,6 +128,7 @@ const chartApiUrlForSlug = (slug: string, baseUrl?: string | null): string => {
   if (slug === "ethereal") return "https://tradingview.ethereal.trade";
   if (slug === "lighter") return "https://api.lighter.xyz";
   if (slug === "binance") return "";
+  if (slug === "hyperliquid") return "";
   return baseUrl || "";
 };
 
@@ -158,6 +167,7 @@ const connectorFactories: Record<string, (config: ExchangeConfig) => BaseExchang
   ethereal: (config) => new EtherealConnector(config),
   lighter: (config) => new LighterConnector(config),
   binance: (config) => new BinanceConnector(config),
+  hyperliquid: (config) => new HyperliquidConnector(config),
 };
 
 const setConnectorKey = (key: string, connector: BaseExchange) => {
@@ -279,6 +289,7 @@ const normalizeExchangeKey = (exchangeName: string): string => {
   if (key.includes("lighter")) return "lighter";
   if (key.includes("binance")) return "binance";
   if (key.includes("ethereal")) return "ethereal";
+  if (key.includes("hyperliquid")) return "hyperliquid";
   return exchangeName;
 };
 
@@ -317,6 +328,7 @@ type ExtendedDatafeedType = IBasicDataFeed & {
   ) => string;
   unsubscribe: (exchange: string, uid: string) => void;
   getBarsForExchange: (exchange: string, symbol: string, resolution: string, from: number, to: number) => Promise<Bar[]>;
+  getExchangeMarkets: (exchangeId: string) => Promise<ExchangeMarketsResponse>;
 };
 
 export const ExtendedDatafeed: ExtendedDatafeedType = {
@@ -365,9 +377,9 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     let ticker = symbolName;
 
     if (symbolName.includes(":")) {
-      const parts = symbolName.split(":");
-      exchange = parts[0];
-      ticker = parts[1];
+      const idx = symbolName.indexOf(":");
+      exchange = symbolName.substring(0, idx);
+      ticker = symbolName.substring(idx + 1);
     }
 
     const connector = getConnector(exchange);
@@ -442,7 +454,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
 
     const connector = getConnector(exchange);
     const cleanSymbol = symbolInfo.name.includes(":")
-      ? symbolInfo.name.split(":")[1]
+      ? symbolInfo.name.substring(symbolInfo.name.indexOf(":") + 1)
       : symbolInfo.name;
 
     // Use countBack from TradingView - it knows exactly how many bars it needs
@@ -474,7 +486,7 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
     const exchange = symbolInfo.exchange;
     const connector = getConnector(exchange);
     const cleanSymbol = symbolInfo.name.includes(":")
-      ? symbolInfo.name.split(":")[1]
+      ? symbolInfo.name.substring(symbolInfo.name.indexOf(":") + 1)
       : symbolInfo.name;
 
     const subId = connector.subscribeCandles(cleanSymbol, resolution, (bar) => {
@@ -559,5 +571,17 @@ export const ExtendedDatafeed: ExtendedDatafeedType = {
   getBarsForExchange: (exchange: string, symbol: string, resolution: string, from: number, to: number) => {
     const connector = getConnector(exchange);
     return connector.getBars(symbol, resolution, from, to);
+  },
+
+  getExchangeMarkets: async (exchangeId: string): Promise<ExchangeMarketsResponse> => {
+    await ensureExchangeCatalogLoaded();
+    const connector = getConnector(exchangeId) as any;
+    if (typeof connector.getMarketsResponse === 'function') {
+      return connector.getMarketsResponse() as ExchangeMarketsResponse;
+    }
+    // Fallback for connectors without getMarketsResponse
+    const response = await fetch(`${apiBase}/api/v1/exchanges/${exchangeId}/markets`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()) as ExchangeMarketsResponse;
   },
 };

@@ -111,7 +111,7 @@ const positionColumns: Column[] = [
         width: 'minmax(200px, 1.8fr)',
         className: 'text-foreground font-medium',
         render: (row) => {
-            const market = row.market.includes(':') ? row.market.split(':')[1] : row.market;
+            const market = row.market;
             const isLong = row.side === 'long';
             const sideLabel = isLong ? 'Long' : 'Short';
             const sideColor = isLong ? 'text-long bg-long/20' : 'text-short bg-short/20';

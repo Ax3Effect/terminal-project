@@ -4,8 +4,8 @@ import { OpenAPI } from '@/client';
 import type { TickerRow } from '../data/constants';
 import { useFundingData } from '@/features/funding/hooks/useFundingData';
 import { useExchangeConfigs } from './useExchangeConfigs';
-import { fetchWithAuth } from '../utils/requestWithAuth';
 import type { ExchangeMarket, ExchangeMarketsResponse } from '../types/market';
+import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import { getMarketRules } from '../utils/marketMeta';
 
 type MarketStats = {
@@ -74,8 +74,16 @@ const fetchMarketStats = async (
 };
 
 /** Normalize symbol strings to a comparable key: "BTC/USD", "BTC-USD", "BTC-USD-PERP" → "BTC-USD" */
-const normalizeSymbol = (s: string): string =>
-  s.toUpperCase().replace(/\//g, '-').replace(/-?PERP$/i, '').trim();
+const normalizeSymbol = (s: string): string => {
+  let raw = s.trim();
+  if (raw.includes(':')) {
+    const [prefix, ...rest] = raw.split(':');
+    raw = prefix.toLowerCase() + ':' + rest.join(':').toUpperCase();
+  } else {
+    raw = raw.toUpperCase();
+  }
+  return raw.replace(/\//g, '-').replace(/-?PERP$/i, '').trim();
+};
 
 export const useExchangeTickers = (exchangeId: string) => {
   const { getConfig } = useExchangeConfigs();
@@ -84,9 +92,9 @@ export const useExchangeTickers = (exchangeId: string) => {
   // 1. Fetch the market list for this specific exchange
   const exchangeMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
     queryKey: ['exchange-markets', exchangeId],
-    queryFn: () => fetchWithAuth<ExchangeMarketsResponse>(`/api/v1/exchanges/${exchangeId}/markets`),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    queryFn: () => ExtendedDatafeed.getExchangeMarkets(exchangeId),
+    staleTime: 300_000,
+    refetchInterval: 300_000,
     enabled: Boolean(exchangeId),
   });
 
@@ -146,22 +154,26 @@ export const useExchangeTickers = (exchangeId: string) => {
         const baseSymbol = sym.split('-')[0].toUpperCase();
         const pair = sym.replace('-', '/');
 
-        const lastPrice = stats ? toNumber(stats.lastPrice) : 0;
+        // Prefer external market stats; fall back to market-level live data
+        const lastPrice = toNumber(stats?.lastPrice) || toNumber(market.last_price ?? undefined);
         if (!lastPrice) continue;
 
-        const changeAbs = toNumber(stats?.dailyPriceChange);
-        const prevPrice = lastPrice - changeAbs;
-        const changePct = prevPrice ? (changeAbs / prevPrice) * 100 : 0;
-        const volume = toNumber(stats?.dailyVolume);
-        const openInterest = toNumber(stats?.openInterest);
+        const prevDayPrice = toNumber(stats?.dailyPriceChange)
+          ? lastPrice - toNumber(stats?.dailyPriceChange)
+          : toNumber(market.prev_day_price ?? undefined);
+        const changePct = prevDayPrice ? ((lastPrice - prevDayPrice) / prevDayPrice) * 100 : 0;
+        const volume = toNumber(stats?.dailyVolume) || toNumber(market.volume_24h ?? undefined);
+        const openInterest = toNumber(stats?.openInterest) || toNumber(market.open_interest ?? undefined);
 
-        // Prefer per-exchange funding from funding service, fallback to market stats
+        // Prefer per-exchange funding from funding service, fallback to market stats, then market-level
         let fundingRate: number;
         const perExchangeFunding = fundingByAsset.get(baseSymbol);
         if (perExchangeFunding !== undefined) {
           fundingRate = perExchangeFunding;
+        } else if (stats?.fundingRate) {
+          fundingRate = toNumber(stats.fundingRate) * 100;
         } else {
-          fundingRate = toNumber(stats?.fundingRate) * 100;
+          fundingRate = toNumber(market.funding_rate ?? undefined) * 100;
         }
 
         rows.push({
