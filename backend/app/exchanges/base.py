@@ -112,7 +112,7 @@ class ExchangeConnector(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def cancel_order(self, order_id: str) -> None:
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         raise NotImplementedError
 
     @abstractmethod

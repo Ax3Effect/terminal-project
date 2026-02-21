@@ -1031,7 +1031,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             raw=created.model_dump(),
         )
 
-    async def cancel_order(self, order_id: str) -> None:
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
         self.assert_signing_ready()

@@ -13,6 +13,7 @@ import logging
 import struct
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from typing import Any, AsyncIterator, Iterable
@@ -117,6 +118,35 @@ _COLLATERAL_DISPLAY_NAME: dict[str, str] = {
     "USDH": "USDH",
     "USDC": "USDC",
 }
+
+# ---------------------------------------------------------------------------
+# Shared market cache — one per REST endpoint (mainnet / testnet).
+# All connector instances for the same network share this data so
+# _load_markets_impl() is called at most once per TTL, regardless of how
+# many credentials or requests are in flight.
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _SharedMarketData:
+    loaded_at: datetime
+    markets: list[Market]
+    market_by_symbol: dict[str, Market]
+    coin_to_asset: dict[str, int]
+    asset_to_coin: dict[int, str]
+    coin_to_dex: dict[str, str]
+    dex_names: list[str]
+    coin_sz_decimals: dict[str, int]
+    dex_to_collateral: dict[str, str]
+    coin_to_collateral: dict[str, str]
+    spot_token_idx_to_name: dict[int, str]
+    alias_to_market: dict[str, Market]
+
+
+# Key: REST base URL (i.e. _MAINNET_REST or _TESTNET_REST)
+_SHARED_MARKET_CACHE: dict[str, _SharedMarketData] = {}
+# Per-network lock to prevent thundering herd on first load
+_SHARED_MARKET_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -384,21 +414,42 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 raise NetworkError(f"Network error: {exc}") from exc
         raise NetworkError(f"Failed after {_max_retries} retries") from last_exc
 
-    async def _post_exchange(self, action: dict) -> Any:
+    async def _post_exchange(self, action: dict, *, _max_retries: int = 3) -> Any:
         if self._http is None:
             raise RuntimeError("Connector not connected.")
-        nonce = _nonce_manager.get_nonce()
-        signed = self._signer.sign_action(
-            action, nonce, self._is_mainnet, self._vault_address
-        )
-        try:
-            resp = await self._http.post("/exchange", json=signed)
-            resp.raise_for_status()
-            return resp.json()
-        except httpx.HTTPStatusError as exc:
-            self._raise_for_status(exc)
-        except httpx.RequestError as exc:
-            raise NetworkError(f"Network error: {exc}") from exc
+        last_exc: Exception | None = None
+        for attempt in range(_max_retries):
+            nonce = _nonce_manager.get_nonce()  # fresh nonce each attempt
+            signed = self._signer.sign_action(
+                action, nonce, self._is_mainnet, self._vault_address
+            )
+            try:
+                resp = await self._http.post("/exchange", json=signed)
+                resp.raise_for_status()
+                return resp.json()
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 429 and attempt < _max_retries - 1:
+                    wait = 2 ** attempt
+                    logger.warning(
+                        "Rate limited on /exchange (attempt %d/%d), retrying in %ds",
+                        attempt + 1, _max_retries, wait,
+                    )
+                    await asyncio.sleep(wait)
+                    last_exc = exc
+                    continue
+                self._raise_for_status(exc)
+            except httpx.RequestError as exc:
+                if attempt < _max_retries - 1:
+                    wait = 2 ** attempt
+                    logger.warning(
+                        "Network error on /exchange (attempt %d/%d), retrying in %ds: %s",
+                        attempt + 1, _max_retries, wait, exc,
+                    )
+                    await asyncio.sleep(wait)
+                    last_exc = exc
+                    continue
+                raise NetworkError(f"Network error: {exc}") from exc
+        raise NetworkError(f"Failed after {_max_retries} retries") from last_exc
 
     @staticmethod
     def _raise_for_status(exc: httpx.HTTPStatusError) -> None:
@@ -417,25 +468,41 @@ class HyperliquidExchangeConnector(ExchangeConnector):
     async def _load_markets(self) -> list[Market]:
         if self._http is None:
             raise RuntimeError("Connector not connected.")
-        # Fast path: return cached data without acquiring the lock
-        now = datetime.now(timezone.utc)
-        if (
-            self._markets_cache is not None
-            and self._markets_cache_at is not None
-            and now - self._markets_cache_at < _MARKET_CACHE_TTL
-        ):
-            return self._markets_cache
 
-        async with self._markets_lock:
-            # Re-check after acquiring lock (another coroutine may have loaded)
-            now = datetime.now(timezone.utc)
-            if (
-                self._markets_cache is not None
-                and self._markets_cache_at is not None
-                and now - self._markets_cache_at < _MARKET_CACHE_TTL
-            ):
-                return self._markets_cache
+        cache_key = self._rest_url
+        now = datetime.now(timezone.utc)
+
+        # Fast path: shared cache hit — no lock, no REST
+        cached = _SHARED_MARKET_CACHE.get(cache_key)
+        if cached is not None and now - cached.loaded_at < _MARKET_CACHE_TTL:
+            self._apply_shared_market_data(cached)
+            return cached.markets
+
+        # Slow path: load with per-network lock (prevents thundering herd)
+        if cache_key not in _SHARED_MARKET_LOCKS:
+            _SHARED_MARKET_LOCKS[cache_key] = asyncio.Lock()
+        async with _SHARED_MARKET_LOCKS[cache_key]:
+            # Double-check after acquiring lock
+            cached = _SHARED_MARKET_CACHE.get(cache_key)
+            if cached is not None and datetime.now(timezone.utc) - cached.loaded_at < _MARKET_CACHE_TTL:
+                self._apply_shared_market_data(cached)
+                return cached.markets
             return await self._load_markets_impl()
+
+    def _apply_shared_market_data(self, data: _SharedMarketData) -> None:
+        """Copy shared market data into instance variables."""
+        self._markets_cache = data.markets
+        self._markets_cache_at = data.loaded_at
+        self._market_by_symbol = data.market_by_symbol
+        self._coin_to_asset = data.coin_to_asset
+        self._asset_to_coin = data.asset_to_coin
+        self._coin_to_dex = data.coin_to_dex
+        self._dex_names = data.dex_names
+        self._coin_sz_decimals = data.coin_sz_decimals
+        self._dex_to_collateral = data.dex_to_collateral
+        self._coin_to_collateral = data.coin_to_collateral
+        self._spot_token_idx_to_name = data.spot_token_idx_to_name
+        self._alias_to_market = data.alias_to_market
 
     async def _load_markets_impl(self) -> list[Market]:
         now = datetime.now(timezone.utc)
@@ -599,26 +666,34 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                     )
                 )
 
-        # Update caches
-        self._markets_cache = markets
-        self._markets_cache_at = now
-        self._market_by_symbol = {m.symbol: m for m in markets}
-        self._coin_to_asset = coin_to_asset
-        self._asset_to_coin = asset_to_coin
-        self._coin_to_dex = coin_to_dex
-        self._dex_names = [d["name"] for d in dex_entries]
-        self._coin_sz_decimals = coin_sz_decimals
-        self._dex_to_collateral = dex_to_collateral
-        self._coin_to_collateral = coin_to_collateral
-        self._spot_token_idx_to_name = spot_token_idx_to_name
-        # Build alias map for backward-compat lookup (e.g. "cash:USA500-USD")
+        # Build derived lookups
+        market_by_symbol = {m.symbol: m for m in markets}
+        dex_names = [d["name"] for d in dex_entries]
         alias_to_market: dict[str, Market] = {}
         for m in markets:
             for alias in m.aliases:
                 key = self._normalize_market_key(alias)
-                if key not in self._market_by_symbol:
+                if key not in market_by_symbol:
                     alias_to_market[key] = m
-        self._alias_to_market = alias_to_market
+
+        # Persist to shared module-level cache so all future connector
+        # instances skip _load_markets_impl() until TTL expires.
+        shared = _SharedMarketData(
+            loaded_at=now,
+            markets=markets,
+            market_by_symbol=market_by_symbol,
+            coin_to_asset=coin_to_asset,
+            asset_to_coin=asset_to_coin,
+            coin_to_dex=coin_to_dex,
+            dex_names=dex_names,
+            coin_sz_decimals=coin_sz_decimals,
+            dex_to_collateral=dex_to_collateral,
+            coin_to_collateral=coin_to_collateral,
+            spot_token_idx_to_name=spot_token_idx_to_name,
+            alias_to_market=alias_to_market,
+        )
+        _SHARED_MARKET_CACHE[self._rest_url] = shared
+        self._apply_shared_market_data(shared)
         return markets
 
     _COLLATERAL_SUFFIXES = frozenset(("USD", "USDC", "USDT", "USDe", "USDE", "USDH", "USDT0"))
@@ -811,28 +886,30 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
     async def get_positions(self) -> list[Position]:
         user = self._vault_address or self._wallet
-        positions: list[Position] = []
 
-        # Base perps
-        data = await self._post_info(
-            {"type": "clearinghouseState", "user": user, "dex": ""}
-        )
-        for p in (data or {}).get("assetPositions", []):
-            pos = p.get("position", p)
-            positions.append(self._parse_position(pos))
-
-        # HIP-3 DEX positions
-        for dex_name in self._dex_names:
+        async def _fetch_state(dex: str) -> tuple[str, Any]:
             try:
-                dex_data = await self._post_info(
-                    {"type": "clearinghouseState", "user": user, "dex": dex_name}
+                data = await self._post_info(
+                    {"type": "clearinghouseState", "user": user, "dex": dex}
                 )
-                for p in dex_data.get("assetPositions", []):
-                    pos = p.get("position", p)
-                    positions.append(self._parse_position(pos, dex_prefix=dex_name))
+                return dex, data
             except Exception:
-                logger.debug("Failed to fetch positions for DEX '%s'.", dex_name)
+                logger.debug("Failed to fetch positions for DEX '%s'.", dex)
+                return dex, None
 
+        # Fetch base perps ("") + all HIP-3 DEX states in parallel
+        all_dex_names = ["", *self._dex_names]
+        results = await asyncio.gather(*[_fetch_state(dex) for dex in all_dex_names])
+
+        positions: list[Position] = []
+        for dex, data in results:
+            if data is None:
+                continue
+            for p in (data or {}).get("assetPositions", []):
+                pos = p.get("position", p)
+                positions.append(
+                    self._parse_position(pos, dex_prefix=dex if dex else None)
+                )
         return positions
 
     def _parse_position(
@@ -1047,24 +1124,19 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             raw=result if isinstance(result, dict) else {"raw": result},
         )
 
-    async def cancel_order(self, order_id: str) -> None:
-        # Try to determine coin from open orders
-        orders = await self.get_open_orders()
-        target = None
-        for o in orders:
-            if o.id == order_id:
-                target = o
-                break
-        if target is None:
-            # Try direct cancel with oid
-            action = {
-                "type": "cancel",
-                "cancels": [{"a": 0, "o": int(order_id)}],
-            }
-            await self._post_exchange(action)
-            return
-        coin = self._resolve_coin(target.market)
-        asset_id = self._coin_to_asset.get(coin, 0)
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
+        if market is not None:
+            coin = self._resolve_coin(market)
+            asset_id = self._coin_to_asset.get(coin, 0)
+        else:
+            # Fallback: locate market from open orders (1 extra REST call)
+            orders = await self.get_open_orders()
+            asset_id = 0
+            for o in orders:
+                if o.id == order_id:
+                    coin = self._resolve_coin(o.market)
+                    asset_id = self._coin_to_asset.get(coin, 0)
+                    break
         action: dict[str, Any] = {
             "type": "cancel",
             "cancels": [{"a": asset_id, "o": int(order_id)}],

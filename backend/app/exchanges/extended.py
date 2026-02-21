@@ -1176,7 +1176,7 @@ class ExtendedExchangeConnector(ExchangeConnector):
             raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
         )
 
-    async def cancel_order(self, order_id: str) -> None:
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
         await self._client.orders.cancel_order(order_id=int(order_id))
