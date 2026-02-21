@@ -387,3 +387,4 @@ class AccountStreamUpdate:
     fills: list[OrderFill] = field(default_factory=list)
     positions: list[Position] = field(default_factory=list)
     orders: list[Order] = field(default_factory=list)
+    is_snapshot: bool = False

@@ -945,7 +945,26 @@ class HyperliquidExchangeConnector(ExchangeConnector):
         self, market: str | None = None, since: str | None = None
     ) -> list[OrderFill]:
         user = self._vault_address or self._wallet
-        payload: dict[str, Any] = {"type": "userFills", "user": user}
+
+        if since is not None:
+            try:
+                from datetime import datetime, timezone
+                dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+                start_ms = int(dt.timestamp() * 1000)
+            except (ValueError, AttributeError):
+                start_ms = None
+
+            if start_ms is not None:
+                payload: dict[str, Any] = {
+                    "type": "userFillsByTime",
+                    "user": user,
+                    "startTime": start_ms,
+                }
+            else:
+                payload = {"type": "userFills", "user": user}
+        else:
+            payload = {"type": "userFills", "user": user}
+
         data = await self._post_info(payload)
         fills: list[OrderFill] = []
         for f in data if isinstance(data, list) else []:
@@ -1549,60 +1568,134 @@ class HyperliquidExchangeConnector(ExchangeConnector):
         self, market: str | None = None
     ) -> AsyncIterator[AccountStreamUpdate]:
         user = self._vault_address or self._wallet
+        # Ensure DEX names are loaded (shared cache — 0 REST calls if already cached)
+        await self._load_markets()
+
         while True:
             try:
                 async with websockets.asyncio.client.connect(self._ws_url) as ws:
-                    # Subscribe to both user fills and order updates
-                    await ws.send(json.dumps({
-                        "method": "subscribe",
-                        "subscription": {"type": "userFills", "user": user},
-                    }))
-                    await ws.send(json.dumps({
-                        "method": "subscribe",
-                        "subscription": {
-                            "type": "orderUpdates",
-                            "user": user,
-                        },
-                    }))
-                    ping_task = asyncio.create_task(self._ws_keepalive(ws))
+                    subs = [
+                        {"type": "userFills",         "user": user},
+                        {"type": "orderUpdates",       "user": user},
+                        {"type": "clearinghouseState", "user": user, "dex": ""},
+                        {"type": "openOrders",         "user": user, "dex": ""},
+                    ]
+                    for dex_name in self._dex_names:
+                        subs.append({"type": "clearinghouseState", "user": user, "dex": dex_name})
+                        subs.append({"type": "openOrders",         "user": user, "dex": dex_name})
+
+                    for sub in subs:
+                        await ws.send(json.dumps({"method": "subscribe", "subscription": sub}))
+
+                    keepalive = asyncio.create_task(self._ws_keepalive(ws))
                     try:
                         async for raw in ws:
                             msg = json.loads(raw)
                             channel = msg.get("channel")
+                            if channel in ("pong", "subscriptionResponse"):
+                                continue
                             data = msg.get("data")
                             if data is None:
                                 continue
-                            fills: list[OrderFill] = []
-                            orders: list[Order] = []
-                            if channel == "userFills":
-                                fill_list = data if isinstance(data, list) else [data]
-                                for f in fill_list:
-                                    fill = self._parse_fill(f)
-                                    if market is not None and fill.market != market:
-                                        continue
-                                    fills.append(fill)
-                            elif channel == "orderUpdates":
-                                upd_list = data if isinstance(data, list) else [data]
-                                for u in upd_list:
-                                    order = self._parse_order(u)
-                                    if market is not None and order.market != market:
-                                        continue
-                                    orders.append(order)
-                            if fills or orders:
-                                yield AccountStreamUpdate(
-                                    fills=fills, orders=orders
-                                )
+                            update = self._parse_account_ws_msg(channel, data, market)
+                            if update is not None:
+                                yield update
                     finally:
-                        ping_task.cancel()
-                        try:
-                            await ping_task
-                        except asyncio.CancelledError:
-                            pass
+                        keepalive.cancel()
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                logger.warning("Account WS disconnected, reconnecting...")
-                await asyncio.sleep(1)
+            except Exception as exc:
+                logger.warning("subscribe_account error: %s — reconnecting in 5s", exc)
+                await asyncio.sleep(5)
+
+    def _parse_account_ws_msg(
+        self, channel: str, data: Any, market_filter: str | None
+    ) -> AccountStreamUpdate | None:
+        """Parse a WS account message into AccountStreamUpdate."""
+
+        if channel == "userFills":
+            # WsUserFills: { isSnapshot, user, fills: WsFill[] }
+            is_snap = bool(data.get("isSnapshot", False))
+            raw_fills = data.get("fills", [])
+            fills = [self._parse_fill(f) for f in raw_fills]
+            if market_filter:
+                fills = [f for f in fills if f.market == market_filter]
+            if not fills:
+                return None
+            return AccountStreamUpdate(fills=fills, is_snapshot=is_snap)
+
+        if channel == "orderUpdates":
+            # WsOrder[]: [{order: WsBasicOrder, status, statusTimestamp}]
+            raw_list = data if isinstance(data, list) else [data]
+            orders = [self._parse_ws_order(u) for u in raw_list]
+            if market_filter:
+                orders = [o for o in orders if o.market == market_filter]
+            if not orders:
+                return None
+            return AccountStreamUpdate(orders=orders)
+
+        if channel == "openOrders":
+            # OpenOrders: { dex, user, orders: Order[] }
+            raw_orders = data.get("orders", [])
+            orders = [self._parse_order(o) for o in raw_orders]
+            if market_filter:
+                orders = [o for o in orders if o.market == market_filter]
+            if not orders:
+                return None
+            # openOrders is always a full snapshot of current open orders
+            return AccountStreamUpdate(orders=orders, is_snapshot=True)
+
+        if channel == "clearinghouseState":
+            # ClearinghouseState: { assetPositions, marginSummary, ... }
+            # The HL WS interface has no "dex" field in the response body — the
+            # dex context lives only in the subscription message.  When HIP-3
+            # DEXes are active we therefore cannot tell from the data alone which
+            # DEX a clearinghouseState update belongs to.  HIP-3 coins may
+            # already carry their full "dexname:COIN" name inside the response
+            # (same as the REST API); if not, positions from HIP-3 DEXes will
+            # have wrong symbols and need a follow-up fix once tested.
+            # dex_prefix=None means _parse_position uses the raw coin name as-is.
+            raw_positions = data.get("assetPositions", [])
+            if not raw_positions:
+                return None
+            if self._dex_names:
+                logger.debug(
+                    "clearinghouseState received: keys=%s coins=%s",
+                    list(data.keys()),
+                    [p.get("position", p).get("coin") for p in raw_positions[:5]],
+                )
+            positions = []
+            for p in raw_positions:
+                pos = p.get("position", p)
+                positions.append(self._parse_position(pos, dex_prefix=None))
+            if market_filter:
+                positions = [p for p in positions if p.market == market_filter]
+            if not positions:
+                return None
+            return AccountStreamUpdate(positions=positions, is_snapshot=True)
+
+        return None
+
+    def _parse_ws_order(self, raw: dict) -> Order:
+        """Parse orderUpdates WsOrder format: {order: WsBasicOrder, status, statusTimestamp}."""
+        basic = raw.get("order", raw)
+        coin = basic.get("coin", "")
+        side_str = basic.get("side", "B")
+        status_str = raw.get("status", "open")
+        return Order(
+            id=str(basic.get("oid", "")),
+            client_order_id=basic.get("cloid"),
+            market=self._symbol_for_coin(coin),
+            side=OrderSide.BUY if side_str in ("B", "buy", "Buy") else OrderSide.SELL,
+            order_type=OrderType.LIMIT,
+            status=_ORDER_STATUS_MAP.get(status_str, OrderStatus.OPEN),
+            price=self._as_decimal(basic.get("limitPx")),
+            size=self._as_decimal(basic.get("sz")),
+            filled_size=Decimal(0),
+            created_at=self._parse_ws_timestamp(basic.get("timestamp")),
+            updated_at=self._parse_ws_timestamp(raw.get("statusTimestamp")),
+            raw=raw,
+        )
 
     # ------------------------------------------------------------------
     # Static helpers (reused patterns from extended.py)

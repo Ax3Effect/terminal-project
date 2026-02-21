@@ -58,6 +58,8 @@ const RangeGridConfigurator = ({
             : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const quoteAsset = ((pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()) || 'USD';
     const fallbackPrice = activeTicker?.lastPrice ?? 0;
 
     // ── Orderbook mid price (real-time) ────────────────────────────────
@@ -132,9 +134,10 @@ const RangeGridConfigurator = ({
     const availableBalance = useMemo(() => {
         const balances = snapshotQuery.data?.balances;
         if (!balances) return null;
-        const usd = balances.find(b => b.asset === 'USD' || b.asset === 'USDT' || b.asset === 'USDC');
-        return usd ? parseFloat(String(usd.available ?? usd.total)) : null;
-    }, [snapshotQuery.data]);
+        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
+        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
+        return total > 0 ? total : null;
+    }, [snapshotQuery.data, quoteAsset]);
 
     // ── State ──────────────────────────────────────────────────────────
     const [marginStr, setMarginStr] = useState('');

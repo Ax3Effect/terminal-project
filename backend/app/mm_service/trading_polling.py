@@ -318,6 +318,11 @@ def _update_last_polled_state(
         session.add(bot_run)
 
 
+def _is_ws_account(slug: str) -> bool:
+    """Return True for exchanges handled by TradingAccountStreamer (not the poller)."""
+    return slug == "hyperliquid"
+
+
 class TradingSnapshotPoller:
     def __init__(self, interval_seconds: float, concurrency: int = 5) -> None:
         self._interval = interval_seconds
@@ -325,6 +330,7 @@ class TradingSnapshotPoller:
         self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         self._last_polled_at: dict[str, datetime] = {}
+        self._streamer: Any = None  # TradingAccountStreamer, set by main.py
 
     async def start(self) -> None:
         if self._interval <= 0:
@@ -360,6 +366,11 @@ class TradingSnapshotPoller:
         exchange_service = ExchangeService()
         with Session(engine) as session:
             results = self._resolve_active_credentials(session)
+
+        # Sync WS streaming tasks (start/stop per active WS-capable credential)
+        if self._streamer is not None and results:
+            await self._streamer.sync_targets(results)
+
         if not results:
             return
 
@@ -367,6 +378,8 @@ class TradingSnapshotPoller:
 
         async def poll_credential(target: PollTarget) -> None:
             async with semaphore:
+                if _is_ws_account(target.exchange.slug):
+                    return  # Handled by TradingAccountStreamer
                 try:
                     async with exchange_service.connector_for_credential(
                         target.exchange.slug, target.credential

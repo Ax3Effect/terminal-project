@@ -19,9 +19,13 @@ from app.mm_service.orders import (
 )
 from app.mm_service.runner import recover_runs, start_run, stop_run
 from app.mm_service.security import require_mm_token
-from app.mm_service.trading_stream import trading_stream_client
 from app.mm_service.trading_polling import trading_snapshot_poller
+from app.mm_service.trading_stream import trading_stream_client
+from app.mm_service.trading_streaming import TradingAccountStreamer
 from app.mm_service.validation import validate_credential
+
+trading_account_streamer = TradingAccountStreamer()
+trading_snapshot_poller._streamer = trading_account_streamer
 
 app = FastAPI(title="terminal MM Bot")
 
@@ -36,6 +40,7 @@ async def _recover_runs_on_startup() -> None:
 @app.on_event("shutdown")
 async def _shutdown_streaming() -> None:
     await trading_snapshot_poller.stop()
+    await trading_account_streamer.stop()
     await trading_stream_client.stop()
 
 
