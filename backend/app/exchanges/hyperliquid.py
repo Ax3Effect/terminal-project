@@ -933,12 +933,32 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
     async def get_open_orders(self, market: str | None = None) -> list[Order]:
         user = self._vault_address or self._wallet
-        data = await self._post_info({"type": "openOrders", "user": user})
+        # Determine which dex(es) to query
+        dex_param = ""
+        if market is not None:
+            coin = self._resolve_coin(market)
+            dex_param = self._coin_to_dex.get(coin, "")
+        payload: dict[str, Any] = {"type": "openOrders", "user": user}
+        if dex_param:
+            payload["dex"] = dex_param
+
+        data = await self._post_info(payload)
         orders: list[Order] = []
         for o in data if isinstance(data, list) else []:
             order = self._parse_order(o)
             if market is None or order.market == market:
                 orders.append(order)
+
+        # For market=None, also fetch from all known DEXes
+        if market is None and self._dex_names:
+            for dex_name in self._dex_names:
+                dex_data = await self._post_info(
+                    {"type": "openOrders", "user": user, "dex": dex_name}
+                )
+                for o in dex_data if isinstance(dex_data, list) else []:
+                    order = self._parse_order(o)
+                    orders.append(order)
+
         return orders
 
     async def get_fills(
@@ -1160,7 +1180,8 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             "type": "cancel",
             "cancels": [{"a": asset_id, "o": int(order_id)}],
         }
-        await self._post_exchange(action)
+        result = await self._post_exchange(action)
+        logger.warning("cancel_order(%s) response: %s", order_id, result)
 
     async def cancel_all(self, market: str | None = None) -> None:
         orders = await self.get_open_orders(market)
@@ -1172,7 +1193,8 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             asset_id = self._coin_to_asset.get(coin, 0)
             cancels.append({"a": asset_id, "o": int(o.id)})
         action: dict[str, Any] = {"type": "cancel", "cancels": cancels}
-        await self._post_exchange(action)
+        result = await self._post_exchange(action)
+        logger.warning("cancel_all(%s) %d orders, response: %s", market, len(cancels), result)
 
     async def amend_order(self, order_id: str, changes: OrderAmend) -> Order:
         # Find original order to get coin and current values
@@ -1338,7 +1360,8 @@ class HyperliquidExchangeConnector(ExchangeConnector):
         if not cancels:
             return
         action: dict[str, Any] = {"type": "cancel", "cancels": cancels}
-        await self._post_exchange(action)
+        result = await self._post_exchange(action)
+        logger.warning("batch_cancel(%s) %d orders, response: %s", order_ids, len(cancels), result)
 
     # ------------------------------------------------------------------
     # Fees & rate limits

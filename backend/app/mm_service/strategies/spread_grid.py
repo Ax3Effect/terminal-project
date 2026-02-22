@@ -219,6 +219,14 @@ class OrderTracker:
             if t.exchange_order_id and t.status in ("pending", "open", "partial")
         }
 
+    def pending_exposure(self, side: OrderSide) -> Decimal:
+        """Total unfilled qty of active orders on a given side."""
+        total = _ZERO
+        for t in self._orders.values():
+            if t.side == side and t.status in ("pending", "open", "partial"):
+                total += t.qty - t.filled_qty
+        return total
+
     def clear_filled_and_cancelled(self) -> None:
         to_remove = [
             cid for cid, t in self._orders.items()
@@ -888,14 +896,32 @@ class SpreadGridStrategy:
                             pass
 
                 # Mark tracker orders as cancelled if missing from exchange
+                # Grace period: skip recently placed orders (HL REST may lag)
+                now = time.monotonic()
                 for tracked in self._tracker.get_all_active():
                     if (
                         tracked.exchange_order_id
                         and tracked.exchange_order_id not in exchange_ids
                     ):
+                        age = now - tracked.created_at
+                        if age < 5.0:
+                            logger.warning(
+                                "[sg] RECONCILE_SKIP: id=%s age=%.1fs (too fresh)",
+                                tracked.exchange_order_id, age,
+                            )
+                            continue
+                        logger.warning(
+                            "[sg] RECONCILE_GHOST: id=%s side=%s price=%s age=%.1fs (not on exchange)",
+                            tracked.exchange_order_id, tracked.side.value,
+                            tracked.price, age,
+                        )
                         self._tracker.on_cancel(tracked.exchange_order_id)
 
+                before = len(self._tracker._orders)
                 self._tracker.clear_filled_and_cancelled()
+                after = len(self._tracker._orders)
+                if before != after:
+                    logger.warning("[sg] RECONCILE_CLEAR: removed %d from tracker (%d -> %d)", before - after, before, after)
 
                 # Check session stop loss
                 if self._pnl.session_pnl < -self._config.session_stop_loss_usd:
@@ -1014,20 +1040,23 @@ class SpreadGridStrategy:
         )
 
         # Place buy if adding order_size won't exceed max inventory
-        if buy_price and net_pos + size <= max_inv:
+        # Include pending exposure from all active orders
+        pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
+        pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
+        if buy_price and net_pos + pending_buy + size <= max_inv:
             await self._place_tracked_order(
                 OrderSide.BUY, buy_price, size, "entry",
             )
         elif buy_price:
-            logger.warning("[sg] SKIP buy: pos %s + size %s > max_inv %s", net_pos, size, max_inv)
+            logger.warning("[sg] SKIP buy: pos %s + pending %s + size %s > max_inv %s", net_pos, pending_buy, size, max_inv)
 
         # Place sell if subtracting order_size won't exceed max inventory
-        if sell_price and net_pos - size >= -max_inv:
+        if sell_price and net_pos - pending_sell - size >= -max_inv:
             await self._place_tracked_order(
                 OrderSide.SELL, sell_price, size, "entry",
             )
         elif sell_price:
-            logger.warning("[sg] SKIP sell: pos %s - size %s < -max_inv %s", net_pos, size, max_inv)
+            logger.warning("[sg] SKIP sell: pos %s - pending %s - size %s < -max_inv %s", net_pos, pending_sell, size, max_inv)
 
     async def _handle_requote(self) -> None:
         """Cancel stale entry orders and re-place at current prices.
@@ -1037,6 +1066,15 @@ class SpreadGridStrategy:
         """
         new_buy, new_sell = self._calculate_order_prices()
         active = self._tracker.get_all_active()
+        all_orders = list(self._tracker._orders.values())
+        now = time.monotonic()
+        if not hasattr(self, '_last_requote_debug') or now - self._last_requote_debug > 10.0:
+            self._last_requote_debug = now
+            logger.warning(
+                "[sg] REQUOTE_DEBUG: active=%d total_tracked=%d statuses=[%s]",
+                len(active), len(all_orders),
+                ", ".join(f"{t.exchange_order_id}:{t.status}:{t.purpose}" for t in all_orders),
+            )
 
         # Clear rejection memory when calculated price changes
         if self._rejected_buy_price is not None and new_buy != self._rejected_buy_price:
@@ -1081,19 +1119,42 @@ class SpreadGridStrategy:
                         need_sell_action = True
                         break
 
-        if not need_buy_action and not need_sell_action:
-            return
-
-        # Cancel + replace ONLY the side(s) that need it
+        # Pre-check inventory before committing to action
         net_pos = self._pnl.net_position
         max_inv = self._config.max_inventory
         size = self._config.order_size
 
+        # Don't flag action if no existing orders to cancel AND inventory blocks placement
+        if need_buy_action and not buy_entries and net_pos + size > max_inv:
+            need_buy_action = False
+        if need_sell_action and not sell_entries and net_pos - size < -max_inv:
+            need_sell_action = False
+
+        if not need_buy_action and not need_sell_action:
+            return
+
+        logger.warning(
+            "[sg] REQUOTE: buy=%s sell=%s need_buy=%s need_sell=%s "
+            "buy_entries=%d sell_entries=%d bid=%s ask=%s pos=%s "
+            "rej_buy=%s rej_sell=%s",
+            new_buy, new_sell, need_buy_action, need_sell_action,
+            len(buy_entries), len(sell_entries),
+            self._best_bid, self._best_ask, net_pos,
+            self._rejected_buy_price, self._rejected_sell_price,
+        )
+        for t in buy_entries:
+            logger.warning("[sg]   buy_entry: id=%s price=%s status=%s", t.exchange_order_id, t.price, t.status)
+        for t in sell_entries:
+            logger.warning("[sg]   sell_entry: id=%s price=%s status=%s", t.exchange_order_id, t.price, t.status)
+
+        # Cancel + replace ONLY the side(s) that need it
+        # Inventory check includes pending exposure from all active orders
         if need_buy_action:
             for t in buy_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            if net_pos + size <= max_inv:
+            pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
+            if net_pos + pending_buy + size <= max_inv:
                 await self._place_tracked_order(
                     OrderSide.BUY, new_buy, size, "entry",
                 )
@@ -1102,7 +1163,8 @@ class SpreadGridStrategy:
             for t in sell_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            if net_pos - size >= -max_inv:
+            pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
+            if net_pos - pending_sell - size >= -max_inv:
                 await self._place_tracked_order(
                     OrderSide.SELL, new_sell, size, "entry",
                 )
@@ -1176,11 +1238,24 @@ class SpreadGridStrategy:
             return
         try:
             await self._connector.cancel_order(tracked.exchange_order_id)
+            logger.warning(
+                "[sg] Cancel OK: id=%s side=%s price=%s purpose=%s",
+                tracked.exchange_order_id, tracked.side.value, tracked.price, tracked.purpose,
+            )
         except Exception as exc:
             # Order may already be filled or cancelled
             err = str(exc).lower()
             if "not found" not in err and "already" not in err:
-                logger.warning("[sg] Cancel error for %s: %s", tracked.exchange_order_id, exc)
+                logger.warning(
+                    "[sg] Cancel FAILED: id=%s side=%s price=%s purpose=%s err=%s",
+                    tracked.exchange_order_id, tracked.side.value, tracked.price,
+                    tracked.purpose, exc,
+                )
+            else:
+                logger.warning(
+                    "[sg] Cancel benign error: id=%s err=%s",
+                    tracked.exchange_order_id, exc,
+                )
         self._tracker.on_cancel(tracked.exchange_order_id)
 
     async def _cancel_own_orders(self) -> int:
@@ -1208,8 +1283,12 @@ class SpreadGridStrategy:
             try:
                 await self._connector.cancel_order(o.id)
                 cancelled += 1
-            except Exception:
-                pass
+                logger.warning("[sg:%s] _cancel_own OK: id=%s cid=%s", self._prefix, o.id, o.client_order_id)
+            except Exception as exc:
+                logger.warning(
+                    "[sg:%s] _cancel_own FAILED: id=%s cid=%s err=%s",
+                    self._prefix, o.id, o.client_order_id, exc,
+                )
             self._tracker.on_cancel(o.id)
         return cancelled
 
@@ -1231,22 +1310,30 @@ class SpreadGridStrategy:
             return
 
         # Counter-order pricing at fill_price +/- tick (always maker)
+        # Inventory includes pending (unfilled) orders on the counter side
         if fill.side == OrderSide.BUY:
             counter_price = fill.price + self._tick_size
             counter_side = OrderSide.SELL
-            # Would this sell push short beyond limit?
-            would_be = net_pos - fill.size
-            if would_be < _ZERO and abs(would_be) > max_inv:
-                logger.warning("[sg] Skip counter-sell: would exceed max short inventory (%s)", would_be)
+            pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
+            worst_case = net_pos - pending_sell - fill.size
+            if worst_case < _ZERO and abs(worst_case) > max_inv:
+                logger.warning(
+                    "[sg] Skip counter-sell: pos=%s pending_sell=%s would_be=%s > max_inv=%s",
+                    net_pos, pending_sell, worst_case, max_inv,
+                )
                 if self._config.chase_on_fill:
                     await self._chase_exits(OrderSide.SELL)
                 return
         else:
             counter_price = fill.price - self._tick_size
             counter_side = OrderSide.BUY
-            would_be = net_pos + fill.size
-            if would_be > _ZERO and abs(would_be) > max_inv:
-                logger.warning("[sg] Skip counter-buy: would exceed max long inventory (%s)", would_be)
+            pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
+            worst_case = net_pos + pending_buy + fill.size
+            if worst_case > _ZERO and abs(worst_case) > max_inv:
+                logger.warning(
+                    "[sg] Skip counter-buy: pos=%s pending_buy=%s would_be=%s > max_inv=%s",
+                    net_pos, pending_buy, worst_case, max_inv,
+                )
                 if self._config.chase_on_fill:
                     await self._chase_exits(OrderSide.BUY)
                 return
