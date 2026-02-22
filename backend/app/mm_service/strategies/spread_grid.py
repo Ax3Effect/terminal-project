@@ -26,12 +26,14 @@ from typing import Any, Callable
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.types import (
     AccountStreamUpdate,
+    OrderAmend,
     OrderBook,
     OrderFill,
     OrderRequest,
     OrderSide,
     OrderStatus,
     OrderType,
+    TimeInForce,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,7 +58,9 @@ class SpreadGridConfig:
     reset_threshold_bps: Decimal = Decimal("20")
     min_spread_ticks: int = 2
     chase_on_fill: bool = True
-    max_inventory: Decimal = Decimal("50")
+    max_inventory: Decimal = Decimal("50")           # legacy backstop (qty)
+    margin_budget: Decimal = Decimal("50")             # $ allocated for this bot
+    leverage: Decimal = Decimal("20")                  # x leverage
     session_stop_loss_usd: Decimal = Decimal("50")
     max_resets_per_minute: int = 5
     close_on_stop: bool = True
@@ -437,6 +441,48 @@ class SpreadGridStrategy:
         self._ws_ob_retries: int = 0
         self._ws_account_retries: int = 0
 
+    @property
+    def _is_taker(self) -> bool:
+        return self._config.spacing_bps == Decimal("-2")
+
+    # ------------------------------------------------------------------
+    # Margin-based inventory gating
+    # ------------------------------------------------------------------
+
+    def _margin_used(self) -> Decimal:
+        """Total margin frozen by active orders + open position."""
+        total = _ZERO
+        for t in self._tracker.get_all_active():
+            remaining = t.qty - t.filled_qty
+            if remaining > _ZERO:
+                total += t.price * remaining / self._config.leverage
+        # Position margin
+        pos = abs(self._pnl.net_position)
+        if pos > _ZERO:
+            price = (
+                self._pnl.avg_entry_price
+                if self._pnl.avg_entry_price > _ZERO
+                else self._mid_price
+            )
+            total += price * pos / self._config.leverage
+        return total
+
+    def _can_afford_order(self, price: Decimal, qty: Decimal) -> bool:
+        """Check if a new order fits within margin budget."""
+        if price <= _ZERO or qty <= _ZERO:
+            return False
+        used = self._margin_used()
+        cost = price * qty / self._config.leverage
+        ok = used + cost <= self._config.margin_budget
+        if not ok:
+            logger.warning(
+                "[sg] MARGIN_BLOCK: used=$%s + new=$%s > budget=$%s",
+                used.quantize(Decimal("0.01")),
+                cost.quantize(Decimal("0.01")),
+                self._config.margin_budget,
+            )
+        return ok
+
     # ------------------------------------------------------------------
     # Main entry
     # ------------------------------------------------------------------
@@ -578,14 +624,15 @@ class SpreadGridStrategy:
                         self._config.session_stop_loss_usd,
                     )
 
-        mode = "BBA" if self._config.spacing_bps == Decimal("-1") else f"fixed {self._config.spacing_bps}bps"
+        spacing = self._config.spacing_bps
+        mode = "taker" if spacing == Decimal("-2") else "BBA" if spacing == Decimal("-1") else f"fixed {spacing}bps"
         logger.warning(
             "[sg:%s] INIT: market=%s mid=%s tick=%s lot=%s mode=%s "
-            "reset=%sbps inv=%s sl=$%s",
+            "reset=%sbps margin=$%s x%s sl=$%s",
             self._prefix, self._config.market, self._mid_price,
             self._tick_size, self._lot_size, mode,
-            self._config.reset_threshold_bps, self._config.max_inventory,
-            self._config.session_stop_loss_usd,
+            self._config.reset_threshold_bps, self._config.margin_budget,
+            self._config.leverage, self._config.session_stop_loss_usd,
         )
 
         self._sm.transition(BotState.RUNNING)
@@ -972,9 +1019,13 @@ class SpreadGridStrategy:
     def _calculate_order_prices(self) -> tuple[Decimal | None, Decimal | None]:
         """Calculate buy and sell prices based on grid center and spacing."""
         if self._config.spacing_bps == Decimal("-1"):
-            # Join BBA mode — place at best bid/ask
+            # Join BBA — passive maker at BBO
             buy_price = self._best_bid
             sell_price = self._best_ask
+        elif self._is_taker:
+            # Taker BBA — cross the spread with FOK
+            buy_price = self._best_ask
+            sell_price = self._best_bid
         elif self._config.spacing_bps > _ZERO:
             # Fixed offset mode
             offset = self._grid_center * self._config.spacing_bps / _BPS
@@ -996,15 +1047,16 @@ class SpreadGridStrategy:
             )
             return None, None
 
-        # STP check — per spec §7.1: prioritize side reducing position
-        min_spread = self._tick_size * self._config.min_spread_ticks
-        if sell_price - buy_price < min_spread:
-            logger.warning(
-                "[sg] STP conflict: spread=%s < min=%s (buy=%s sell=%s pos=%s)",
-                sell_price - buy_price, min_spread, buy_price, sell_price,
-                self._pnl.net_position,
-            )
-            return self._resolve_stp_conflict(buy_price, sell_price)
+        # STP check — skip in taker mode (crossing is intentional)
+        if not self._is_taker:
+            min_spread = self._tick_size * self._config.min_spread_ticks
+            if sell_price - buy_price < min_spread:
+                logger.warning(
+                    "[sg] STP conflict: spread=%s < min=%s (buy=%s sell=%s pos=%s)",
+                    sell_price - buy_price, min_spread, buy_price, sell_price,
+                    self._pnl.net_position,
+                )
+                return self._resolve_stp_conflict(buy_price, sell_price)
 
         return buy_price, sell_price
 
@@ -1028,35 +1080,28 @@ class SpreadGridStrategy:
     # ------------------------------------------------------------------
 
     async def _place_initial_grid(self) -> None:
-        """Place buy + sell orders around grid center (with inventory check)."""
+        """Place buy + sell orders around grid center (with margin check)."""
         buy_price, sell_price = self._calculate_order_prices()
-        net_pos = self._pnl.net_position
-        max_inv = self._config.max_inventory
         size = self._config.order_size
 
         logger.warning(
-            "[sg] GRID: center=%s buy=%s sell=%s pos=%s inv_limit=%s",
-            self._grid_center, buy_price, sell_price, net_pos, max_inv,
+            "[sg] GRID: center=%s buy=%s sell=%s pos=%s margin_used=$%s budget=$%s",
+            self._grid_center, buy_price, sell_price, self._pnl.net_position,
+            self._margin_used().quantize(Decimal("0.01")),
+            self._config.margin_budget,
         )
 
-        # Place buy if adding order_size won't exceed max inventory
-        # Include pending exposure from all active orders
-        pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
-        pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
-        if buy_price and net_pos + pending_buy + size <= max_inv:
+        if buy_price and self._can_afford_order(buy_price, size):
             await self._place_tracked_order(
                 OrderSide.BUY, buy_price, size, "entry",
+                taker=self._is_taker,
             )
-        elif buy_price:
-            logger.warning("[sg] SKIP buy: pos %s + pending %s + size %s > max_inv %s", net_pos, pending_buy, size, max_inv)
 
-        # Place sell if subtracting order_size won't exceed max inventory
-        if sell_price and net_pos - pending_sell - size >= -max_inv:
+        if sell_price and self._can_afford_order(sell_price, size):
             await self._place_tracked_order(
                 OrderSide.SELL, sell_price, size, "entry",
+                taker=self._is_taker,
             )
-        elif sell_price:
-            logger.warning("[sg] SKIP sell: pos %s - pending %s - size %s < -max_inv %s", net_pos, pending_sell, size, max_inv)
 
     async def _handle_requote(self) -> None:
         """Cancel stale entry orders and re-place at current prices.
@@ -1071,8 +1116,10 @@ class SpreadGridStrategy:
         if not hasattr(self, '_last_requote_debug') or now - self._last_requote_debug > 10.0:
             self._last_requote_debug = now
             logger.warning(
-                "[sg] REQUOTE_DEBUG: active=%d total_tracked=%d statuses=[%s]",
+                "[sg] REQUOTE_DEBUG: active=%d total_tracked=%d margin=$%s/$%s statuses=[%s]",
                 len(active), len(all_orders),
+                self._margin_used().quantize(Decimal("0.01")),
+                self._config.margin_budget,
                 ", ".join(f"{t.exchange_order_id}:{t.status}:{t.purpose}" for t in all_orders),
             )
 
@@ -1119,15 +1166,12 @@ class SpreadGridStrategy:
                         need_sell_action = True
                         break
 
-        # Pre-check inventory before committing to action
-        net_pos = self._pnl.net_position
-        max_inv = self._config.max_inventory
         size = self._config.order_size
 
-        # Don't flag action if no existing orders to cancel AND inventory blocks placement
-        if need_buy_action and not buy_entries and net_pos + size > max_inv:
+        # Pre-check margin: skip if no orders to cancel AND can't afford new one
+        if need_buy_action and not buy_entries and not self._can_afford_order(new_buy or _ZERO, size):
             need_buy_action = False
-        if need_sell_action and not sell_entries and net_pos - size < -max_inv:
+        if need_sell_action and not sell_entries and not self._can_afford_order(new_sell or _ZERO, size):
             need_sell_action = False
 
         if not need_buy_action and not need_sell_action:
@@ -1136,37 +1180,34 @@ class SpreadGridStrategy:
         logger.warning(
             "[sg] REQUOTE: buy=%s sell=%s need_buy=%s need_sell=%s "
             "buy_entries=%d sell_entries=%d bid=%s ask=%s pos=%s "
-            "rej_buy=%s rej_sell=%s",
+            "margin=$%s/$%s rej_buy=%s rej_sell=%s",
             new_buy, new_sell, need_buy_action, need_sell_action,
             len(buy_entries), len(sell_entries),
-            self._best_bid, self._best_ask, net_pos,
+            self._best_bid, self._best_ask, self._pnl.net_position,
+            self._margin_used().quantize(Decimal("0.01")),
+            self._config.margin_budget,
             self._rejected_buy_price, self._rejected_sell_price,
         )
-        for t in buy_entries:
-            logger.warning("[sg]   buy_entry: id=%s price=%s status=%s", t.exchange_order_id, t.price, t.status)
-        for t in sell_entries:
-            logger.warning("[sg]   sell_entry: id=%s price=%s status=%s", t.exchange_order_id, t.price, t.status)
 
         # Cancel + replace ONLY the side(s) that need it
-        # Inventory check includes pending exposure from all active orders
         if need_buy_action:
             for t in buy_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
-            if net_pos + pending_buy + size <= max_inv:
+            if self._can_afford_order(new_buy, size):
                 await self._place_tracked_order(
                     OrderSide.BUY, new_buy, size, "entry",
+                    taker=self._is_taker,
                 )
 
         if need_sell_action:
             for t in sell_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
-            if net_pos - pending_sell - size >= -max_inv:
+            if self._can_afford_order(new_sell, size):
                 await self._place_tracked_order(
                     OrderSide.SELL, new_sell, size, "entry",
+                    taker=self._is_taker,
                 )
 
     async def _place_tracked_order(
@@ -1178,6 +1219,7 @@ class SpreadGridStrategy:
         *,
         reduce_only: bool = False,
         post_only: bool = True,
+        taker: bool = False,
     ) -> TrackedOrder | None:
         if price <= _ZERO or qty <= _ZERO:
             logger.warning("[sg] SKIP order: price=%s qty=%s", price, qty)
@@ -1194,7 +1236,16 @@ class SpreadGridStrategy:
         cid = f"{self._prefix}{uuid.uuid4().hex[:10]}"
         tracked = self._tracker.register(cid, side, price, qty, purpose)
 
-        order_type = OrderType.POST_ONLY if post_only else OrderType.LIMIT
+        if taker:
+            order_type = OrderType.LIMIT
+            tif = TimeInForce.FOK
+        elif post_only:
+            order_type = OrderType.POST_ONLY
+            tif = TimeInForce.GTC
+        else:
+            order_type = OrderType.LIMIT
+            tif = TimeInForce.GTC
+
         request = OrderRequest(
             market=self._config.market,
             side=side,
@@ -1202,8 +1253,9 @@ class SpreadGridStrategy:
             price=price,
             size=qty,
             client_order_id=cid,
-            post_only=post_only,
+            post_only=False if taker else post_only,
             reduce_only=reduce_only,
+            time_in_force=tif,
         )
 
         try:
@@ -1261,8 +1313,8 @@ class SpreadGridStrategy:
     async def _cancel_own_orders(self) -> int:
         """Cancel only orders belonging to this instance (by client_order_id prefix).
 
-        Returns the number of orders cancelled. Safe to call when multiple
-        strategy instances share the same account/market.
+        Uses batch_cancel for efficiency (single API call).
+        Returns the number of orders cancelled.
         """
         try:
             exchange_orders = await self._connector.get_open_orders(
@@ -1272,36 +1324,46 @@ class SpreadGridStrategy:
             logger.warning("[sg:%s] get_open_orders failed: %s", self._prefix, exc)
             return 0
 
-        cancelled = 0
-        for o in exchange_orders:
-            is_ours = (
-                (o.client_order_id and o.client_order_id.startswith(self._prefix))
-                or o.id in self._tracker.get_all_active_ids()
+        tracked_ids = self._tracker.get_all_active_ids()
+        our_orders = [
+            o for o in exchange_orders
+            if (o.client_order_id and o.client_order_id.startswith(self._prefix))
+            or o.id in tracked_ids
+        ]
+
+        if not our_orders:
+            return 0
+
+        order_ids = [o.id for o in our_orders]
+        try:
+            await self._connector.batch_cancel(order_ids)
+            logger.warning(
+                "[sg:%s] _cancel_own batch OK: %d orders [%s]",
+                self._prefix, len(order_ids),
+                ", ".join(order_ids),
             )
-            if not is_ours:
-                continue
-            try:
-                await self._connector.cancel_order(o.id)
-                cancelled += 1
-                logger.warning("[sg:%s] _cancel_own OK: id=%s cid=%s", self._prefix, o.id, o.client_order_id)
-            except Exception as exc:
-                logger.warning(
-                    "[sg:%s] _cancel_own FAILED: id=%s cid=%s err=%s",
-                    self._prefix, o.id, o.client_order_id, exc,
-                )
+        except Exception as exc:
+            logger.warning(
+                "[sg:%s] _cancel_own batch FAILED: %s, falling back to individual",
+                self._prefix, exc,
+            )
+            for o in our_orders:
+                try:
+                    await self._connector.cancel_order(o.id)
+                except Exception:
+                    pass
+
+        for o in our_orders:
             self._tracker.on_cancel(o.id)
-        return cancelled
+        return len(our_orders)
 
     # ------------------------------------------------------------------
     # Fill handling — ping-pong logic
     # ------------------------------------------------------------------
 
     async def _handle_fill(self, fill: OrderFill, tracked: TrackedOrder) -> None:
-        """On fill: place counter-order at fill_price +/- tick (with BBO floor)."""
+        """On fill: place counter-order at fill_price +/- tick (with margin check)."""
         self._consecutive_errors = 0
-
-        net_pos = self._pnl.net_position
-        max_inv = self._config.max_inventory
 
         # Check session stop loss
         if self._pnl.session_pnl < -self._config.session_stop_loss_usd:
@@ -1309,34 +1371,29 @@ class SpreadGridStrategy:
             await self._signal_queue.put(StopSignal())
             return
 
-        # Counter-order pricing at fill_price +/- tick (always maker)
-        # Inventory includes pending (unfilled) orders on the counter side
-        if fill.side == OrderSide.BUY:
-            counter_price = fill.price + self._tick_size
-            counter_side = OrderSide.SELL
-            pending_sell = self._tracker.pending_exposure(OrderSide.SELL)
-            worst_case = net_pos - pending_sell - fill.size
-            if worst_case < _ZERO and abs(worst_case) > max_inv:
-                logger.warning(
-                    "[sg] Skip counter-sell: pos=%s pending_sell=%s would_be=%s > max_inv=%s",
-                    net_pos, pending_sell, worst_case, max_inv,
-                )
-                if self._config.chase_on_fill:
-                    await self._chase_exits(OrderSide.SELL)
-                return
+        # Counter-order pricing
+        if self._is_taker:
+            # Taker: hit opposing BBO immediately
+            if fill.side == OrderSide.BUY:
+                counter_price = self._best_bid
+                counter_side = OrderSide.SELL
+            else:
+                counter_price = self._best_ask
+                counter_side = OrderSide.BUY
         else:
-            counter_price = fill.price - self._tick_size
-            counter_side = OrderSide.BUY
-            pending_buy = self._tracker.pending_exposure(OrderSide.BUY)
-            worst_case = net_pos + pending_buy + fill.size
-            if worst_case > _ZERO and abs(worst_case) > max_inv:
-                logger.warning(
-                    "[sg] Skip counter-buy: pos=%s pending_buy=%s would_be=%s > max_inv=%s",
-                    net_pos, pending_buy, worst_case, max_inv,
-                )
-                if self._config.chase_on_fill:
-                    await self._chase_exits(OrderSide.BUY)
-                return
+            # Maker: place 1 tick from fill price
+            if fill.side == OrderSide.BUY:
+                counter_price = fill.price + self._tick_size
+                counter_side = OrderSide.SELL
+            else:
+                counter_price = fill.price - self._tick_size
+                counter_side = OrderSide.BUY
+
+        # Margin check — can we afford the counter order?
+        if not self._can_afford_order(counter_price, fill.size):
+            if self._config.chase_on_fill:
+                await self._chase_exits(counter_side)
+            return
 
         # Check drift before placing counter-order
         if (
@@ -1354,9 +1411,39 @@ class SpreadGridStrategy:
                 )
                 return
 
+        # If there's already an exit at the same price+side, amend its size
+        # instead of placing a duplicate (happens on partial fills).
+        existing_exit = self._find_active_exit(counter_side, counter_price)
+        if existing_exit and existing_exit.exchange_order_id:
+            new_size = (existing_exit.qty - existing_exit.filled_qty) + fill.size
+            try:
+                await self._connector.amend_order(
+                    existing_exit.exchange_order_id,
+                    OrderAmend(size=new_size),
+                )
+                existing_exit.qty = existing_exit.filled_qty + new_size
+                logger.warning(
+                    "[sg] AMEND exit: id=%s price=%s size %s -> %s",
+                    existing_exit.exchange_order_id, counter_price,
+                    existing_exit.qty - fill.size, existing_exit.qty,
+                )
+                return
+            except Exception as exc:
+                logger.warning(
+                    "[sg] Amend failed, placing new exit: %s", exc,
+                )
+
         await self._place_tracked_order(
             counter_side, counter_price, fill.size, "exit",
+            taker=self._is_taker,
         )
+
+    def _find_active_exit(self, side: OrderSide, price: Decimal) -> TrackedOrder | None:
+        """Find an active exit order at the given side and price."""
+        for t in self._tracker.get_active_exits():
+            if t.side == side and t.price == price:
+                return t
+        return None
 
     async def _chase_exits(self, side: OrderSide) -> None:
         """Move existing exit orders closer to market when at inventory limit."""
@@ -1626,9 +1713,10 @@ class SpreadGridStrategy:
 
     def _build_runtime_state(self) -> dict[str, Any]:
         active_orders = self._tracker.get_all_active()
-        inv_pct = (
-            float(abs(self._pnl.net_position) / self._config.max_inventory * 100)
-            if self._config.max_inventory > _ZERO
+        used = self._margin_used()
+        margin_pct = (
+            float(used / self._config.margin_budget * 100)
+            if self._config.margin_budget > _ZERO
             else 0.0
         )
         now = time.monotonic()
@@ -1649,10 +1737,12 @@ class SpreadGridStrategy:
             "num_fills": str(self._pnl.num_fills),
             "num_resets": str(self._pnl.num_resets),
             "active_orders": len(active_orders),
-            "inventory_pct": f"{inv_pct:.1f}",
+            "margin_used": str(used.quantize(Decimal("0.01"))),
+            "margin_budget": str(self._config.margin_budget),
+            "margin_pct": f"{margin_pct:.1f}",
             "consecutive_errors": str(self._consecutive_errors),
             "resets_last_minute": str(resets_last_min),
-            "spacing_mode": "bba" if self._config.spacing_bps == Decimal("-1") else "fixed",
+            "spacing_mode": "taker" if self._is_taker else "bba" if self._config.spacing_bps == Decimal("-1") else "fixed",
         }
 
 
