@@ -1,10 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Loader2, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../../types/types';
-import { requestWithAuth } from '../../../utils/requestWithAuth';
+import { requestWithAuth, fetchWithAuth } from '../../../utils/requestWithAuth';
+
+interface SnapshotBalance {
+    asset: string;
+    total: number | string;
+    available?: number | string;
+}
+interface AccountSnapshot {
+    ok: boolean;
+    balances?: SnapshotBalance[];
+    reason?: string;
+    is_temporary?: boolean;
+}
 
 interface AvellanedaConfiguratorProps {
     credentialId?: string | null;
@@ -30,7 +43,10 @@ const AvellanedaConfigurator = ({
     activeExchange,
     onClose,
 }: AvellanedaConfiguratorProps) => {
-    const [asset] = useState(activeTicker?.pair?.split('/')[0] || 'BTC');
+    const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
+    const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const quoteAsset = ((pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()) || 'USD';
     const [budget, setBudget] = useState('');
     const [leverage, setLeverage] = useState('50');
     const [minSpread, setMinSpread] = useState('0.1');
@@ -51,6 +67,26 @@ const AvellanedaConfigurator = ({
             if (price && price > 0) setMidPrice(price);
         });
     }, [activeTicker?.pair, activeExchange?.id]);
+
+    const snapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', credentialId],
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(`/api/v1/accounts/${credentialId}/snapshot`);
+            if (!data.ok && data.is_temporary) throw new Error(data.reason || 'snapshot_unavailable');
+            return data;
+        },
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const availableBalance = useMemo(() => {
+        const balances = snapshotQuery.data?.balances;
+        if (!balances) return null;
+        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
+        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
+        return total > 0 ? total : null;
+    }, [snapshotQuery.data, quoteAsset]);
 
     const budgetNum = parseFloat(budget) || 0;
     const leverageNum = parseFloat(leverage) || 1;
@@ -215,16 +251,31 @@ const AvellanedaConfigurator = ({
 
                 {/* Budget */}
                 <div className="space-y-1.5">
-                    <label className="text-2xs text-muted-foreground uppercase">Budget ($)</label>
-                    <Input
-                        type="number"
-                        value={budget}
-                        onChange={(e) => setBudget(e.target.value)}
-                        placeholder="50"
-                        step="any"
-                        min={1}
-                        className={inputClass}
-                    />
+                    <label className="text-2xs text-muted-foreground uppercase flex items-center gap-1">
+                        Budget ($)
+                        {availableBalance != null && (
+                            <span className="text-muted-foreground font-normal normal-case">· ${availableBalance.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+                        )}
+                    </label>
+                    <div className="relative">
+                        <Input
+                            type="number"
+                            value={budget}
+                            onChange={(e) => setBudget(e.target.value)}
+                            placeholder="50"
+                            step="any"
+                            min={1}
+                            className={`${inputClass} ${availableBalance != null ? 'pr-10' : ''}`}
+                        />
+                        {availableBalance != null && (
+                            <button
+                                onClick={() => setBudget(String(Math.floor(availableBalance)))}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground hover:text-foreground transition-colors"
+                            >
+                                MAX
+                            </button>
+                        )}
+                    </div>
                     <p className="text-[10px] leading-tight text-muted-foreground/60">How much USD to allocate</p>
                 </div>
 

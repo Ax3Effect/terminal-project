@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +27,18 @@ interface ExchangeCredential {
     id: string;
     exchange_slug: string;
     label: string | null;
+}
+
+interface SnapshotBalance {
+    asset: string;
+    total: number | string;
+    available?: number | string;
+}
+interface AccountSnapshot {
+    ok: boolean;
+    balances?: SnapshotBalance[];
+    reason?: string;
+    is_temporary?: boolean;
 }
 
 type Direction = 'long' | 'short';
@@ -107,8 +120,11 @@ const HedgedMMConfigurator = ({
     activeExchange,
     onClose,
 }: HedgedMMConfiguratorProps) => {
-    const asset = activeTicker?.pair?.split('/')[0] || 'BTC';
-    const market = activeTicker?.pair?.replace('/', '-') || 'BTC-USD';
+    const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
+    const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const market = activePair.replace('/', '-');
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const quoteAsset = ((pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()) || 'USD';
 
     // Direction
     const [direction, setDirection] = useState<Direction>('long');
@@ -172,6 +188,48 @@ const HedgedMMConfigurator = ({
         });
     }, [activeTicker?.pair, activeExchange?.id]);
 
+    // Snapshot balance for maker credential
+    const makerSnapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', makerCredentialId],
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(`/api/v1/accounts/${makerCredentialId}/snapshot`);
+            if (!data.ok && data.is_temporary) throw new Error(data.reason || 'snapshot_unavailable');
+            return data;
+        },
+        enabled: Boolean(makerCredentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    // Snapshot balance for taker credential
+    const takerSnapshotQuery = useQuery<AccountSnapshot, Error>({
+        queryKey: ['terminal', 'account-snapshot', takerCredentialId],
+        queryFn: async () => {
+            const data = await fetchWithAuth<AccountSnapshot>(`/api/v1/accounts/${takerCredentialId}/snapshot`);
+            if (!data.ok && data.is_temporary) throw new Error(data.reason || 'snapshot_unavailable');
+            return data;
+        },
+        enabled: Boolean(takerCredentialId),
+        staleTime: 10_000,
+        refetchInterval: 15_000,
+    });
+
+    const makerBalance = useMemo(() => {
+        const balances = makerSnapshotQuery.data?.balances;
+        if (!balances) return null;
+        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
+        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
+        return total > 0 ? total : null;
+    }, [makerSnapshotQuery.data, quoteAsset]);
+
+    const takerBalance = useMemo(() => {
+        const balances = takerSnapshotQuery.data?.balances;
+        if (!balances) return null;
+        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
+        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
+        return total > 0 ? total : null;
+    }, [takerSnapshotQuery.data, quoteAsset]);
+
     // Derived values
     const targetVolumeNum = parseFloat(targetVolume) || 0;
     const targetOINum = parseFloat(targetOI) || 0;
@@ -223,8 +281,8 @@ const HedgedMMConfigurator = ({
         setIsDeploying(true);
         setError(null);
 
-        const makerExchangeSlug = makerCred?.exchange_slug || activeExchange?.id || 'ethereal';
-        const takerExchangeSlug = takerCred?.exchange_slug || 'extended';
+        const makerExchangeSlug = makerCred?.exchange_slug || activeExchange?.id || '';
+        const takerExchangeSlug = takerCred?.exchange_slug || '';
 
         const configPayload = {
             market_a: market,
@@ -425,8 +483,8 @@ const HedgedMMConfigurator = ({
                 <div className="px-3 py-2 bg-input/30 border border-border/50 rounded-lg space-y-2">
                     {/* Calculator */}
                     <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 text-[11px] text-muted-foreground">
-                        <span>Maker: {makerExchange?.name || makerCred?.exchange_slug || '—'} {market}</span>
-                        <span>Taker: {takerExchange?.name || takerCred?.exchange_slug || '—'} {market}</span>
+                        <span>Maker: {makerExchange?.name || makerCred?.exchange_slug || '—'} {market}{makerBalance != null ? ` · $${makerBalance.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : ''}</span>
+                        <span>Taker: {takerExchange?.name || takerCred?.exchange_slug || '—'} {market}{takerBalance != null ? ` · $${takerBalance.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : ''}</span>
                         <span>
                             Direction: <span className={direction === 'long' ? 'text-emerald-400' : 'text-red-400'}>
                                 {direction === 'long' ? 'LONG' : 'SHORT'}

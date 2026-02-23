@@ -92,13 +92,18 @@ def _round_down(value: Decimal, increment: Decimal | None) -> Decimal:
 
 
 def _normalize_market(market: str) -> str:
-    return (
+    raw = (
         market.replace("/", "-")
         .replace("_", "-")
         .replace("-PERP", "")
         .replace("PERP", "")
         .strip()
     )
+    # Canonical form: lowercase DEX prefix, uppercase rest (e.g. "cash:USA500-USD")
+    if ":" in raw:
+        prefix, rest = raw.split(":", 1)
+        return prefix.lower() + ":" + rest.upper()
+    return raw.upper()
 
 
 def _markets_match(left: str, right: str) -> bool:
@@ -375,6 +380,187 @@ async def _validate_avellaneda_config(
         )
 
 
+async def _validate_range_grid_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    order_size = _as_decimal(config.get("order_size", 0), "order_size")
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    lower = config.get("lower_price")
+    upper = config.get("upper_price")
+    if lower is None or upper is None:
+        raise HTTPException(status_code=400, detail="range_grid requires lower_price and upper_price")
+    lower_dec = _as_decimal(lower, "lower_price")
+    upper_dec = _as_decimal(upper, "upper_price")
+    if lower_dec <= 0 or upper_dec <= 0:
+        raise HTTPException(status_code=400, detail="Prices must be positive")
+    if lower_dec >= upper_dec:
+        raise HTTPException(status_code=400, detail="lower_price must be less than upper_price")
+
+    try:
+        num_levels = int(config.get("num_levels", 11))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid num_levels") from exc
+    if num_levels < 3 or num_levels > 100:
+        raise HTTPException(status_code=400, detail="num_levels must be between 3 and 100")
+
+    # Stop loss (price-based, optional)
+    sl_lower = config.get("stop_loss_lower")
+    sl_upper = config.get("stop_loss_upper")
+    if sl_lower is not None:
+        sl_lower_dec = _as_decimal(sl_lower, "stop_loss_lower")
+        if sl_lower_dec <= 0:
+            raise HTTPException(status_code=400, detail="stop_loss_lower must be positive")
+        if sl_lower_dec >= lower_dec:
+            raise HTTPException(status_code=400, detail="stop_loss_lower must be below lower_price")
+    if sl_upper is not None:
+        sl_upper_dec = _as_decimal(sl_upper, "stop_loss_upper")
+        if sl_upper_dec <= 0:
+            raise HTTPException(status_code=400, detail="stop_loss_upper must be positive")
+        if sl_upper_dec <= upper_dec:
+            raise HTTPException(status_code=400, detail="stop_loss_upper must be above upper_price")
+
+    margin = config.get("margin")
+    if margin is not None:
+        margin_dec = _as_decimal(margin, "margin")
+        if margin_dec <= 0:
+            raise HTTPException(status_code=400, detail="Invalid margin")
+
+    try:
+        margin_stop_pct = float(config.get("margin_stop_pct", 20))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid margin_stop_pct") from exc
+    if margin_stop_pct <= 0 or margin_stop_pct > 100:
+        raise HTTPException(status_code=400, detail="margin_stop_pct must be between 0 and 100")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    if market_info.lot_size and order_size < market_info.lot_size:
+        raise HTTPException(
+            status_code=400, detail="Order size below market minimum"
+        )
+
+
+async def _validate_spread_grid_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    order_size = _as_decimal(config.get("order_size", 0), "order_size")
+    if order_size <= 0:
+        raise HTTPException(status_code=400, detail="Invalid order_size")
+
+    spacing_bps = _as_decimal(config.get("spacing_bps", -1), "spacing_bps")
+    # Allow -2 (Taker BBA), -1 (Join BBA), or positive fixed-offset values.
+    if spacing_bps not in (Decimal("-2"), Decimal("-1")) and spacing_bps <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="spacing_bps must be -2 (Taker BBA), -1 (Join BBA), or positive",
+        )
+
+    reset_threshold_bps = _as_decimal(config.get("reset_threshold_bps", 20), "reset_threshold_bps")
+    if reset_threshold_bps <= 0:
+        raise HTTPException(status_code=400, detail="reset_threshold_bps must be positive")
+    # Only check reset_threshold > spacing in fixed-offset mode
+    if spacing_bps > 0 and reset_threshold_bps <= spacing_bps:
+        raise HTTPException(
+            status_code=400, detail="reset_threshold_bps must be greater than spacing_bps"
+        )
+
+    max_inventory = _as_decimal(config.get("max_inventory", 50), "max_inventory")
+    if max_inventory <= order_size:
+        raise HTTPException(
+            status_code=400, detail="max_inventory must be greater than order_size"
+        )
+
+    session_stop_loss = _as_decimal(config.get("session_stop_loss_usd", 50), "session_stop_loss_usd")
+    if session_stop_loss <= 0:
+        raise HTTPException(status_code=400, detail="session_stop_loss_usd must be positive")
+
+    margin_budget = _as_decimal(config.get("margin_budget", 50), "margin_budget")
+    if margin_budget <= 0:
+        raise HTTPException(status_code=400, detail="margin_budget must be positive")
+
+    leverage = _as_decimal(config.get("leverage", 20), "leverage")
+    if leverage <= 0:
+        raise HTTPException(status_code=400, detail="leverage must be positive")
+
+    unwind_mode = str(config.get("unwind_mode", "MARKET")).upper()
+    if unwind_mode not in ("MARKET", "AGGRESSIVE_LIMIT"):
+        raise HTTPException(
+            status_code=400, detail="unwind_mode must be MARKET or AGGRESSIVE_LIMIT"
+        )
+
+    # min_spread_ticks (STP protection)
+    try:
+        min_spread_ticks = int(config.get("min_spread_ticks", 2))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid min_spread_ticks") from exc
+    if min_spread_ticks < 0:
+        raise HTTPException(status_code=400, detail="min_spread_ticks must be >= 0")
+    if min_spread_ticks > 100:
+        raise HTTPException(status_code=400, detail="min_spread_ticks must be <= 100")
+
+    # Validate new Phase 2 fields
+    try:
+        max_resets = int(config.get("max_resets_per_minute", 5))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid max_resets_per_minute") from exc
+    if max_resets < 1:
+        raise HTTPException(status_code=400, detail="max_resets_per_minute must be >= 1")
+
+    try:
+        requote_ms = int(config.get("requote_interval_ms", 200))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid requote_interval_ms") from exc
+    if requote_ms < 50:
+        raise HTTPException(status_code=400, detail="requote_interval_ms must be >= 50")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    if market_info.lot_size and order_size < market_info.lot_size:
+        raise HTTPException(
+            status_code=400, detail="Order size below market minimum"
+        )
+
+
 async def _validate_hedged_mm_config(
     config: dict[str, Any],
 ) -> None:
@@ -473,6 +659,215 @@ async def _validate_leg_market_exists(
         )
 
 
+async def _validate_scale_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    side = str(config.get("side") or "").strip().lower()
+    if side not in ("buy", "sell"):
+        raise HTTPException(status_code=400, detail="side must be 'buy' or 'sell'")
+
+    total_qty = _as_decimal(config.get("total_qty", 0), "total_qty")
+    if total_qty <= 0:
+        raise HTTPException(status_code=400, detail="Invalid total_qty")
+
+    price_from = _as_decimal(config.get("price_from", 0), "price_from")
+    price_to = _as_decimal(config.get("price_to", 0), "price_to")
+    if price_from <= 0 or price_to <= 0:
+        raise HTTPException(status_code=400, detail="Prices must be positive")
+    if price_from == price_to:
+        raise HTTPException(status_code=400, detail="price_from and price_to must differ")
+
+    try:
+        num_orders = int(config.get("num_orders", 5))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid num_orders") from exc
+    if num_orders < 2 or num_orders > 50:
+        raise HTTPException(status_code=400, detail="num_orders must be between 2 and 50")
+
+    distribution = str(config.get("distribution", "linear")).lower()
+    if distribution not in ("linear", "ascending", "descending"):
+        raise HTTPException(status_code=400, detail="distribution must be linear, ascending, or descending")
+
+    skew = _as_decimal(config.get("skew", 50), "skew")
+    if skew < 0 or skew > 100:
+        raise HTTPException(status_code=400, detail="skew must be between 0 and 100")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+    # Check per-level qty >= min_order_size
+    if market_info.min_order_size:
+        qty_per_level = total_qty / Decimal(str(num_orders))
+        if qty_per_level < market_info.min_order_size:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Per-level qty ({qty_per_level}) below market minimum ({market_info.min_order_size})"
+            )
+
+
+async def _validate_chase_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    side = str(config.get("side") or "").strip().lower()
+    if side not in ("buy", "sell"):
+        raise HTTPException(status_code=400, detail="side must be 'buy' or 'sell'")
+
+    total_qty = _as_decimal(config.get("total_qty", 0), "total_qty")
+    if total_qty <= 0:
+        raise HTTPException(status_code=400, detail="Invalid total_qty")
+
+    chase_distance_bps = _as_decimal(config.get("chase_distance_bps", 1), "chase_distance_bps")
+    if chase_distance_bps < 0:
+        raise HTTPException(status_code=400, detail="chase_distance_bps must be >= 0")
+
+    max_deviation_bps = _as_decimal(config.get("max_deviation_bps", 50), "max_deviation_bps")
+    if max_deviation_bps <= 0:
+        raise HTTPException(status_code=400, detail="max_deviation_bps must be positive")
+
+    try:
+        retry_interval_ms = float(config.get("retry_interval_ms", 100))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid retry_interval_ms") from exc
+    if retry_interval_ms <= 0:
+        raise HTTPException(status_code=400, detail="retry_interval_ms must be positive")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+
+async def _validate_twap_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    market = str(config.get("market") or "").strip()
+    if not market:
+        raise HTTPException(status_code=400, detail="Missing market in strategy config")
+
+    side = str(config.get("side") or "").strip().lower()
+    if side not in ("buy", "sell"):
+        raise HTTPException(status_code=400, detail="side must be 'buy' or 'sell'")
+
+    total_qty = _as_decimal(config.get("total_qty", 0), "total_qty")
+    if total_qty <= 0:
+        raise HTTPException(status_code=400, detail="Invalid total_qty")
+
+    try:
+        duration = int(config.get("duration_seconds", 1800))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid duration_seconds") from exc
+    if duration < 60 or duration > 86400:
+        raise HTTPException(status_code=400, detail="duration_seconds must be between 60 and 86400")
+
+    urgency_bps = _as_decimal(config.get("urgency_bps", 0), "urgency_bps")
+    if urgency_bps < 0 or urgency_bps > Decimal("200"):
+        raise HTTPException(status_code=400, detail="urgency_bps must be between 0 and 200")
+
+    exchange_service = ExchangeService()
+    try:
+        async with exchange_service.connector_for_credential(
+            exchange_slug, credential
+        ) as connector:
+            markets = await connector.list_markets()
+    except (ExchangeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    market_info = next(
+        (entry for entry in markets if _markets_match(entry.symbol, market)), None
+    )
+    if market_info is None:
+        raise HTTPException(status_code=400, detail="Unknown market")
+
+
+async def _validate_vwap_config(
+    exchange_slug: str,
+    credential: ExchangeCredential,
+    config: dict[str, Any],
+) -> None:
+    # VWAP shares most validation with TWAP
+    await _validate_twap_config(exchange_slug, credential, config)
+
+    try:
+        lookback_hours = float(config.get("lookback_hours", 4))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid lookback_hours") from exc
+    if lookback_hours < 0.5 or lookback_hours > 168:
+        raise HTTPException(status_code=400, detail="lookback_hours must be between 0.5 and 168")
+
+    try:
+        num_buckets = int(config.get("num_buckets", 20))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid num_buckets") from exc
+    if num_buckets < 1 or num_buckets > 500:
+        raise HTTPException(status_code=400, detail="num_buckets must be between 1 and 500")
+
+
+async def _validate_delta_neutral_config(
+    config: dict[str, Any],
+) -> None:
+    total_qty = _as_decimal(config.get("total_qty", 0), "total_qty")
+    if total_qty <= 0:
+        raise HTTPException(status_code=400, detail="Invalid total_qty")
+
+    leg_a_mode = str(config.get("leg_a_mode", "taker")).lower()
+    leg_b_mode = str(config.get("leg_b_mode", "taker")).lower()
+    if leg_a_mode not in ("maker", "taker"):
+        raise HTTPException(status_code=400, detail="leg_a_mode must be 'maker' or 'taker'")
+    if leg_b_mode not in ("maker", "taker"):
+        raise HTTPException(status_code=400, detail="leg_b_mode must be 'maker' or 'taker'")
+
+    try:
+        timeout = float(config.get("maker_timeout_seconds", 30))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid maker_timeout_seconds") from exc
+    if timeout < 1:
+        raise HTTPException(status_code=400, detail="maker_timeout_seconds must be >= 1")
+
+    maker_limit_offset_bps = _as_decimal(
+        config.get("maker_limit_offset_bps", 1), "maker_limit_offset_bps"
+    )
+    if maker_limit_offset_bps < 0:
+        raise HTTPException(
+            status_code=400, detail="maker_limit_offset_bps must be >= 0"
+        )
+
+
 async def _validate_strategy_config(
     strategy_type: str,
     exchange_slug: str,
@@ -482,10 +877,24 @@ async def _validate_strategy_config(
     normalized_strategy_type = (strategy_type or "grid").strip().lower()
     if normalized_strategy_type == "grid":
         await _validate_grid_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "range_grid":
+        await _validate_range_grid_config(exchange_slug, credential, config)
     elif normalized_strategy_type == "avellaneda":
         await _validate_avellaneda_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "spread_grid":
+        await _validate_spread_grid_config(exchange_slug, credential, config)
     elif normalized_strategy_type == "hedged_mm":
         await _validate_hedged_mm_config(config)
+    elif normalized_strategy_type == "scale":
+        await _validate_scale_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "chase":
+        await _validate_chase_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "twap":
+        await _validate_twap_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "vwap":
+        await _validate_vwap_config(exchange_slug, credential, config)
+    elif normalized_strategy_type == "delta_neutral":
+        await _validate_delta_neutral_config(config)
     else:
         raise HTTPException(
             status_code=400,
@@ -676,6 +1085,7 @@ async def list_strategy_summary(
                 is_stale=stale_run,
                 strategy_type=strategy.strategy_type or "",
                 runtime_state=run.runtime_state if run else {},
+                created_at=strategy.created_at,
             )
         )
     return response
@@ -988,6 +1398,43 @@ async def start_strategy(
             )
             await _validate_leg_market_exists(
                 taker_exchange.slug, taker_credential, taker_leg.market, "taker"
+            )
+        elif strategy_type == "delta_neutral":
+            long_leg = next((leg for leg in legs if leg.role in ("long", "maker")), None)
+            short_leg = next((leg for leg in legs if leg.role in ("short", "taker")), None)
+            if not long_leg or not short_leg:
+                raise HTTPException(
+                    status_code=400,
+                    detail="delta_neutral requires long and short legs",
+                )
+            long_credential = (
+                session.get(ExchangeCredential, long_leg.credential_id)
+                if long_leg.credential_id
+                else None
+            )
+            short_credential = (
+                session.get(ExchangeCredential, short_leg.credential_id)
+                if short_leg.credential_id
+                else None
+            )
+            long_exchange = session.get(Exchange, long_leg.exchange_id)
+            short_exchange = session.get(Exchange, short_leg.exchange_id)
+            if (
+                long_credential is None
+                or short_credential is None
+                or long_exchange is None
+                or short_exchange is None
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="delta_neutral credentials or exchanges not found",
+                )
+            await _validate_delta_neutral_config(strategy.config or {})
+            await _validate_leg_market_exists(
+                long_exchange.slug, long_credential, long_leg.market, "long"
+            )
+            await _validate_leg_market_exists(
+                short_exchange.slug, short_credential, short_leg.market, "short"
             )
         else:
             for leg in legs:

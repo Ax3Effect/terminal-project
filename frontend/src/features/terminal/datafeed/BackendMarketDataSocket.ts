@@ -38,11 +38,28 @@ const buildWsUrl = (token: string) => {
 const topicKey = (topic: MarketTopic) =>
   `${topic.exchange}|${topic.symbol}|${topic.channel}`;
 
+const EXCHANGE_PREFIXES = new Set([
+  "HYPERLIQUID", "HL", "EXTENDED", "ETHEREAL", "VARIATIONAL", "VARIATIONAL-OMNI",
+]);
+
 const normalizeSymbol = (symbol: string) => {
-  const raw = String(symbol || "").trim().toUpperCase();
+  let raw = String(symbol || "").trim();
   if (!raw) return "";
-  const withoutExchange = raw.includes(":") ? raw.split(":", 2)[1] : raw;
-  return withoutExchange
+  // Strip exchange prefix (e.g. "HYPERLIQUID:BTC-USD") but keep
+  // HIP-3 DEX prefix with lowercase (e.g. "xyz:AAPL-USD").
+  if (raw.includes(":")) {
+    const [prefix, ...rest] = raw.split(":");
+    const upperPrefix = prefix.toUpperCase();
+    if (EXCHANGE_PREFIXES.has(upperPrefix)) {
+      raw = rest.join(":").toUpperCase();
+    } else {
+      // HIP-3 DEX prefix — lowercase prefix (API convention), uppercase asset
+      raw = prefix.toLowerCase() + ":" + rest.join(":").toUpperCase();
+    }
+  } else {
+    raw = raw.toUpperCase();
+  }
+  return raw
     .replace(/[/_]/g, "-")
     .replace(/-PERP$/i, "")
     .replace(/-+/g, "-")

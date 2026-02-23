@@ -3,6 +3,7 @@ node_modules/
 /test-results/
 /playwright-report/
 /blob-report/
+/hyperliquid-python-sdk/
 /playwright/.cache/
 .env
 backend/.venv/

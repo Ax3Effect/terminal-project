@@ -147,6 +147,13 @@ class EtherealExchangeCredentials(ExchangeCredentials):
     archive_base_url: str | None = None
 
 
+class HyperliquidExchangeCredentials(ExchangeCredentials):
+    wallet_address: str = ""
+    private_key: str = ""
+    use_vault: bool = False
+    network: str = "mainnet"
+
+
 class Market(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -163,6 +170,12 @@ class Market(BaseModel):
     min_order_size: Decimal | None = None
     order_size_step: Decimal | None = None
     max_leverage: Decimal | None = None
+    # Optional live snapshot (populated by connectors that self-provide stats)
+    last_price: Decimal | None = None
+    volume_24h: Decimal | None = None
+    open_interest: Decimal | None = None
+    funding_rate: Decimal | None = None
+    prev_day_price: Decimal | None = None
     raw: dict[str, Any] | None = None
 
 
@@ -374,3 +387,9 @@ class AccountStreamUpdate:
     fills: list[OrderFill] = field(default_factory=list)
     positions: list[Position] = field(default_factory=list)
     orders: list[Order] = field(default_factory=list)
+    is_snapshot: bool = False
+    # Optional snapshot metadata used by consumers for safe reconciliation.
+    # snapshot_kind: "orders" | "positions" | "fills" | None
+    # snapshot_scope: exchange-specific scope (e.g. HL dex name: "", "cash", ...)
+    snapshot_kind: str | None = None
+    snapshot_scope: str | None = None

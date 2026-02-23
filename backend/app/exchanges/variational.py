@@ -426,7 +426,7 @@ class VariationalOmniConnector(ExchangeConnector):
     async def place_order(self, order: OrderRequest) -> Order:
         raise NotImplementedError
 
-    async def cancel_order(self, order_id: str) -> None:
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         raise NotImplementedError
 
     async def cancel_all(self, market: str | None = None) -> None:

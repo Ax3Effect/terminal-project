@@ -24,6 +24,8 @@ EXCHANGE_ALIASES: dict[str, str] = {
     "ethereal": "ethereal",
     "variational": "variational-omni",
     "variational-omni": "variational-omni",
+    "hyperliquid": "hyperliquid",
+    "hl": "hyperliquid",
 }
 DEFAULT_DEPTH = 20
 MIN_DEPTH = 1
@@ -43,10 +45,22 @@ def _normalize_exchange(exchange: str) -> str:
     return EXCHANGE_ALIASES.get(key, key)
 
 
+_EXCHANGE_PREFIXES = {alias.upper() for alias in EXCHANGE_ALIASES}
+
+
 def _normalize_symbol(symbol: str) -> str:
-    raw = symbol.strip().upper()
+    raw = symbol.strip()
+    # Strip exchange prefix (e.g. "HYPERLIQUID:BTC-USD") but keep
+    # HIP-3 DEX prefix with lowercase (e.g. "xyz:AAPL-USD").
     if ":" in raw:
-        raw = raw.split(":", 1)[1]
+        prefix, rest = raw.split(":", 1)
+        if prefix.upper() in _EXCHANGE_PREFIXES:
+            raw = rest.upper()
+        else:
+            # HIP-3 DEX prefix — lowercase prefix (API convention), uppercase asset
+            raw = prefix.lower() + ":" + rest.upper()
+    else:
+        raw = raw.upper()
     raw = raw.replace("/", "-").replace("_", "-")
     raw = re.sub(r"-?PERP$", "", raw, flags=re.IGNORECASE)
     raw = re.sub(r"-{2,}", "-", raw)
@@ -412,85 +426,128 @@ class MarketDataBroker:
         bids: dict[float, float] = {}
         asks: dict[float, float] = {}
         last_seq: int | None = None
+        update_event = asyncio.Event()
+        reader_error: BaseException | None = None
+        need_reconnect = False
+        last_market_ts: float | None = None
 
         async with websockets.connect(
             ws_url,
             max_size=2**22,
             ping_interval=20,
             ping_timeout=20,
-        ) as websocket:
-            while True:
-                async with self._lock:
-                    state = self._topics.get(topic)
-                    if state is None or not state.subscribers:
-                        return
+        ) as ws:
 
+            async def _reader() -> None:
+                nonlocal last_seq, reader_error, need_reconnect, last_market_ts
                 try:
-                    raw = await asyncio.wait_for(
-                        websocket.recv(), timeout=EXTENDED_STALL_SNAPSHOT_SEC
-                    )
-                except asyncio.TimeoutError:
-                    await self._broadcast_snapshot_fallback(topic)
-                    continue
+                    while True:
+                        raw = await ws.recv()
+                        if isinstance(raw, bytes):
+                            raw = raw.decode("utf-8", errors="replace")
+                        if raw == "ping":
+                            await ws.send("pong")
+                            continue
 
-                if raw == "ping":
-                    await websocket.send("pong")
-                    continue
+                        try:
+                            event = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
 
-                try:
-                    event = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
+                        etype = str(event.get("type") or "").upper()
+                        seq_raw = event.get("seq")
+                        seq = int(seq_raw) if isinstance(seq_raw, int | float | str) else None
+                        data = event.get("data")
+                        if not isinstance(data, dict):
+                            continue
 
-                event_type = str(event.get("type") or "").upper()
-                seq_raw = event.get("seq")
-                seq = int(seq_raw) if isinstance(seq_raw, int | float | str) else None
-                data = event.get("data")
-                if not isinstance(data, dict):
-                    continue
+                        if etype == "SNAPSHOT":
+                            b_levels = data.get("b") or []
+                            a_levels = data.get("a") or []
+                            is_full = len(b_levels) > 2 or len(a_levels) > 2
+                            if is_full:
+                                bids.clear()
+                                asks.clear()
+                            elif last_seq is not None and seq is not None and seq != last_seq + 1:
+                                need_reconnect = True
+                                update_event.set()
+                                return
+                            self._apply_extended_orderbook_levels(
+                                levels=b_levels, side_levels=bids, is_delta=False,
+                            )
+                            self._apply_extended_orderbook_levels(
+                                levels=a_levels, side_levels=asks, is_delta=False,
+                            )
+                            if seq is not None:
+                                last_seq = seq
+                        elif etype == "DELTA":
+                            if last_seq is not None and seq is not None and seq != last_seq + 1:
+                                need_reconnect = True
+                                update_event.set()
+                                return
+                            self._apply_extended_orderbook_levels(
+                                levels=data.get("b"), side_levels=bids, is_delta=True,
+                            )
+                            self._apply_extended_orderbook_levels(
+                                levels=data.get("a"), side_levels=asks, is_delta=True,
+                            )
+                            if seq is not None:
+                                last_seq = seq
+                        else:
+                            continue
 
-                if event_type == "SNAPSHOT":
-                    bids.clear()
-                    asks.clear()
-                    self._apply_extended_orderbook_levels(
-                        levels=data.get("b"),
-                        side_levels=bids,
-                        is_delta=False,
-                    )
-                    self._apply_extended_orderbook_levels(
-                        levels=data.get("a"),
-                        side_levels=asks,
-                        is_delta=False,
-                    )
-                    last_seq = seq
-                elif event_type == "DELTA":
-                    if last_seq is not None and seq is not None and seq != last_seq + 1:
-                        raise RuntimeError(
-                            f"Extended orderbook seq gap: {last_seq} -> {seq}"
+                        last_market_ts = self._normalize_market_ts(event.get("ts"))
+                        update_event.set()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    reader_error = exc
+                    update_event.set()
+
+            reader_task = asyncio.create_task(_reader())
+            try:
+                last_broadcast = 0.0
+                while True:
+                    # Check subscribers before blocking
+                    async with self._lock:
+                        state = self._topics.get(topic)
+                        if state is None or not state.subscribers:
+                            return
+
+                    try:
+                        await asyncio.wait_for(
+                            update_event.wait(),
+                            timeout=EXTENDED_STALL_SNAPSHOT_SEC,
                         )
-                    self._apply_extended_orderbook_levels(
-                        levels=data.get("b"),
-                        side_levels=bids,
-                        is_delta=True,
-                    )
-                    self._apply_extended_orderbook_levels(
-                        levels=data.get("a"),
-                        side_levels=asks,
-                        is_delta=True,
-                    )
-                    last_seq = seq if seq is not None else last_seq
-                else:
-                    continue
+                    except asyncio.TimeoutError:
+                        await self._broadcast_snapshot_fallback(topic)
+                        continue
 
-                market_ts = self._normalize_market_ts(event.get("ts"))
-                payload_data = self._serialize_orderbook_from_levels(
-                    topic=topic,
-                    bids=bids,
-                    asks=asks,
-                    market_timestamp=market_ts,
-                )
-                payload = await self._build_payload(topic, payload_data)
-                await self._broadcast(topic, payload)
+                    update_event.clear()
+
+                    if reader_error is not None:
+                        raise reader_error
+                    if need_reconnect:
+                        raise RuntimeError(
+                            f"Extended orderbook seq gap for {topic.symbol}"
+                        )
+                    if not bids and not asks:
+                        continue
+
+                    payload_data = self._serialize_orderbook_from_levels(
+                        topic=topic,
+                        bids=bids,
+                        asks=asks,
+                        market_timestamp=last_market_ts,
+                    )
+                    payload = await self._build_payload(topic, payload_data)
+                    await self._broadcast(topic, payload)
+            finally:
+                reader_task.cancel()
+                try:
+                    await reader_task
+                except asyncio.CancelledError:
+                    pass
 
     async def _broadcast_snapshot_fallback(self, topic: MarketTopic) -> None:
         try:
@@ -521,12 +578,17 @@ class MarketDataBroker:
                 continue
             try:
                 price = float(entry.get("p", 0))
-                qty = float(entry.get("q", 0))
+                # 'c' is always absolute size (snapshot & delta).
+                # 'q' is absolute in snapshots but additive in deltas.
+                c_val = entry.get("c")
+                if c_val is not None:
+                    qty = float(c_val)
+                else:
+                    qty = float(entry.get("q", 0))
+                    if is_delta:
+                        qty = side_levels.get(price, 0.0) + qty
             except (TypeError, ValueError):
                 continue
-
-            if is_delta:
-                qty = side_levels.get(price, 0.0) + qty
 
             if qty <= 1e-8:
                 side_levels.pop(price, None)

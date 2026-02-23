@@ -335,8 +335,8 @@ const Keys = () => {
 
     const getCredentialsCount = (slug: string): number => groupedCredentials[slug]?.length || 0;
 
-    const formatBalance = (balance?: number) => {
-        if (balance === undefined) return '—';
+    const formatBalance = (balance?: number | null) => {
+        if (balance == null) return '—';
         return `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
 

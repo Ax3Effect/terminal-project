@@ -8,6 +8,7 @@ from app.exchanges.exceptions import (
 )
 from app.exchanges.ethereal import EtherealExchangeConnector
 from app.exchanges.extended import ExtendedExchangeConnector
+from app.exchanges.hyperliquid import HyperliquidExchangeConnector
 from app.exchanges.market_maker import MarketMakerConfig, run_market_maker
 from app.exchanges.registry import (
     get_connector,
@@ -22,6 +23,7 @@ from app.exchanges.types import (
     ExchangeCapabilities,
     ExchangeCredentials,
     ExtendedExchangeCredentials,
+    HyperliquidExchangeCredentials,
     FeeSchedule,
     Market,
     Order,
@@ -50,6 +52,8 @@ __all__ = [
     "EtherealExchangeCredentials",
     "ExtendedExchangeConnector",
     "ExtendedExchangeCredentials",
+    "HyperliquidExchangeConnector",
+    "HyperliquidExchangeCredentials",
     "FeeSchedule",
     "ExchangeService",
     "get_connector",

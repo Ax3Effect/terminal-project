@@ -721,10 +721,28 @@ async def run_hedged_mm_strategy(
     ws_task: asyncio.Task | None = None
 
     try:
+        # Cancel any stale orders left from a previous run / restart
+        try:
+            await connector_a.cancel_all(market=config.market_a)
+            logger.info("[hmm] Cancelled stale orders on A (%s)", config.market_a)
+        except Exception as exc:
+            logger.warning("[hmm] Could not cancel stale orders on A: %s", exc)
+
         # Initial prices
         state.ticker_a = await _fetch_ticker(connector_a, config.market_a)
         state.ticker_b = await _fetch_ticker(connector_b, config.market_b)
         logger.info("[hmm] Prices: A=%s B=%s", state.ticker_a.mid, state.ticker_b.mid)
+
+        # Seed state from real exchange positions (survives restarts)
+        try:
+            state.position_a = await _get_position(connector_a, config.market_a)
+            state.position_b = await _get_position(connector_b, config.market_b)
+            logger.info(
+                "[hmm] Initial positions: A=%s B=%s",
+                state.position_a, state.position_b,
+            )
+        except Exception as exc:
+            logger.warning("[hmm] Could not seed positions: %s", exc)
 
         # Fetch market info for tick_size / min_order_size
         try:
@@ -904,6 +922,10 @@ async def run_hedged_mm_strategy(
                     else:
                         maker_side = OrderSide.BUY
                         hedge_side = OrderSide.SELL
+                        # Cap: don't overshoot OI target
+                        room = max(oi_target_tokens - state.position_a, _ZERO)
+                        if room > _ZERO and order_size > room:
+                            order_size = room
                 else:
                     # Short mode: position near -OI target → buy (close), else → sell
                     if state.position_a <= -(oi_target_tokens * Decimal("0.9")):
@@ -917,6 +939,10 @@ async def run_hedged_mm_strategy(
                     else:
                         maker_side = OrderSide.SELL
                         hedge_side = OrderSide.BUY
+                        # Cap: don't overshoot OI target (short = negative position)
+                        room = max(oi_target_tokens - abs(state.position_a), _ZERO)
+                        if room > _ZERO and order_size > room:
+                            order_size = room
 
                 fill_timeout = _adaptive_fill_timeout(urg)
                 cooldown = _adaptive_cooldown(config.cooldown_seconds, urg)

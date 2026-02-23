@@ -435,7 +435,124 @@ class EtherealExchangeConnector(ExchangeConnector):
     async def subscribe_orderbook(
         self, market: str, depth: int = 20
     ) -> AsyncIterator[OrderBook]:
-        raise NotImplementedError
+        """Stream orderbook via Ethereal Socket.IO BookDepth subscription."""
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+
+        product = await self._resolve_product(market)
+        product_id = str(product.id)
+        resolved_market = self._market_symbol_for_product(product) or market
+
+        queue: asyncio.Queue[OrderBook] = asyncio.Queue()
+        ns = self.WS_NAMESPACE
+        ws_url = self.WS_URLS.get(self._network(), self.WS_URLS["mainnet"])
+
+        # Local orderbook state: price → qty.  First msg = snapshot, rest = diffs.
+        local_bids: dict[float, float] = {}
+        local_asks: dict[float, float] = {}
+        is_synced = False
+
+        def _parse_levels(entries: Any) -> list[tuple[float, float]]:
+            if not isinstance(entries, list):
+                return []
+            out: list[tuple[float, float]] = []
+            for entry in entries:
+                try:
+                    if isinstance(entry, list) and len(entry) >= 2:
+                        out.append((float(entry[0]), float(entry[1])))
+                    elif isinstance(entry, dict):
+                        px = float(entry.get("price") or entry.get("px") or 0)
+                        qty = float(entry.get("quantity") or entry.get("qty") or entry.get("size") or 0)
+                        out.append((px, qty))
+                except Exception:
+                    continue
+            return out
+
+        def _build_snapshot() -> OrderBook:
+            sorted_bids = sorted(local_bids.items(), key=lambda x: x[0], reverse=True)[:depth]
+            sorted_asks = sorted(local_asks.items(), key=lambda x: x[0])[:depth]
+            return OrderBook(
+                market=resolved_market,
+                bids=[OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty))) for px, qty in sorted_bids],
+                asks=[OrderBookLevel(price=Decimal(str(px)), size=Decimal(str(qty))) for px, qty in sorted_asks],
+                timestamp=datetime.now(timezone.utc),
+            )
+
+        sio = socketio.AsyncClient(
+            reconnection=True,
+            reconnection_attempts=0,
+            reconnection_delay=1,
+            reconnection_delay_max=30,
+            logger=False,
+            engineio_logger=False,
+        )
+
+        @sio.on("BookDepth", namespace=ns)
+        async def _on_book_depth(data: Any) -> None:
+            nonlocal is_synced
+            if not isinstance(data, dict):
+                return
+            bid_levels = _parse_levels(data.get("bids") or data.get("b") or [])
+            ask_levels = _parse_levels(data.get("asks") or data.get("a") or [])
+
+            if not is_synced:
+                local_bids.clear()
+                local_asks.clear()
+                for px, qty in bid_levels:
+                    if qty > 0:
+                        local_bids[px] = qty
+                for px, qty in ask_levels:
+                    if qty > 0:
+                        local_asks[px] = qty
+                is_synced = True
+            else:
+                for px, qty in bid_levels:
+                    if qty <= 0:
+                        local_bids.pop(px, None)
+                    else:
+                        local_bids[px] = qty
+                for px, qty in ask_levels:
+                    if qty <= 0:
+                        local_asks.pop(px, None)
+                    else:
+                        local_asks[px] = qty
+
+            await queue.put(_build_snapshot())
+
+        @sio.on("exception", namespace=ns)
+        async def _on_exception(data: Any) -> None:
+            logger.warning("Ethereal WS orderbook exception: %s", data)
+
+        try:
+            await asyncio.wait_for(
+                sio.connect(
+                    ws_url,
+                    socketio_path="socket.io",
+                    namespaces=[ns],
+                    transports=["websocket"],
+                    wait=True,
+                    wait_timeout=10,
+                ),
+                timeout=12,
+            )
+            await sio.emit(
+                "subscribe",
+                {"type": "BookDepth", "productId": product_id},
+                namespace=ns,
+            )
+            logger.info("Ethereal WS orderbook subscribed (product=%s, market=%s)", product_id, resolved_market)
+
+            while sio.connected:
+                try:
+                    book = await asyncio.wait_for(queue.get(), timeout=30.0)
+                    yield book
+                except asyncio.TimeoutError:
+                    continue
+        finally:
+            try:
+                await sio.disconnect()
+            except Exception:
+                pass
 
     async def subscribe_trades(self, market: str) -> AsyncIterator[Trade]:
         raise NotImplementedError
@@ -914,7 +1031,7 @@ class EtherealExchangeConnector(ExchangeConnector):
             raw=created.model_dump(),
         )
 
-    async def cancel_order(self, order_id: str) -> None:
+    async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
         self.assert_signing_ready()

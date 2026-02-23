@@ -271,7 +271,10 @@ class StrategyCreate(SQLModel):
     name: str
     template_key: str | None = None
     strategy_type: (
-        Literal["grid", "avellaneda", "funding_arbitrage", "hedged_mm"] | None
+        Literal[
+            "grid", "range_grid", "avellaneda", "funding_arbitrage", "hedged_mm", "spread_grid",
+            "twap", "vwap", "chase", "scale", "delta_neutral",
+        ] | None
     ) = None
     credential_id: uuid.UUID | None = None
     config: dict[str, Any] = Field(default_factory=dict)
@@ -281,7 +284,10 @@ class StrategyUpdate(SQLModel):
     name: str | None = None
     status: StrategyStatus | None = None
     strategy_type: (
-        Literal["grid", "avellaneda", "funding_arbitrage", "hedged_mm"] | None
+        Literal[
+            "grid", "range_grid", "avellaneda", "funding_arbitrage", "hedged_mm", "spread_grid",
+            "twap", "vwap", "chase", "scale", "delta_neutral",
+        ] | None
     ) = None
     credential_id: uuid.UUID | None = None
     config: dict[str, Any] | None = None
@@ -602,6 +608,7 @@ class StrategySummary(SQLModel):
     is_stale: bool = Field(default=False, alias="isStale")
     strategy_type: str = Field(default="", alias="strategyType")
     runtime_state: dict[str, Any] = Field(default_factory=dict, alias="runtimeState")
+    created_at: datetime | None = Field(default=None, alias="createdAt")
 
 
 class RiskState(SQLModel, table=True):

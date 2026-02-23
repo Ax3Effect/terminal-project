@@ -42,20 +42,36 @@ const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null
     };
 };
 
-const normalizeSymbolKey = (value: string): string =>
-    value.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/PERP$/, '');
+const normalizeSymbolKey = (value: string): string => {
+    const upper = value.toUpperCase();
+    return upper.replace(/[^A-Z0-9:]/g, '').replace(/PERP$/, '');
+};
 
 const normalizeExchangeKey = (value: string): string => value.trim().toLowerCase();
 
 const toRoutePair = (value: string): string => {
     const raw = value.trim();
     if (!raw) return 'BTC-USD';
-    const cleaned = raw.toUpperCase().replace(/_+/g, '-').replace(/-PERP$/i, '');
+    let cleaned: string;
+    if (raw.includes(':')) {
+        const [prefix, ...rest] = raw.split(':');
+        cleaned = prefix.toLowerCase() + ':' + rest.join(':').toUpperCase();
+    } else {
+        cleaned = raw.toUpperCase();
+    }
+    cleaned = cleaned.replace(/_+/g, '-').replace(/-PERP$/i, '');
     return cleaned.includes('/') ? cleaned.replace('/', '-') : cleaned;
 };
 
 const fromRoutePair = (value: string): string => {
-    const cleaned = value.trim().toUpperCase().replace(/_+/g, '-').replace(/-PERP$/i, '');
+    let cleaned: string;
+    if (value.includes(':')) {
+        const [prefix, ...rest] = value.split(':');
+        cleaned = prefix.toLowerCase() + ':' + rest.join(':').toUpperCase();
+    } else {
+        cleaned = value.trim().toUpperCase();
+    }
+    cleaned = cleaned.replace(/_+/g, '-').replace(/-PERP$/i, '');
     if (!cleaned) return 'BTC-USD';
     const splitIndex = cleaned.lastIndexOf('-');
     if (splitIndex <= 0 || splitIndex >= cleaned.length - 1) return cleaned;

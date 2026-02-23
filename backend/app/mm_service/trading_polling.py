@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -47,14 +48,20 @@ class PollTarget:
 
 
 def _json_safe(obj: Any) -> Any:
-    """Recursively convert Decimal values to strings for JSON serialization."""
-    if isinstance(obj, Decimal):
-        return str(obj)
+    """Recursively convert non-JSON-native types for JSON serialization.
+
+    Exchange connectors return raw payloads containing arbitrary types
+    (UUID, Decimal, enums, custom classes like Type4, etc.).
+    Whitelist JSON-native types and str() everything else to avoid
+    TypeError on insert into the ``raw`` JSON column of OrderFill.
+    """
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
     if isinstance(obj, dict):
-        return {k: _json_safe(v) for k, v in obj.items()}
+        return {str(k): _json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
-    return obj
+    return str(obj)
 
 
 def _serialize(item: Any) -> dict[str, Any]:
@@ -231,7 +238,7 @@ def _upsert_fills(
         )
         raw_payload = _json_safe(fill.raw)
         if raw_payload is None:
-            raw_payload = fill.model_dump(mode="json")
+            raw_payload = _json_safe(fill.model_dump(mode="json"))
         session.add(
             OrderFill(
                 order_intent_id=intent.id,
@@ -311,6 +318,11 @@ def _update_last_polled_state(
         session.add(bot_run)
 
 
+def _is_ws_account(slug: str) -> bool:
+    """Return True for exchanges handled by TradingAccountStreamer (not the poller)."""
+    return slug == "hyperliquid"
+
+
 class TradingSnapshotPoller:
     def __init__(self, interval_seconds: float, concurrency: int = 5) -> None:
         self._interval = interval_seconds
@@ -318,6 +330,7 @@ class TradingSnapshotPoller:
         self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         self._last_polled_at: dict[str, datetime] = {}
+        self._streamer: Any = None  # TradingAccountStreamer, set by main.py
 
     async def start(self) -> None:
         if self._interval <= 0:
@@ -353,6 +366,13 @@ class TradingSnapshotPoller:
         exchange_service = ExchangeService()
         with Session(engine) as session:
             results = self._resolve_active_credentials(session)
+
+        # Sync WS streaming tasks (start/stop per active WS-capable credential).
+        # Must run even for empty results so orphan WS tasks are stopped when the
+        # last strategy is stopped/deleted.
+        if self._streamer is not None:
+            await self._streamer.sync_targets(results)
+
         if not results:
             return
 
@@ -360,6 +380,8 @@ class TradingSnapshotPoller:
 
         async def poll_credential(target: PollTarget) -> None:
             async with semaphore:
+                if _is_ws_account(target.exchange.slug):
+                    return  # Handled by TradingAccountStreamer
                 try:
                     async with exchange_service.connector_for_credential(
                         target.exchange.slug, target.credential
@@ -411,39 +433,57 @@ class TradingSnapshotPoller:
 
                 polled_at = datetime.now(timezone.utc)
                 with Session(engine) as session:
-                    _upsert_orders(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        orders=orders,
-                    )
-                    _upsert_fills(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        fills=fills,
-                    )
-                    _insert_positions(
-                        session,
-                        strategy_id=target.strategy_id,
-                        exchange_id=target.exchange.id,
-                        positions=positions,
-                        timestamp=polled_at,
-                    )
-                    unrealized = _calculate_unrealized(positions)
-                    realized = Decimal("0")
-                    session.add(
-                        EquitySnapshot(
+                    # Race condition guard: strategy can be deleted between
+                    # _resolve_active_credentials and the DB write below
+                    # (e.g. user stops+deletes strategy while poll is in-flight).
+                    # Check existence first; catch IntegrityError as a safety net.
+                    if not session.get(Strategy, target.strategy_id):
+                        logger.debug(
+                            "Strategy %s deleted before snapshot write, skipping",
+                            target.strategy_id,
+                        )
+                        return
+                    try:
+                        _upsert_orders(
+                            session,
                             strategy_id=target.strategy_id,
-                            credential_id=target.credential.id,
-                            realized_pnl=realized,
-                            unrealized_pnl=unrealized,
-                            equity=unrealized,
+                            exchange_id=target.exchange.id,
+                            orders=orders,
+                        )
+                        _upsert_fills(
+                            session,
+                            strategy_id=target.strategy_id,
+                            exchange_id=target.exchange.id,
+                            fills=fills,
+                        )
+                        _insert_positions(
+                            session,
+                            strategy_id=target.strategy_id,
+                            exchange_id=target.exchange.id,
+                            positions=positions,
                             timestamp=polled_at,
                         )
-                    )
-                    _update_last_polled_state(session, target.bot_run_ids, polled_at)
-                    session.commit()
+                        unrealized = _calculate_unrealized(positions)
+                        realized = Decimal("0")
+                        session.add(
+                            EquitySnapshot(
+                                strategy_id=target.strategy_id,
+                                credential_id=target.credential.id,
+                                realized_pnl=realized,
+                                unrealized_pnl=unrealized,
+                                equity=unrealized,
+                                timestamp=polled_at,
+                            )
+                        )
+                        _update_last_polled_state(session, target.bot_run_ids, polled_at)
+                        session.commit()
+                    except IntegrityError:
+                        session.rollback()
+                        logger.debug(
+                            "Strategy %s deleted during snapshot write, skipping",
+                            target.strategy_id,
+                        )
+                        return
                 self._last_polled_at[str(target.credential.id)] = polled_at
 
                 await trading_stream_client.emit_snapshot(

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
+import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import {
     findMarketBySymbol,
     getMarketRules,
@@ -81,8 +82,13 @@ const formatInput = (val: string) => {
     return parts.length > 1 ? `${intPart}.${parts[1]}` : intPart;
 };
 
-const formatUsd = (v: number) =>
-    `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatCurrency = (v: number, quote = 'USD') => {
+    const formatted = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (quote === 'USD' || quote === 'USDC') return `$${formatted}`;
+    const display = quote === 'USDE' ? 'USDe' : quote;
+    return `${formatted} ${display}`;
+};
+const formatUsd = (v: number) => formatCurrency(v);
 
 /* ── Market rules extraction ── */
 function extractMarketRules(marketsData: ExchangeMarketsResponse | undefined, marketSymbolKey: string, asset: string, quoteAsset: string) {
@@ -182,6 +188,10 @@ const ArbitrageOrderForm = ({
     const [resultB, setResultB] = useState<{ ok: boolean; msg: string } | null>(null);
     const [submitError, setSubmitError] = useState<string | null>(null);
 
+    // Strategy mode: use backend delta_neutral strategy instead of raw orders
+    const [useStrategy, setUseStrategy] = useState(false);
+    const [strategyResult, setStrategyResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
     // Chase Limit + Post Only + Reduce Only (for LIMIT_TAKER mode)
     const [chaseEnabled, setChaseEnabled] = useState(false);
     const [postOnly, setPostOnly] = useState(false);
@@ -259,14 +269,14 @@ const ArbitrageOrderForm = ({
 
     /* ── Market rules for both exchanges ── */
     const marketsQueryA = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', exchangeA.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeA.id}/markets`),
+        queryKey: ['exchange-markets', exchangeA.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(exchangeA.id),
         enabled: Boolean(exchangeA.id),
         staleTime: 60_000,
     });
     const marketsQueryB = useQuery<ExchangeMarketsResponse, Error>({
-        queryKey: ['terminal', 'markets', exchangeB.id],
-        queryFn: () => fetchWithAuth(`/api/v1/exchanges/${exchangeB.id}/markets`),
+        queryKey: ['exchange-markets', exchangeB.id],
+        queryFn: () => ExtendedDatafeed.getExchangeMarkets(exchangeB.id),
         enabled: Boolean(exchangeB.id),
         staleTime: 60_000,
     });
@@ -278,8 +288,10 @@ const ArbitrageOrderForm = ({
     const getBalance = (snapshot: AccountSnapshot | undefined, exchange: ExchangeAccount, credId: string | null | undefined) => {
         if (!credId) return 0;
         const balances = snapshot?.ok ? snapshot.balances || [] : [];
-        const available = balances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
-        const total = balances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
+        // Filter by current market's quote asset
+        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteAsset);
+        const available = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
+        const total = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
         if (snapshot?.ok) return available > 0 ? available : total;
         return parseFloat((exchange.balance || '$0').replace(/,/g, '').replace('$', ''));
     };
@@ -342,6 +354,7 @@ const ArbitrageOrderForm = ({
         setResultA(null);
         setResultB(null);
         setSubmitError(null);
+        setStrategyResult(null);
         setAutoBid(false);
         setAutoAsk(false);
         setAutoMid(false);
@@ -414,6 +427,115 @@ const ArbitrageOrderForm = ({
         }, 10);
         return () => clearInterval(interval);
     }, [autoBid, autoAsk, autoMid, _bestBid, _bestAsk, orderTypeA, orderTypeB]);
+
+    /* ── Submit via delta_neutral strategy ── */
+    const handleStrategySubmit = async (directionA: 'buy' | 'sell') => {
+        setSubmitError(null);
+        setResultA(null);
+        setResultB(null);
+        setStrategyResult(null);
+
+        if (!credentialA?.id) { setSubmitError(`No API key for ${exchangeA.name}.`); return; }
+        if (!credentialB?.id) { setSubmitError(`No API key for ${exchangeB.name}.`); return; }
+
+        const amountValue = parseFloat(amount.replace(/,/g, ''));
+        if (!amountValue || amountValue <= 0) { setSubmitError('Enter a valid amount.'); return; }
+
+        const sizeValue = amountMode === 'USD' ? amountValue / currentPrice : amountValue;
+
+        // Map arb modes to DN leg modes
+        // "long" leg does BUY, "short" leg does SELL in the backend
+        // directionA = 'buy' means: A is long (BUY), B is short (SELL)
+        // directionA = 'sell' means: A is short (SELL), B is long (BUY)
+        const longExchange = directionA === 'buy' ? exchangeA : exchangeB;
+        const shortExchange = directionA === 'buy' ? exchangeB : exchangeA;
+        const longCred = directionA === 'buy' ? credentialA : credentialB;
+        const shortCred = directionA === 'buy' ? credentialB : credentialA;
+
+        // Determine maker/taker per leg based on arb mode
+        let longMode: 'maker' | 'taker' = 'taker';
+        let shortMode: 'maker' | 'taker' = 'taker';
+        if (arbMode === 'LIMIT_TAKER') {
+            // The limit side is the "maker" in DN terms
+            const limitIsA = !limitSwapped; // A=limit by default, B=limit when swapped
+            if (directionA === 'buy') {
+                // A=long, B=short
+                longMode = limitIsA ? 'maker' : 'taker';
+                shortMode = limitIsA ? 'taker' : 'maker';
+            } else {
+                // A=short, B=long → long=B, short=A
+                longMode = limitIsA ? 'taker' : 'maker';
+                shortMode = limitIsA ? 'maker' : 'taker';
+            }
+        }
+
+        setIsSubmitting(true);
+        try {
+            // 1. Create delta_neutral strategy
+            const strategy = await requestWithAuth<{ id: string }>('/api/v1/strategies', {
+                method: 'POST',
+                body: {
+                    exchange_slug: longExchange.id,
+                    name: `DN ${marketSymbol} ${longMode}/${shortMode}`,
+                    strategy_type: 'delta_neutral',
+                    credential_id: longCred.id,
+                    config: {
+                        total_qty: sizeValue,
+                        leg_a_mode: longMode,
+                        leg_b_mode: shortMode,
+                        maker_limit_offset_bps: 1,
+                        maker_timeout_seconds: 30,
+                        unwind_on_partial: true,
+                    },
+                },
+            });
+            if (!strategy.id) {
+                setSubmitError((strategy as any).detail || 'Failed to create strategy.');
+                return;
+            }
+
+            // 2. Create long leg
+            await requestWithAuth(`/api/v1/strategies/${strategy.id}/legs`, {
+                method: 'POST',
+                body: {
+                    exchange_slug: longExchange.id,
+                    credential_id: longCred.id,
+                    market: marketSymbol,
+                    role: 'long',
+                },
+            });
+
+            // 3. Create short leg
+            await requestWithAuth(`/api/v1/strategies/${strategy.id}/legs`, {
+                method: 'POST',
+                body: {
+                    exchange_slug: shortExchange.id,
+                    credential_id: shortCred.id,
+                    market: marketSymbol,
+                    role: 'short',
+                },
+            });
+
+            // 4. Start strategy
+            const startRes = await requestWithAuth<{ id: string }>(`/api/v1/strategies/${strategy.id}/start`, {
+                method: 'POST',
+            });
+            if (!startRes.id) {
+                setSubmitError((startRes as any).detail || 'Failed to start strategy.');
+                return;
+            }
+
+            setStrategyResult({ ok: true, msg: `DN strategy started` });
+            window.dispatchEvent(new CustomEvent('strategy-deployed'));
+
+            setAmount('');
+            setSliderVal(0);
+        } catch (err) {
+            setSubmitError(err instanceof Error ? err.message : 'Strategy submission failed.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
 
     /* ── Submit order ── */
     const handleArbitrageSubmit = async (directionA: 'buy' | 'sell') => {
@@ -661,7 +783,7 @@ const ArbitrageOrderForm = ({
                                         {ot.toUpperCase()}
                                     </span>
                                     <span className="text-2xs text-muted-foreground">
-                                        Bal: <span className="text-foreground font-medium">{formatUsd(balance)}</span>
+                                        Bal: <span className="text-foreground font-medium">{formatCurrency(balance, quoteAsset)}</span>
                                     </span>
                                 </div>
 
@@ -905,14 +1027,37 @@ const ArbitrageOrderForm = ({
                                 <span className="text-2xs text-short font-medium">{submitError}</span>
                             </div>
                         )}
+                        {strategyResult && (
+                            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl animate-in fade-in duration-200 ${strategyResult.ok ? 'bg-long/10 border border-long/30' : 'bg-short/10 border border-short/30'}`}>
+                                <Info className={`w-4 h-4 shrink-0 ${strategyResult.ok ? 'text-long' : 'text-short'}`} />
+                                <span className={`text-2xs font-medium ${strategyResult.ok ? 'text-long' : 'text-short'}`}>{strategyResult.msg}</span>
+                            </div>
+                        )}
 
                         {/* ── Action Buttons ── */}
                         <div className="flex flex-col gap-2 mt-1">
+                            {/* Strategy toggle */}
+                            <div className="flex items-center justify-between">
+                                <label className="flex items-center gap-2 cursor-pointer group select-none">
+                                    <Checkbox
+                                        checked={useStrategy}
+                                        onCheckedChange={checked => { setUseStrategy(Boolean(checked)); setStrategyResult(null); }}
+                                        className="size-3 rounded-[2px] border-gray-600 data-[state=checked]:bg-primary data-[state=checked]:border-primary text-black"
+                                    />
+                                    <span className="text-2xs text-foreground group-hover:text-gray-300">Use DN Strategy</span>
+                                </label>
+                                {useStrategy && (
+                                    <span className="text-3xs text-muted-foreground">
+                                        {arbMode === 'TAKER_TAKER' ? 'taker/taker' : !limitSwapped ? 'maker/taker' : 'taker/maker'}
+                                    </span>
+                                )}
+                            </div>
+
                             {/* OPEN row */}
                             <div className="grid grid-cols-2 gap-2">
                                 <Button
                                     disabled={orderValue === 0 || isOverBalance || isSubmitting || !credentialA?.id || !credentialB?.id}
-                                    onClick={() => handleArbitrageSubmit('buy')}
+                                    onClick={() => useStrategy ? handleStrategySubmit('buy') : handleArbitrageSubmit('buy')}
                                     className="w-full h-9 rounded-xl font-bold text-3xs text-black transition-all active:scale-[0.98] shadow-lg hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none p-0 overflow-hidden"
                                     style={{ background: 'linear-gradient(115deg, var(--color-long) 50%, var(--color-short) 50%)' }}
                                 >
@@ -925,7 +1070,7 @@ const ArbitrageOrderForm = ({
                                 </Button>
                                 <Button
                                     disabled={orderValue === 0 || isOverBalance || isSubmitting || !credentialA?.id || !credentialB?.id}
-                                    onClick={() => handleArbitrageSubmit('sell')}
+                                    onClick={() => useStrategy ? handleStrategySubmit('sell') : handleArbitrageSubmit('sell')}
                                     className="w-full h-9 rounded-xl font-bold text-3xs text-black transition-all active:scale-[0.98] shadow-lg hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none p-0 overflow-hidden"
                                     style={{ background: 'linear-gradient(115deg, var(--color-short) 50%, var(--color-long) 50%)' }}
                                 >
