@@ -412,14 +412,29 @@ def _build_vwap_config(config: dict[str, Any]) -> VWAPConfig | None:
 
 def _build_delta_neutral_config(config: dict[str, Any]) -> DeltaNeutralConfig | None:
     total_qty = _to_decimal(config.get("total_qty"))
-    if not total_qty:
+    if not total_qty or total_qty <= Decimal("0"):
+        return None
+    leg_a_mode = str(config.get("leg_a_mode", "taker")).strip().lower()
+    leg_b_mode = str(config.get("leg_b_mode", "taker")).strip().lower()
+    if leg_a_mode not in {"maker", "taker"} or leg_b_mode not in {"maker", "taker"}:
+        return None
+    maker_limit_offset_bps = _to_decimal(config.get("maker_limit_offset_bps"))
+    if maker_limit_offset_bps is None:
+        maker_limit_offset_bps = Decimal("1")
+    if maker_limit_offset_bps < Decimal("0"):
+        return None
+    try:
+        maker_timeout_seconds = float(config.get("maker_timeout_seconds", 30))
+    except (TypeError, ValueError):
+        return None
+    if maker_timeout_seconds <= 0:
         return None
     return DeltaNeutralConfig(
         total_qty=total_qty,
-        leg_a_mode=str(config.get("leg_a_mode", "taker")),
-        leg_b_mode=str(config.get("leg_b_mode", "taker")),
-        maker_limit_offset_bps=_to_decimal(config.get("maker_limit_offset_bps")) or Decimal("1"),
-        maker_timeout_seconds=float(config.get("maker_timeout_seconds", 30)),
+        leg_a_mode=leg_a_mode,
+        leg_b_mode=leg_b_mode,
+        maker_limit_offset_bps=maker_limit_offset_bps,
+        maker_timeout_seconds=maker_timeout_seconds,
         unwind_on_partial=bool(config.get("unwind_on_partial", True)),
     )
 

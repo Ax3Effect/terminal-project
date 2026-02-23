@@ -367,8 +367,10 @@ class TradingSnapshotPoller:
         with Session(engine) as session:
             results = self._resolve_active_credentials(session)
 
-        # Sync WS streaming tasks (start/stop per active WS-capable credential)
-        if self._streamer is not None and results:
+        # Sync WS streaming tasks (start/stop per active WS-capable credential).
+        # Must run even for empty results so orphan WS tasks are stopped when the
+        # last strategy is stopped/deleted.
+        if self._streamer is not None:
             await self._streamer.sync_targets(results)
 
         if not results:

@@ -136,9 +136,18 @@ async def run_vwap_strategy(
     if num_slices <= 0:
         num_slices = max(int(config.duration_seconds / 30), 2)
 
+    num_buckets = config.num_buckets
+    if num_buckets <= 0:
+        logger.warning(
+            "[vwap] Invalid num_buckets=%s, falling back to num_slices=%s",
+            num_buckets,
+            num_slices,
+        )
+        num_buckets = num_slices
+
     # Build volume profile
     volume_weights = await _build_volume_profile(
-        connector, config.market, num_slices, config.lookback_hours,
+        connector, config.market, num_buckets, config.lookback_hours,
     )
 
     if volume_weights is None and config.fallback_to_twap:

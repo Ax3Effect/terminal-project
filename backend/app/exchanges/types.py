@@ -388,3 +388,8 @@ class AccountStreamUpdate:
     positions: list[Position] = field(default_factory=list)
     orders: list[Order] = field(default_factory=list)
     is_snapshot: bool = False
+    # Optional snapshot metadata used by consumers for safe reconciliation.
+    # snapshot_kind: "orders" | "positions" | "fills" | None
+    # snapshot_scope: exchange-specific scope (e.g. HL dex name: "", "cash", ...)
+    snapshot_kind: str | None = None
+    snapshot_scope: str | None = None

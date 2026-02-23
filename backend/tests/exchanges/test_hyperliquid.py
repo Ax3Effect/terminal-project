@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import asyncio
+from decimal import Decimal
+
+import pytest
+
+from app.exchanges.hyperliquid import HyperliquidExchangeConnector
+from app.exchanges.exceptions import OrderRejected
+from app.exchanges.types import HyperliquidExchangeCredentials, OrderRequest, OrderSide, OrderType
+
+
+def _connector() -> HyperliquidExchangeConnector:
+    return HyperliquidExchangeConnector(
+        credentials=HyperliquidExchangeCredentials(
+            api_key="k",
+            api_secret=None,
+            wallet_address="0x1111111111111111111111111111111111111111",
+            private_key="0xabc",
+            use_vault=False,
+            network="mainnet",
+        )
+    )
+
+
+def test_tick_size_from_sz_decimals_matches_hyperliquid_rules() -> None:
+    assert HyperliquidExchangeConnector._tick_size_from_sz_decimals(5) == Decimal("0.1")
+    assert HyperliquidExchangeConnector._tick_size_from_sz_decimals(4) == Decimal("0.01")
+    assert (
+        HyperliquidExchangeConnector._tick_size_from_sz_decimals(0)
+        == Decimal("0.000001")
+    )
+    assert HyperliquidExchangeConnector._tick_size_from_sz_decimals(7) == Decimal("10")
+
+
+def test_parse_open_orders_uses_subscription_scope_for_unprefixed_coin() -> None:
+    connector = _connector()
+    connector._coin_to_collateral["cash:USA500"] = "USDT"
+
+    update = connector._parse_account_ws_msg(
+        "openOrders",
+        {
+            "orders": [
+                {"oid": 1, "coin": "USA500", "side": "B", "limitPx": "5500", "sz": "1"}
+            ]
+        },
+        None,
+        subscription={"type": "openOrders", "dex": "cash"},
+    )
+
+    assert update is not None
+    assert update.snapshot_kind == "orders"
+    assert update.snapshot_scope == "cash"
+    assert len(update.orders) == 1
+    assert update.orders[0].market == "cash:USA500-USDT"
+
+
+def test_parse_clearinghouse_uses_subscription_scope_for_unprefixed_coin() -> None:
+    connector = _connector()
+    connector._coin_to_collateral["cash:USA500"] = "USDT"
+
+    update = connector._parse_account_ws_msg(
+        "clearinghouseState",
+        {
+            "assetPositions": [
+                {"position": {"coin": "USA500", "szi": "2", "entryPx": "5500"}}
+            ]
+        },
+        None,
+        subscription={"type": "clearinghouseState", "dex": "cash"},
+    )
+
+    assert update is not None
+    assert update.snapshot_kind == "positions"
+    assert update.snapshot_scope == "cash"
+    assert len(update.positions) == 1
+    assert update.positions[0].market == "cash:USA500-USDT"
+
+
+def test_get_open_orders_prefixes_coin_by_dex_scope() -> None:
+    connector = _connector()
+    connector._dex_names = ["cash"]
+    connector._coin_to_collateral["cash:USA500"] = "USDT"
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> list[dict]:
+        if payload.get("dex") == "cash":
+            return [
+                {"oid": 1, "coin": "USA500", "side": "B", "limitPx": "5500", "sz": "1"}
+            ]
+        return []
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+
+    orders = asyncio.run(connector.get_open_orders())
+
+    assert len(orders) == 1
+    assert orders[0].market == "cash:USA500-USDT"
+
+
+def test_get_open_orders_market_filter_uses_dex_scope() -> None:
+    connector = _connector()
+    connector._coin_to_dex["cash:USA500"] = "cash"
+    connector._coin_to_collateral["cash:USA500"] = "USDT"
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> list[dict]:
+        assert payload.get("dex") == "cash"
+        return [{"oid": 1, "coin": "USA500", "side": "B", "limitPx": "5500", "sz": "1"}]
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+
+    orders = asyncio.run(connector.get_open_orders(market="cash:USA500-USDT"))
+
+    assert len(orders) == 1
+    assert orders[0].market == "cash:USA500-USDT"
+
+
+def test_batch_place_limit_requires_price() -> None:
+    connector = _connector()
+    connector._coin_to_asset["BTC"] = 0
+
+    with pytest.raises(OrderRejected, match="Price is required for limit orders"):
+        asyncio.run(
+            connector.batch_place(
+                [
+                    OrderRequest(
+                        market="BTC-USD",
+                        side=OrderSide.BUY,
+                        order_type=OrderType.LIMIT,
+                        size=Decimal("0.01"),
+                    )
+                ]
+            )
+        )

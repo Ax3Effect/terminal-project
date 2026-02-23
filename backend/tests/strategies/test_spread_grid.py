@@ -245,6 +245,7 @@ def _make_config(**overrides: Any) -> SpreadGridConfig:
         min_spread_ticks=2,
         chase_on_fill=True,
         max_inventory=Decimal("50"),
+        margin_budget=Decimal("10000"),
         session_stop_loss_usd=Decimal("50"),
         max_resets_per_minute=5,
         close_on_stop=True,
@@ -864,7 +865,10 @@ class TestFillHandling:
 
     async def test_chase_cancels_worse_exit(self):
         connector = MockConnector()
-        strat = _make_strategy(connector=connector, config=_make_config(chase_on_fill=True))
+        strat = _make_strategy(
+            connector=connector,
+            config=_make_config(chase_on_fill=True, margin_budget=Decimal("1")),
+        )
 
         # Register an existing exit sell at a high price (worse than counter)
         strat._tracker.register("old", OrderSide.SELL, Decimal("2600"), Decimal("1"), purpose="exit")
@@ -880,9 +884,10 @@ class TestFillHandling:
 
         # Old exit should be cancelled
         assert "ex-old" in connector.cancelled_ids
-        # New counter-sell placed
+        # New chased sell placed near market
         sells = [o for o in connector.placed_orders if o.side == OrderSide.SELL]
         assert len(sells) == 1
+        assert sells[0].price == Decimal("2501")
 
     async def test_chase_keeps_better_exit(self):
         connector = MockConnector()
@@ -904,10 +909,10 @@ class TestFillHandling:
         assert "ex-old" not in connector.cancelled_ids
 
     async def test_inventory_blocks_counter_sell_simulated(self):
-        """Fix 1: net_pos=-45, max_inv=50, fill.size=10 → counter-sell blocked (would_be=-55)."""
+        """Counter-sell is blocked when margin budget is too tight."""
         connector = MockConnector()
         strat = _make_strategy(connector=connector, config=_make_config(
-            max_inventory=Decimal("50"), chase_on_fill=False,
+            max_inventory=Decimal("50"), chase_on_fill=False, margin_budget=Decimal("100"),
         ))
         strat._pnl.net_position = Decimal("-45")
 
@@ -923,10 +928,10 @@ class TestFillHandling:
         assert len(connector.placed_orders) == 0
 
     async def test_inventory_blocks_counter_buy_simulated(self):
-        """Fix 1: net_pos=45, max_inv=50, fill.size=10 → counter-buy blocked."""
+        """Counter-buy is blocked when margin budget is too tight."""
         connector = MockConnector()
         strat = _make_strategy(connector=connector, config=_make_config(
-            max_inventory=Decimal("50"), chase_on_fill=False,
+            max_inventory=Decimal("50"), chase_on_fill=False, margin_budget=Decimal("100"),
         ))
         strat._pnl.net_position = Decimal("45")
 
@@ -963,7 +968,7 @@ class TestFillHandling:
     async def test_chase_exits_on_inventory_block(self):
         connector = MockConnector()
         strat = _make_strategy(connector=connector, config=_make_config(
-            max_inventory=Decimal("50"), chase_on_fill=True,
+            max_inventory=Decimal("50"), chase_on_fill=True, margin_budget=Decimal("100"),
         ))
         strat._pnl.net_position = Decimal("-45")
         # Register an existing exit sell far from market
@@ -986,7 +991,7 @@ class TestFillHandling:
     async def test_no_chase_when_disabled(self):
         connector = MockConnector()
         strat = _make_strategy(connector=connector, config=_make_config(
-            max_inventory=Decimal("50"), chase_on_fill=False,
+            max_inventory=Decimal("50"), chase_on_fill=False, margin_budget=Decimal("100"),
         ))
         strat._pnl.net_position = Decimal("-45")
         strat._tracker.register("exit1", OrderSide.SELL, Decimal("2600"), Decimal("5"), purpose="exit")
@@ -1014,11 +1019,23 @@ class TestResetLogic:
     async def test_reset_cancels_and_replaces(self):
         connector = MockConnector()
         strat = _make_strategy(connector=connector)
+        connector._open_orders = [
+            Order(
+                id="ex-old-1",
+                client_order_id=f"{strat._prefix}old1",
+                market="ETH-USD",
+                side=OrderSide.BUY,
+                order_type=OrderType.LIMIT,
+                status=OrderStatus.OPEN,
+                price=Decimal("2499"),
+                size=Decimal("1"),
+            )
+        ]
 
         with patch("asyncio.sleep", return_value=None):
             await strat._execute_reset("test drift")
 
-        assert "__all__" in connector.cancelled_ids
+        assert "ex-old-1" in connector.cancelled_ids
         # Should have placed new grid orders
         assert len(connector.placed_orders) >= 1
 
@@ -1142,11 +1159,23 @@ class TestShutdown:
     async def test_shutdown_cancels_orders(self):
         connector = MockConnector()
         strat = _make_strategy(connector=connector)
+        connector._open_orders = [
+            Order(
+                id="ex-old-2",
+                client_order_id=f"{strat._prefix}old2",
+                market="ETH-USD",
+                side=OrderSide.SELL,
+                order_type=OrderType.LIMIT,
+                status=OrderStatus.OPEN,
+                price=Decimal("2501"),
+                size=Decimal("1"),
+            )
+        ]
 
         with patch("asyncio.sleep", return_value=None):
             await strat._shutdown()
 
-        assert "__all__" in connector.cancelled_ids
+        assert "ex-old-2" in connector.cancelled_ids
 
     async def test_shutdown_grace_period(self):
         """Fix 2: sleep(0.5) + clear_filled_and_cancelled."""
@@ -1334,16 +1363,14 @@ class TestConfigValidation:
             with pytest.raises(RuntimeError, match="order_size.*min_order_size"):
                 await strat._initialize()
 
-    async def test_spacing_vs_threshold_warning(self, caplog):
+    async def test_spacing_vs_threshold_raises(self):
         connector = MockConnector()
         cfg = _make_config(spacing_bps=Decimal("20"), reset_threshold_bps=Decimal("20"))
         stop = asyncio.Event()
         strat = SpreadGridStrategy(connector, cfg, stop, None)
 
-        with caplog.at_level(logging.WARNING):
+        with pytest.raises(RuntimeError, match="spacing_bps .* reset_threshold_bps"):
             await strat._initialize()
-
-        assert "spacing_bps" in caplog.text and "reset_threshold_bps" in caplog.text
 
     async def test_max_inv_vs_order_size_warning(self, caplog):
         connector = MockConnector()
@@ -1456,7 +1483,8 @@ class TestIntegration:
             "strategy_type", "state", "mid_price", "grid_center",
             "best_bid", "best_ask", "net_position", "avg_entry_price",
             "realized_pnl", "session_pnl", "total_fees", "total_volume",
-            "num_fills", "num_resets", "active_orders", "inventory_pct",
+            "num_fills", "num_resets", "active_orders",
+            "margin_used", "margin_budget", "margin_pct",
             "consecutive_errors", "resets_last_minute",
             "spacing_mode",
         }

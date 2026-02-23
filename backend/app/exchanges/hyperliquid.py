@@ -728,9 +728,10 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
     @staticmethod
     def _tick_size_from_sz_decimals(sz_decimals: int) -> Decimal:
-        # Hyperliquid uses 5 significant figures for price
-        # A reasonable tick size approximation
-        return Decimal("0.1")
+        # Hyperliquid allows up to 5 significant figures and at most
+        # (6 - szDecimals) decimal places for perp prices.
+        # Equivalent minimum increment: 10 ** (szDecimals - 6).
+        return Decimal(10) ** (int(sz_decimals) - 6)
 
     # ------------------------------------------------------------------
     # Market data
@@ -945,7 +946,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
         data = await self._post_info(payload)
         orders: list[Order] = []
         for o in data if isinstance(data, list) else []:
-            order = self._parse_order(o)
+            order = self._parse_order(o, dex_prefix=dex_param)
             if market is None or order.market == market:
                 orders.append(order)
 
@@ -956,7 +957,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                     {"type": "openOrders", "user": user, "dex": dex_name}
                 )
                 for o in dex_data if isinstance(dex_data, list) else []:
-                    order = self._parse_order(o)
+                    order = self._parse_order(o, dex_prefix=dex_name)
                     orders.append(order)
 
         return orders
@@ -994,8 +995,19 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             fills.append(fill)
         return fills
 
-    def _parse_order(self, o: dict) -> Order:
-        coin = o.get("coin", "")
+    def _coin_with_scope_hint(self, coin: str, *, dex_scope: str | None) -> str:
+        """Best-effort normalization when WS/REST payload omits HIP-3 dex prefix."""
+        if not coin:
+            return ""
+        if ":" in coin:
+            return self._normalize_market_key(coin)
+        scope = str(dex_scope or "").strip().lower()
+        if scope in {"", "base"}:
+            return coin
+        return f"{scope}:{coin}"
+
+    def _parse_order(self, o: dict, *, dex_prefix: str | None = None) -> Order:
+        coin = self._coin_with_scope_hint(o.get("coin", ""), dex_scope=dex_prefix)
         status_str = o.get("orderStatus", o.get("status", "open"))
         side_str = o.get("side", "B")
         return Order(
@@ -1263,29 +1275,60 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 if asset_id is None:
                     raise ExchangeError(f"Unknown market: {req.market}")
 
+            normalized_market = self._normalize_market_key(req.market)
+            market_info = (
+                self._market_by_symbol.get(normalized_market)
+                or self._alias_to_market.get(normalized_market)
+            )
             is_buy = req.side == OrderSide.BUY
 
             if req.order_type == OrderType.POST_ONLY:
                 tif_obj: dict = {"limit": {"tif": "Alo"}}
             elif req.order_type == OrderType.MARKET:
                 tif_obj = {"limit": {"tif": "Ioc"}}
+            elif req.time_in_force == TimeInForce.IOC:
+                tif_obj = {"limit": {"tif": "Ioc"}}
+            elif req.time_in_force == TimeInForce.FOK:
+                tif_obj = {"limit": {"tif": "FrontendMarket"}}
             else:
                 tif_obj = {"limit": {"tif": "Gtc"}}
 
             if req.order_type == OrderType.MARKET:
                 ticker = await self.get_ticker(req.market)
                 mid = ticker.last_price
+                if mid <= 0:
+                    raise OrderRejected("Cannot place market order: no price data.")
                 if is_buy:
                     price = float(mid * (1 + _MARKET_IOC_SLIPPAGE))
                 else:
                     price = float(mid * (1 - _MARKET_IOC_SLIPPAGE))
             else:
-                price = float(req.price or 0)
+                if req.price is None:
+                    raise OrderRejected("Price is required for limit orders.")
+                price = float(req.price)
+
+            size = req.size
+            if size is None:
+                raise OrderRejected("Size is required.")
+            if market_info is not None:
+                size = self._apply_size_rules(
+                    size=size,
+                    min_size=market_info.min_order_size,
+                    step=market_info.order_size_step,
+                    precision=market_info.asset_precision,
+                )
+                if req.order_type != OrderType.MARKET:
+                    adj_price = self._apply_price_rules(
+                        price=Decimal(str(price)),
+                        tick_size=market_info.tick_size,
+                        side=req.side,
+                    )
+                    price = float(adj_price)
 
             # Quantize price to 5 significant figures
             price = float(_quantize_price(Decimal(str(price))))
 
-            size = float(req.size or 0)
+            size = float(size)
             cloid = None
             if req.client_order_id:
                 cloid = _cloid_from_client_id(req.client_order_id)
@@ -1571,7 +1614,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                                 continue
                             updates = data if isinstance(data, list) else [data]
                             for upd in updates:
-                                order = self._parse_order(upd)
+                                order = self._parse_ws_order(upd)
                                 if market is not None and order.market != market:
                                     continue
                                 yield order
@@ -1620,7 +1663,12 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                             data = msg.get("data")
                             if data is None:
                                 continue
-                            update = self._parse_account_ws_msg(channel, data, market)
+                            update = self._parse_account_ws_msg(
+                                channel,
+                                data,
+                                market,
+                                subscription=msg.get("subscription"),
+                            )
                             if update is not None:
                                 yield update
                     finally:
@@ -1632,7 +1680,12 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 await asyncio.sleep(5)
 
     def _parse_account_ws_msg(
-        self, channel: str, data: Any, market_filter: str | None
+        self,
+        channel: str,
+        data: Any,
+        market_filter: str | None,
+        *,
+        subscription: Any | None = None,
     ) -> AccountStreamUpdate | None:
         """Parse a WS account message into AccountStreamUpdate."""
 
@@ -1645,7 +1698,11 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 fills = [f for f in fills if f.market == market_filter]
             if not fills:
                 return None
-            return AccountStreamUpdate(fills=fills, is_snapshot=is_snap)
+            return AccountStreamUpdate(
+                fills=fills,
+                is_snapshot=is_snap,
+                snapshot_kind="fills" if is_snap else None,
+            )
 
         if channel == "orderUpdates":
             # WsOrder[]: [{order: WsBasicOrder, status, statusTimestamp}]
@@ -1659,14 +1716,37 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
         if channel == "openOrders":
             # OpenOrders: { dex, user, orders: Order[] }
+            snapshot_scope = None
+            if isinstance(data, dict) and "dex" in data:
+                dex_val = data.get("dex")
+                if isinstance(dex_val, str):
+                    snapshot_scope = dex_val
+                elif dex_val is None:
+                    snapshot_scope = ""
+                else:
+                    snapshot_scope = str(dex_val)
+            elif isinstance(subscription, dict) and "dex" in subscription:
+                dex_val = subscription.get("dex")
+                if isinstance(dex_val, str):
+                    snapshot_scope = dex_val
+                elif dex_val is None:
+                    snapshot_scope = ""
+                else:
+                    snapshot_scope = str(dex_val)
+
             raw_orders = data.get("orders", [])
-            orders = [self._parse_order(o) for o in raw_orders]
+            orders = [
+                self._parse_order(o, dex_prefix=snapshot_scope) for o in raw_orders
+            ]
             if market_filter:
                 orders = [o for o in orders if o.market == market_filter]
-            if not orders:
-                return None
             # openOrders is always a full snapshot of current open orders
-            return AccountStreamUpdate(orders=orders, is_snapshot=True)
+            return AccountStreamUpdate(
+                orders=orders,
+                is_snapshot=True,
+                snapshot_kind="orders",
+                snapshot_scope=snapshot_scope,
+            )
 
         if channel == "clearinghouseState":
             # ClearinghouseState: { assetPositions, marginSummary, ... }
@@ -1678,6 +1758,24 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             # (same as the REST API); if not, positions from HIP-3 DEXes will
             # have wrong symbols and need a follow-up fix once tested.
             # dex_prefix=None means _parse_position uses the raw coin name as-is.
+            dex_scope: str | None = None
+            if isinstance(data, dict) and "dex" in data:
+                dex_val = data.get("dex")
+                if isinstance(dex_val, str):
+                    dex_scope = dex_val
+                elif dex_val is None:
+                    dex_scope = ""
+                else:
+                    dex_scope = str(dex_val)
+            elif isinstance(subscription, dict) and "dex" in subscription:
+                dex_val = subscription.get("dex")
+                if isinstance(dex_val, str):
+                    dex_scope = dex_val
+                elif dex_val is None:
+                    dex_scope = ""
+                else:
+                    dex_scope = str(dex_val)
+
             raw_positions = data.get("assetPositions", [])
             if not raw_positions:
                 return None
@@ -1690,19 +1788,34 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             positions = []
             for p in raw_positions:
                 pos = p.get("position", p)
-                positions.append(self._parse_position(pos, dex_prefix=None))
+                positions.append(
+                    self._parse_position(
+                        pos,
+                        dex_prefix=(
+                            None
+                            if dex_scope is None
+                            or str(dex_scope).strip().lower() in {"", "base"}
+                            else str(dex_scope).strip().lower()
+                        ),
+                    )
+                )
             if market_filter:
                 positions = [p for p in positions if p.market == market_filter]
             if not positions:
                 return None
-            return AccountStreamUpdate(positions=positions, is_snapshot=True)
+            return AccountStreamUpdate(
+                positions=positions,
+                is_snapshot=True,
+                snapshot_kind="positions",
+                snapshot_scope=dex_scope,
+            )
 
         return None
 
-    def _parse_ws_order(self, raw: dict) -> Order:
+    def _parse_ws_order(self, raw: dict, *, dex_prefix: str | None = None) -> Order:
         """Parse orderUpdates WsOrder format: {order: WsBasicOrder, status, statusTimestamp}."""
         basic = raw.get("order", raw)
-        coin = basic.get("coin", "")
+        coin = self._coin_with_scope_hint(basic.get("coin", ""), dex_scope=dex_prefix)
         side_str = basic.get("side", "B")
         status_str = raw.get("status", "open")
         return Order(

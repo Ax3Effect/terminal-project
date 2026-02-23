@@ -14,12 +14,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.core.db import engine
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import AccountStreamUpdate
-from app.models import Strategy
+from app.models import OrderIntent, OrderStatus, Strategy
 from app.mm_service.trading_polling import (
     PollTarget,
     _insert_positions,
@@ -34,6 +34,68 @@ logger = logging.getLogger("app.mm_service.trading_streaming")
 
 def _is_ws_account(slug: str) -> bool:
     return slug == "hyperliquid"
+
+
+def _intent_matches_scope(market: str, scope: str | None) -> bool:
+    """Return True if a strategy market belongs to the given HL openOrders scope."""
+    if scope is None:
+        return True
+    scope_norm = str(scope).strip().lower()
+    market_norm = str(market or "").strip().lower()
+    if not market_norm:
+        return False
+    # Base-perp scope is "" (or "base"): only non-dex symbols (no prefix "dex:")
+    if scope_norm in {"", "base"}:
+        return ":" not in market_norm
+    return market_norm.startswith(f"{scope_norm}:")
+
+
+def _reconcile_open_orders_snapshot(
+    session: Session,
+    *,
+    strategy_id: Any,
+    exchange_id: Any,
+    orders: list[Any],
+    snapshot_scope: str | None,
+    timestamp: datetime,
+) -> list[str]:
+    """Mark missing open intents as canceled for a scoped openOrders snapshot."""
+    snapshot_order_ids = {
+        str(order.id)
+        for order in orders
+        if getattr(order, "id", None) is not None and str(order.id) != ""
+    }
+    snapshot_client_ids = {
+        str(order.client_order_id)
+        for order in orders
+        if getattr(order, "client_order_id", None)
+    }
+
+    statement = (
+        select(OrderIntent)
+        .where(OrderIntent.strategy_id == strategy_id)
+        .where(OrderIntent.exchange_id == exchange_id)
+        .where(OrderIntent.status.in_((OrderStatus.QUEUED, OrderStatus.SUBMITTED)))
+    )
+    intents = list(session.exec(statement))
+    canceled_order_ids: list[str] = []
+    for intent in intents:
+        if not _intent_matches_scope(intent.market, snapshot_scope):
+            continue
+        is_present = False
+        if intent.exchange_order_id and intent.exchange_order_id in snapshot_order_ids:
+            is_present = True
+        elif intent.external_order_id and intent.external_order_id in snapshot_client_ids:
+            is_present = True
+        if is_present:
+            continue
+        intent.status = OrderStatus.CANCELED
+        intent.timestamp = timestamp
+        session.add(intent)
+        canceled_order_ids.append(
+            intent.exchange_order_id or intent.external_order_id or str(intent.id)
+        )
+    return canceled_order_ids
 
 
 class TradingAccountStreamer:
@@ -105,6 +167,7 @@ async def _process_update(
     cred_id: str, update: AccountStreamUpdate, target: PollTarget
 ) -> None:
     timestamp = datetime.now(timezone.utc)
+    canceled_order_ids: list[str] = []
 
     with Session(engine) as session:
         if not session.get(Strategy, target.strategy_id):
@@ -127,6 +190,15 @@ async def _process_update(
                     exchange_id=target.exchange.id,
                     orders=update.orders,
                 )
+            if update.is_snapshot and update.snapshot_kind == "orders":
+                canceled_order_ids = _reconcile_open_orders_snapshot(
+                    session,
+                    strategy_id=target.strategy_id,
+                    exchange_id=target.exchange.id,
+                    orders=update.orders,
+                    snapshot_scope=update.snapshot_scope,
+                    timestamp=timestamp,
+                )
             if update.positions:
                 _insert_positions(
                     session,
@@ -146,5 +218,7 @@ async def _process_update(
 
     for o in update.orders:
         await trading_stream_client.emit_order_upsert(cred_id, _serialize(o))
+    for order_id in canceled_order_ids:
+        await trading_stream_client.emit_order_cancel(cred_id, order_id)
     for p in update.positions:
         await trading_stream_client.emit_position_upsert(cred_id, _serialize(p))

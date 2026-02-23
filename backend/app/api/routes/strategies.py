@@ -475,13 +475,16 @@ async def _validate_spread_grid_config(
         raise HTTPException(status_code=400, detail="Invalid order_size")
 
     spacing_bps = _as_decimal(config.get("spacing_bps", -1), "spacing_bps")
-    # Allow -1 (Join BBA) or positive values
-    if spacing_bps != Decimal("-1") and spacing_bps <= 0:
+    # Allow -2 (Taker BBA), -1 (Join BBA), or positive fixed-offset values.
+    if spacing_bps not in (Decimal("-2"), Decimal("-1")) and spacing_bps <= 0:
         raise HTTPException(
-            status_code=400, detail="spacing_bps must be -1 (Join BBA) or positive"
+            status_code=400,
+            detail="spacing_bps must be -2 (Taker BBA), -1 (Join BBA), or positive",
         )
 
     reset_threshold_bps = _as_decimal(config.get("reset_threshold_bps", 20), "reset_threshold_bps")
+    if reset_threshold_bps <= 0:
+        raise HTTPException(status_code=400, detail="reset_threshold_bps must be positive")
     # Only check reset_threshold > spacing in fixed-offset mode
     if spacing_bps > 0 and reset_threshold_bps <= spacing_bps:
         raise HTTPException(
@@ -497,6 +500,14 @@ async def _validate_spread_grid_config(
     session_stop_loss = _as_decimal(config.get("session_stop_loss_usd", 50), "session_stop_loss_usd")
     if session_stop_loss <= 0:
         raise HTTPException(status_code=400, detail="session_stop_loss_usd must be positive")
+
+    margin_budget = _as_decimal(config.get("margin_budget", 50), "margin_budget")
+    if margin_budget <= 0:
+        raise HTTPException(status_code=400, detail="margin_budget must be positive")
+
+    leverage = _as_decimal(config.get("leverage", 20), "leverage")
+    if leverage <= 0:
+        raise HTTPException(status_code=400, detail="leverage must be positive")
 
     unwind_mode = str(config.get("unwind_mode", "MARKET")).upper()
     if unwind_mode not in ("MARKET", "AGGRESSIVE_LIMIT"):
@@ -683,6 +694,10 @@ async def _validate_scale_config(
     if distribution not in ("linear", "ascending", "descending"):
         raise HTTPException(status_code=400, detail="distribution must be linear, ascending, or descending")
 
+    skew = _as_decimal(config.get("skew", 50), "skew")
+    if skew < 0 or skew > 100:
+        raise HTTPException(status_code=400, detail="skew must be between 0 and 100")
+
     exchange_service = ExchangeService()
     try:
         async with exchange_service.connector_for_credential(
@@ -732,6 +747,13 @@ async def _validate_chase_config(
     max_deviation_bps = _as_decimal(config.get("max_deviation_bps", 50), "max_deviation_bps")
     if max_deviation_bps <= 0:
         raise HTTPException(status_code=400, detail="max_deviation_bps must be positive")
+
+    try:
+        retry_interval_ms = float(config.get("retry_interval_ms", 100))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid retry_interval_ms") from exc
+    if retry_interval_ms <= 0:
+        raise HTTPException(status_code=400, detail="retry_interval_ms must be positive")
 
     exchange_service = ExchangeService()
     try:
@@ -808,6 +830,13 @@ async def _validate_vwap_config(
     if lookback_hours < 0.5 or lookback_hours > 168:
         raise HTTPException(status_code=400, detail="lookback_hours must be between 0.5 and 168")
 
+    try:
+        num_buckets = int(config.get("num_buckets", 20))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid num_buckets") from exc
+    if num_buckets < 1 or num_buckets > 500:
+        raise HTTPException(status_code=400, detail="num_buckets must be between 1 and 500")
+
 
 async def _validate_delta_neutral_config(
     config: dict[str, Any],
@@ -829,6 +858,14 @@ async def _validate_delta_neutral_config(
         raise HTTPException(status_code=400, detail="Invalid maker_timeout_seconds") from exc
     if timeout < 1:
         raise HTTPException(status_code=400, detail="maker_timeout_seconds must be >= 1")
+
+    maker_limit_offset_bps = _as_decimal(
+        config.get("maker_limit_offset_bps", 1), "maker_limit_offset_bps"
+    )
+    if maker_limit_offset_bps < 0:
+        raise HTTPException(
+            status_code=400, detail="maker_limit_offset_bps must be >= 0"
+        )
 
 
 async def _validate_strategy_config(
