@@ -168,6 +168,35 @@ class ExtendedExchangeConnector(ExchangeConnector):
             return None
 
     @staticmethod
+    def _as_datetime_ms(value: Any) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            ts = float(value) / 1000.0
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _map_order_status(value: Any) -> OrderStatus:
+        status_map = {
+            "NEW": OrderStatus.OPEN,
+            "PARTIALLY_FILLED": OrderStatus.PARTIAL,
+            "FILLED": OrderStatus.FILLED,
+            "CANCELLED": OrderStatus.CANCELED,
+            "CANCELED": OrderStatus.CANCELED,
+            "EXPIRED": OrderStatus.CANCELED,
+            "REJECTED": OrderStatus.REJECTED,
+        }
+        status_value = str(value or "").upper()
+        return status_map.get(status_value, OrderStatus.OPEN)
+
+    @staticmethod
+    def _map_order_type(value: Any) -> OrderType:
+        order_type_value = str(value or "").upper()
+        return OrderType.LIMIT if order_type_value == "LIMIT" else OrderType.MARKET
+
+    @staticmethod
     def _round_down(value: Decimal, step: Decimal | None) -> Decimal:
         if step is None or step == 0:
             return value
@@ -920,16 +949,6 @@ class ExtendedExchangeConnector(ExchangeConnector):
         response = await self._client.account.get_open_orders(market_names=market_names)
         orders: list[Order] = []
         for order in response.data or []:
-            status_map = {
-                "NEW": OrderStatus.OPEN,
-                "PARTIALLY_FILLED": OrderStatus.PARTIAL,
-                "FILLED": OrderStatus.FILLED,
-                "CANCELLED": OrderStatus.CANCELED,
-                "EXPIRED": OrderStatus.CANCELED,
-                "REJECTED": OrderStatus.REJECTED,
-            }
-            status_value = str(order.status).upper()
-            status = status_map.get(status_value, OrderStatus.OPEN)
             orders.append(
                 Order(
                     id=str(order.id),
@@ -938,10 +957,8 @@ class ExtendedExchangeConnector(ExchangeConnector):
                     side=OrderSide.BUY
                     if str(order.side).upper() == "BUY"
                     else OrderSide.SELL,
-                    order_type=OrderType.LIMIT
-                    if str(order.type).upper() == "LIMIT"
-                    else OrderType.MARKET,
-                    status=status,
+                    order_type=self._map_order_type(getattr(order, "type", None)),
+                    status=self._map_order_status(getattr(order, "status", None)),
                     price=order.price,
                     size=order.qty,
                     filled_size=order.filled_qty,
@@ -951,17 +968,57 @@ class ExtendedExchangeConnector(ExchangeConnector):
             )
         return orders
 
+    async def get_order_history(
+        self, market: str | None = None, status: str | None = None
+    ) -> list[Order]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        market_names = [market] if market else None
+        response = await self._client.account.get_orders_history(
+            market_names=market_names,
+            limit=100,
+        )
+        wanted_status = (status or "").strip().lower()
+        if wanted_status == "all":
+            wanted_status = ""
+        orders: list[Order] = []
+        for order in response.data or []:
+            mapped_status = self._map_order_status(getattr(order, "status", None))
+            if wanted_status and mapped_status.value != wanted_status:
+                continue
+            orders.append(
+                Order(
+                    id=str(getattr(order, "id", "")),
+                    client_order_id=getattr(order, "external_id", None),
+                    market=str(getattr(order, "market", "") or ""),
+                    side=OrderSide.BUY
+                    if str(getattr(order, "side", "")).upper() == "BUY"
+                    else OrderSide.SELL,
+                    order_type=self._map_order_type(getattr(order, "type", None)),
+                    status=mapped_status,
+                    price=self._as_decimal(getattr(order, "price", None)),
+                    size=self._as_decimal(getattr(order, "qty", None)),
+                    filled_size=self._as_decimal(getattr(order, "filled_qty", None)),
+                    time_in_force=TimeInForce.GTC,
+                    created_at=self._as_datetime_ms(getattr(order, "created_time", None)),
+                    updated_at=self._as_datetime_ms(getattr(order, "updated_time", None)),
+                    raw=order.model_dump()
+                    if hasattr(order, "model_dump")
+                    else getattr(order, "__dict__", {}),
+                )
+            )
+        return orders
+
     async def get_fills(
         self, market: str | None = None, since: str | None = None
     ) -> list[OrderFill]:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
-        if market is None:
-            return []
+        market_names = [market] if market else None
         if settings.MM_BOT_DEBUG:
             logger.debug("x10.get_trades market=%s", market)
         try:
-            response = await self._client.account.get_trades(market_names=[market])
+            response = await self._client.account.get_trades(market_names=market_names)
         except Exception:
             if settings.MM_BOT_DEBUG:
                 logger.exception("x10.get_trades failed market=%s", market)

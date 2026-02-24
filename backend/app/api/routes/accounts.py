@@ -12,6 +12,7 @@ from app.bots.mm_client import (
     cancel_all_orders,
     cancel_order,
     get_account_snapshot,
+    get_order_history,
     get_open_orders,
     get_trade_history,
     place_order,
@@ -124,6 +125,29 @@ async def list_trade_history_for_credential(
         raise HTTPException(status_code=403, detail="Not enough permissions")
     try:
         return await get_trade_history(str(credential.id), market=market)
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
+        if exc.status_code == 401:
+            return {"ok": False, "reason": "mm_bot_unauthorized", "is_temporary": False}
+        return {"ok": False, "reason": "mm_bot_unavailable", "is_temporary": True}
+
+
+@router.get("/{credential_id}/orders/history")
+async def list_order_history_for_credential(
+    credential_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+    market: str | None = None,
+    status: str = "filled",
+) -> dict[str, Any]:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if credential.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        return await get_order_history(str(credential.id), market=market, status=status)
     except MmBotError as exc:
         if exc.args and str(exc.args[0]) == "MM bot timeout":
             return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}

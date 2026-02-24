@@ -87,6 +87,15 @@ async def get_trade_history(credential_id: str, *, market: str | None = None) ->
     return await _request("GET", path)
 
 
+async def get_order_history(
+    credential_id: str, *, market: str | None = None, status: str = "filled"
+) -> dict:
+    path = f"/credentials/{credential_id}/orders/history?status={status}"
+    if market:
+        path = f"{path}&market={market}"
+    return await _request("GET", path)
+
+
 async def place_order(credential_id: str, payload: dict) -> dict:
     return await _request("POST", f"/credentials/{credential_id}/orders", json=payload)
 

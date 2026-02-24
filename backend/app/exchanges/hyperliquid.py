@@ -962,6 +962,79 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
         return orders
 
+    async def get_order_history(
+        self, market: str | None = None, status: str | None = None
+    ) -> list[Order]:
+        user = self._vault_address or self._wallet
+        dex_param = ""
+        if market is not None:
+            coin = self._resolve_coin(market)
+            dex_param = self._coin_to_dex.get(coin, "")
+
+        wanted_status = (status or "").strip().lower()
+        if wanted_status == "all":
+            wanted_status = ""
+
+        def _parse_historical_entry(
+            entry: dict[str, Any], *, dex_scope: str | None
+        ) -> Order | None:
+            if not isinstance(entry, dict):
+                return None
+            payload = entry
+            if isinstance(entry.get("order"), dict):
+                payload = {**entry["order"]}
+                if "status" not in payload and entry.get("status") is not None:
+                    payload["status"] = entry.get("status")
+                if "orderStatus" not in payload and entry.get("status") is not None:
+                    payload["orderStatus"] = entry.get("status")
+                if "timestamp" not in payload and entry.get("statusTimestamp") is not None:
+                    payload["timestamp"] = entry.get("statusTimestamp")
+            order = self._parse_order(payload, dex_prefix=dex_scope)
+            if wanted_status and order.status.value != wanted_status:
+                return None
+            return order
+
+        payload: dict[str, Any] = {"type": "historicalOrders", "user": user}
+        if dex_param:
+            payload["dex"] = dex_param
+        data = await self._post_info(payload)
+        orders: list[Order] = []
+        for entry in data if isinstance(data, list) else []:
+            order = _parse_historical_entry(entry, dex_scope=dex_param or None)
+            if order is None:
+                continue
+            if market is None or order.market == market:
+                orders.append(order)
+
+        if market is None and self._dex_names:
+            for dex_name in self._dex_names:
+                dex_data = await self._post_info(
+                    {"type": "historicalOrders", "user": user, "dex": dex_name}
+                )
+                for entry in dex_data if isinstance(dex_data, list) else []:
+                    order = _parse_historical_entry(entry, dex_scope=dex_name)
+                    if order is None:
+                        continue
+                    orders.append(order)
+
+        deduped: dict[tuple[str, str, str], Order] = {}
+        for order in orders:
+            key = (
+                order.id,
+                order.market,
+                order.status.value,
+            )
+            existing = deduped.get(key)
+            if existing is None or (
+                order.created_at is not None
+                and (
+                    existing.created_at is None
+                    or order.created_at > existing.created_at
+                )
+            ):
+                deduped[key] = order
+        return list(deduped.values())
+
     async def get_fills(
         self, market: str | None = None, since: str | None = None
     ) -> list[OrderFill]:

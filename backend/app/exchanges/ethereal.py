@@ -889,19 +889,82 @@ class EtherealExchangeConnector(ExchangeConnector):
             )
         return results
 
+    async def get_order_history(
+        self, market: str | None = None, status: str | None = None
+    ) -> list[Order]:
+        if self._client is None:
+            raise RuntimeError("Connector not connected.")
+        subaccount_id, _ = await self._resolve_subaccount()
+        product_ids = None
+        if market:
+            product = await self._resolve_product(market)
+            product_ids = [product.id]
+        try:
+            orders = await self._client.list_orders(
+                subaccount_id=subaccount_id,
+                product_ids=product_ids,
+            )
+        except httpx.HTTPStatusError as exc:
+            raise self._map_http_error(exc, context="order history") from exc
+        except httpx.RequestError as exc:
+            raise NetworkError(f"Ethereal order history network error: {exc}") from exc
+        wanted_status = (status or "").strip().lower()
+        if wanted_status == "all":
+            wanted_status = ""
+        results: list[Order] = []
+        for order in orders or []:
+            mapped_status = self._map_order_status(order.status)
+            if wanted_status and mapped_status.value != wanted_status:
+                continue
+            product = await self._resolve_product_by_id(str(order.product_id))
+            order_market = (
+                self._market_symbol_for_product(product)
+                if product is not None
+                else self._normalize_market_symbol(str(order.product_id))
+            )
+            order_type_value = str(getattr(order.type, "value", order.type)).upper()
+            order_type = (
+                OrderType.MARKET if order_type_value == "MARKET" else OrderType.LIMIT
+            )
+            price_value = self._as_decimal(order.price)
+            if price_value is not None and price_value == 0:
+                price_value = None
+            results.append(
+                Order(
+                    id=str(order.id),
+                    client_order_id=order.client_order_id,
+                    market=order_market,
+                    side=self._side_from_value(order.side),
+                    order_type=order_type,
+                    status=mapped_status,
+                    price=price_value,
+                    size=self._as_decimal(order.quantity),
+                    filled_size=self._as_decimal(order.filled),
+                    time_in_force=self._map_time_in_force(
+                        getattr(order, "time_in_force", None)
+                    ),
+                    created_at=self._to_datetime_ms(order.created_at),
+                    updated_at=self._to_datetime_ms(order.updated_at),
+                    raw=order.model_dump(),
+                )
+            )
+        return results
+
     async def get_fills(
         self, market: str | None = None, since: str | None = None
     ) -> list[OrderFill]:
         if self._client is None:
             raise RuntimeError("Connector not connected.")
-        if market is None:
-            return []
         _ = since
         subaccount_id, _ = await self._resolve_subaccount()
-        product = await self._resolve_product(market)
+        product_ids = None
+        if market is not None:
+            product = await self._resolve_product(market)
+            product_ids = [product.id]
         try:
             fills = await self._client.list_fills(
-                subaccount_id=subaccount_id, product_ids=[product.id]
+                subaccount_id=subaccount_id,
+                product_ids=product_ids,
             )
         except httpx.HTTPStatusError as exc:
             raise self._map_http_error(exc, context="fills") from exc
@@ -909,11 +972,19 @@ class EtherealExchangeConnector(ExchangeConnector):
             raise NetworkError(f"Ethereal fills network error: {exc}") from exc
         results: list[OrderFill] = []
         for fill in fills or []:
+            product = await self._resolve_product_by_id(str(fill.product_id))
+            fill_market = (
+                self._market_symbol_for_product(product)
+                if product is not None
+                else self._normalize_market_symbol(str(fill.product_id))
+            )
+            if market is not None and fill_market != market:
+                continue
             results.append(
                 OrderFill(
                     id=str(fill.id),
                     order_id=str(fill.order_id),
-                    market=market,
+                    market=fill_market,
                     side=self._side_from_value(fill.side),
                     price=self._as_decimal(fill.price) or Decimal("0"),
                     size=self._as_decimal(fill.filled) or Decimal("0"),

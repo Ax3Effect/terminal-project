@@ -12,6 +12,7 @@ from app.mm_service.accounts import get_account_snapshot
 from app.mm_service.orders import (
     cancel_all_orders,
     cancel_order,
+    get_order_history,
     get_open_orders,
     get_trade_history,
     close_position,
@@ -109,6 +110,16 @@ async def get_exchange_trade_history(
     _: None = Depends(require_mm_token),
 ) -> dict[str, object]:
     return await get_trade_history(credential_id, market=market)
+
+
+@app.get("/credentials/{credential_id}/orders/history")
+async def get_exchange_order_history(
+    credential_id: uuid.UUID,
+    market: str | None = None,
+    status: str = "filled",
+    _: None = Depends(require_mm_token),
+) -> dict[str, object]:
+    return await get_order_history(credential_id, market=market, status=status)
 
 
 @app.post("/credentials/{credential_id}/orders")

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -18,6 +20,11 @@ from app.models import Exchange, ExchangeCredential
 
 logger = logging.getLogger("app.mm_service.orders")
 
+_HISTORY_CACHE_TTL_SECONDS = 5.0
+_HISTORY_CACHE_MAX_ITEMS = 256
+_history_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_history_cache_lock = asyncio.Lock()
+
 def _auth_error_payload(exc: AuthenticationError) -> dict[str, Any]:
     payload: dict[str, Any] = {"ok": False, "reason": "invalid_credentials"}
     if settings.ENVIRONMENT == "local" or settings.MM_BOT_DEBUG:
@@ -31,6 +38,71 @@ def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "dict"):
         return item.dict()
     return {"value": item}
+
+
+def _serialize_with_exchange(items: list[Any], exchange_slug: str) -> list[dict[str, Any]]:
+    serialized: list[dict[str, Any]] = []
+    for item in items:
+        payload = _serialize(item)
+        payload["exchange_slug"] = exchange_slug
+        serialized.append(payload)
+    return serialized
+
+
+def _normalize_status(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _status_from_payload(value: Any) -> str:
+    if hasattr(value, "value"):
+        return _normalize_status(getattr(value, "value"))
+    return _normalize_status(value)
+
+
+def _history_cache_key(
+    *,
+    namespace: str,
+    credential_id: uuid.UUID,
+    market: str | None,
+    status: str | None = None,
+) -> str:
+    return "|".join(
+        [
+            namespace,
+            str(credential_id),
+            (market or "*").strip().lower(),
+            (status or "*").strip().lower(),
+        ]
+    )
+
+
+async def _history_cache_get(key: str) -> dict[str, Any] | None:
+    now = time.monotonic()
+    async with _history_cache_lock:
+        cached = _history_cache.get(key)
+        if cached is None:
+            return None
+        expires_at, payload = cached
+        if now >= expires_at:
+            _history_cache.pop(key, None)
+            return None
+        return payload
+
+
+async def _history_cache_set(key: str, payload: dict[str, Any]) -> None:
+    async with _history_cache_lock:
+        if len(_history_cache) >= _HISTORY_CACHE_MAX_ITEMS:
+            oldest_key = min(_history_cache.items(), key=lambda item: item[1][0])[0]
+            _history_cache.pop(oldest_key, None)
+        _history_cache[key] = (time.monotonic() + _HISTORY_CACHE_TTL_SECONDS, payload)
+
+
+async def _history_cache_invalidate_credential(credential_id: uuid.UUID) -> None:
+    cred_token = f"|{credential_id}|"
+    async with _history_cache_lock:
+        keys_to_delete = [key for key in _history_cache if cred_token in key]
+        for key in keys_to_delete:
+            _history_cache.pop(key, None)
 
 
 def _normalize_market(market: str) -> str:
@@ -107,8 +179,6 @@ async def get_trade_history(
         logger.debug(
             "mm.get_trade_history credential=%s market=%s", credential_id, market
         )
-    if market is None:
-        return {"ok": False, "reason": "market_required"}
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
@@ -116,6 +186,15 @@ async def get_trade_history(
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
             return {"ok": False, "reason": "exchange_not_found"}
+
+    cache_key = _history_cache_key(
+        namespace="trades",
+        credential_id=credential_id,
+        market=market,
+    )
+    cached = await _history_cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     service = ExchangeService()
     try:
@@ -130,12 +209,82 @@ async def get_trade_history(
     except Exception as exc:  # pragma: no cover - runtime guard
         return {"ok": False, "reason": str(exc) or "unknown_error"}
 
-    return {
+    response = {
         "ok": True,
         "exchange_slug": exchange.slug,
-        "items": [_serialize(fill) for fill in fills],
+        "items": _serialize_with_exchange(fills, exchange.slug),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_set(cache_key, response)
+    return response
+
+
+async def get_order_history(
+    credential_id: uuid.UUID,
+    *,
+    market: str | None = None,
+    status: str = "filled",
+) -> dict[str, Any]:
+    if settings.MM_BOT_DEBUG:
+        logger.debug(
+            "mm.get_order_history credential=%s market=%s status=%s",
+            credential_id,
+            market,
+            status,
+        )
+    with Session(engine) as session:
+        credential = session.get(ExchangeCredential, credential_id)
+        if not credential:
+            return {"ok": False, "reason": "credential_not_found"}
+        exchange = session.get(Exchange, credential.exchange_id)
+        if not exchange:
+            return {"ok": False, "reason": "exchange_not_found"}
+
+    normalized_status = _normalize_status(status) or "filled"
+    apply_status_filter = normalized_status not in {"", "all"}
+    connector_status = normalized_status if apply_status_filter else None
+    cache_key = _history_cache_key(
+        namespace="orders_history",
+        credential_id=credential_id,
+        market=market,
+        status=normalized_status if apply_status_filter else None,
+    )
+    cached = await _history_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    service = ExchangeService()
+    try:
+        async with service.connector_for_credential(exchange.slug, credential) as connector:
+            orders = await connector.get_order_history(
+                market=market, status=connector_status
+            )
+    except AuthenticationError as exc:
+        return _auth_error_payload(exc)
+    except RateLimitError:
+        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+    except (ExchangeError, NotImplementedError) as exc:
+        return {"ok": False, "reason": str(exc) or "exchange_error"}
+    except Exception as exc:  # pragma: no cover - runtime guard
+        return {"ok": False, "reason": str(exc) or "unknown_error"}
+
+    filtered_orders = []
+    for order in orders:
+        payload = _serialize(order)
+        if apply_status_filter and _status_from_payload(payload.get("status")) != normalized_status:
+            continue
+        filtered_orders.append(payload)
+
+    response = {
+        "ok": True,
+        "exchange_slug": exchange.slug,
+        "items": [
+            {**item, "exchange_slug": exchange.slug} for item in filtered_orders
+        ],
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    await _history_cache_set(cache_key, response)
+    return response
 
 
 async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str, Any]:
@@ -183,6 +332,7 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
         "order": _serialize(placed),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_upsert(
         str(credential_id), _serialize(placed)
     )
@@ -216,6 +366,7 @@ async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_cancel(str(credential_id), order_id)
     return response
 
@@ -249,6 +400,7 @@ async def cancel_all_orders(
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     return response
 
 
@@ -340,6 +492,7 @@ async def close_position(
         "order": _serialize(placed),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_upsert(
         str(credential_id), _serialize(placed)
     )

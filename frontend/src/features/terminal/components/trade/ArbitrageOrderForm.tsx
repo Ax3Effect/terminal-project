@@ -146,6 +146,7 @@ const ArbitrageOrderForm = ({
                     ['terminal', 'account-snapshot', credentialId],
                     ['terminal', 'open-orders', credentialId],
                     ['terminal', 'trade-history', credentialId],
+                    ['terminal', 'order-history', credentialId],
                 ] as const) {
                     const state = queryClient.getQueryState(key);
                     if (state?.fetchStatus !== 'fetching') void queryClient.refetchQueries({ queryKey: key, exact: true });
@@ -154,6 +155,7 @@ const ArbitrageOrderForm = ({
             queryClient.invalidateQueries({ queryKey: ['terminal', 'account-snapshot', credentialId] });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'open-orders', credentialId] });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'trade-history', credentialId] });
+            queryClient.invalidateQueries({ queryKey: ['terminal', 'order-history', credentialId] });
             refetchIfIdle();
             window.setTimeout(refetchIfIdle, 2000);
             window.setTimeout(refetchIfIdle, 6000);

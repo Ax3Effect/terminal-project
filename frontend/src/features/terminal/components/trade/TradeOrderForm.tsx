@@ -112,6 +112,12 @@ const TradeOrderForm = ({
                 if (tradesState?.fetchStatus !== 'fetching') {
                     void queryClient.refetchQueries({ queryKey: tradesKey });
                 }
+
+                const orderHistoryKey = ['terminal', 'order-history', credentialId] as const;
+                const orderHistoryState = queryClient.getQueryState(orderHistoryKey);
+                if (orderHistoryState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: orderHistoryKey });
+                }
             };
 
             queryClient.invalidateQueries({
@@ -122,6 +128,9 @@ const TradeOrderForm = ({
             });
             queryClient.invalidateQueries({
                 queryKey: ['terminal', 'trade-history', credentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'order-history', credentialId],
             });
 
             refetchIfIdle();

@@ -826,9 +826,9 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
 
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
-                        <div className="h-full">
-                            <div className="relative h-full">
-                                <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                        <div className="h-full min-h-0">
+                            <div className="relative h-full min-h-0">
+                                <div className={isGuest ? 'h-full min-h-0 pointer-events-none select-none blur-[1.5px] opacity-75' : 'h-full min-h-0'}>
                                     <TradeBottomPanel
                                         activeExchange={safeExchange}
                                         credentialId={effectiveCredId}
