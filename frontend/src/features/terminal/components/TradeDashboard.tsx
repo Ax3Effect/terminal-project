@@ -847,13 +847,13 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 {isGuest && (
                                     <div className="absolute inset-0 z-10 flex items-center justify-center">
                                         <div className="rounded-lg border border-border bg-card/85 backdrop-blur px-3 py-2 text-center">
-                                            <p className="text-xs font-medium text-foreground">Login to access terminal</p>
+                                            <p className="text-xs font-medium text-foreground">Log in to access terminal</p>
                                             <button
                                                 type="button"
                                                 onClick={handleExitGuestToLogin}
                                                 className="mt-2 inline-flex items-center justify-center rounded-md border border-border px-2.5 py-1.5 text-2xs font-medium text-foreground hover:bg-secondary"
                                             >
-                                                Continue with Privy
+                                                Connect Wallet
                                             </button>
                                         </div>
                                     </div>
