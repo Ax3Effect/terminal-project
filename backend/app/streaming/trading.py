@@ -112,6 +112,8 @@ class TradingStreamBroker:
         payload["credential_id"] = credential_id
         return payload
 
+    _TERMINAL_ORDER_STATUSES = frozenset({"filled", "canceled", "rejected"})
+
     def _apply_order_event(
         self, snapshot: TradingSnapshot, event_type: str, event: dict[str, Any]
     ) -> None:
@@ -119,6 +121,14 @@ class TradingStreamBroker:
         if event_type == "order.upsert" and isinstance(order, dict):
             order_id = str(order.get("id"))
             if not order_id:
+                return
+            status = str(order.get("status", "")).lower()
+            if status in self._TERMINAL_ORDER_STATUSES:
+                # Terminal orders are no longer open — remove from snapshot
+                snapshot.orders = [
+                    item for item in snapshot.orders
+                    if str(item.get("id")) != order_id
+                ]
                 return
             existing = {str(item.get("id")): item for item in snapshot.orders}
             existing[order_id] = order

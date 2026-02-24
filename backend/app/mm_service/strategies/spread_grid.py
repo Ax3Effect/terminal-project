@@ -58,7 +58,6 @@ class SpreadGridConfig:
     reset_threshold_bps: Decimal = Decimal("20")
     min_spread_ticks: int = 2
     chase_on_fill: bool = True
-    max_inventory: Decimal = Decimal("50")           # legacy backstop (qty)
     margin_budget: Decimal = Decimal("50")             # $ allocated for this bot
     leverage: Decimal = Decimal("20")                  # x leverage
     session_stop_loss_usd: Decimal = Decimal("50")
@@ -69,7 +68,9 @@ class SpreadGridConfig:
     requote_interval_ms: int = 200
     cooldown_after_reset_ms: int = 1000
     reconcile_interval_s: int = 60
+    exit_offset_ticks: int = 1
     max_consecutive_errors: int = 10
+    instance_id: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +138,7 @@ class TrackedOrder:
     price: Decimal
     qty: Decimal
     filled_qty: Decimal = _ZERO
-    status: str = "pending"  # pending | open | partial | filled | cancelled
+    status: str = "pending"  # pending | open | partial | filled | cancelled | unknown
     purpose: str = "entry"  # entry | exit | unwind
     created_at: float = field(default_factory=time.monotonic)
     updated_at: float = field(default_factory=time.monotonic)
@@ -198,36 +199,38 @@ class OrderTracker:
             tracked.status = "cancelled"
         return tracked
 
+    _ACTIVE_STATUSES = ("pending", "open", "partial", "unknown")
+
     def get_active_by_side(self, side: OrderSide) -> list[TrackedOrder]:
         return [
             t for t in self._orders.values()
-            if t.side == side and t.status in ("pending", "open", "partial")
+            if t.side == side and t.status in self._ACTIVE_STATUSES
         ]
 
     def get_active_exits(self) -> list[TrackedOrder]:
         return [
             t for t in self._orders.values()
-            if t.purpose == "exit" and t.status in ("pending", "open", "partial")
+            if t.purpose == "exit" and t.status in self._ACTIVE_STATUSES
         ]
 
     def get_all_active(self) -> list[TrackedOrder]:
         return [
             t for t in self._orders.values()
-            if t.status in ("pending", "open", "partial")
+            if t.status in self._ACTIVE_STATUSES
         ]
 
     def get_all_active_ids(self) -> set[str]:
         return {
             t.exchange_order_id
             for t in self._orders.values()
-            if t.exchange_order_id and t.status in ("pending", "open", "partial")
+            if t.exchange_order_id and t.status in self._ACTIVE_STATUSES
         }
 
     def pending_exposure(self, side: OrderSide) -> Decimal:
         """Total unfilled qty of active orders on a given side."""
         total = _ZERO
         for t in self._orders.values():
-            if t.side == side and t.status in ("pending", "open", "partial"):
+            if t.side == side and t.status in self._ACTIVE_STATUSES:
                 total += t.qty - t.filled_qty
         return total
 
@@ -397,9 +400,14 @@ class SpreadGridStrategy:
         self._tracker = OrderTracker()
         self._pnl = PnLTracker()
 
-        # Instance prefix for client_order_ids — lets multiple instances
-        # coexist on the same account without cancel wars.
-        self._prefix = f"sg{uuid.uuid4().hex[:6]}"
+        # Stable prefix for client_order_ids — survives restarts so that
+        # _cancel_own_orders() can find orders from a previous run.
+        # Must be alphanumeric only (Ethereal requirement), ≤22 chars
+        # so that prefix + 10 hex suffix ≤ 32 chars.
+        self._prefix = (
+            config.instance_id
+            or f"sg{''.join(c for c in config.market if c.isalnum())[:12]}"
+        )
 
         self._signal_queue: asyncio.Queue[
             FillSignal | ResetSignal | StopSignal | RequoteSignal
@@ -441,6 +449,12 @@ class SpreadGridStrategy:
         self._ws_ob_retries: int = 0
         self._ws_account_retries: int = 0
 
+        # Pending fills buffer: FOK fills that arrived before confirm()
+        self._pending_fills: list[OrderFill] = []
+
+        # All exchange order IDs placed during this session
+        self._session_oids: set[str] = set()
+
     @property
     def _is_taker(self) -> bool:
         return self._config.spacing_bps == Decimal("-2")
@@ -450,36 +464,93 @@ class SpreadGridStrategy:
     # ------------------------------------------------------------------
 
     def _margin_used(self) -> Decimal:
-        """Total margin frozen by active orders + open position."""
-        total = _ZERO
-        for t in self._tracker.get_all_active():
-            remaining = t.qty - t.filled_qty
-            if remaining > _ZERO:
-                total += t.price * remaining / self._config.leverage
+        """Margin frozen by open position + position-increasing orders.
+
+        Position-reducing orders (exit sell when long, exit buy when short)
+        don't consume additional margin — they free it.  When flat, worst
+        case is one side fills, so we take ``max(buy_margin, sell_margin)``.
+
+        This model is self-correcting with tracker drift: even when
+        ``filled_qty`` is under-counted (WS fills delayed), the remaining
+        qty on the increasing side + position margin sums to the correct
+        total committed exposure.
+        """
+        pos = self._pnl.net_position
+
         # Position margin
-        pos = abs(self._pnl.net_position)
-        if pos > _ZERO:
+        total = _ZERO
+        abs_pos = abs(pos)
+        if abs_pos > _ZERO:
             price = (
                 self._pnl.avg_entry_price
                 if self._pnl.avg_entry_price > _ZERO
                 else self._mid_price
             )
-            total += price * pos / self._config.leverage
+            total += price * abs_pos / self._config.leverage
+
+        # Active order margin — split by side
+        buy_margin = _ZERO
+        sell_margin = _ZERO
+        for t in self._tracker.get_all_active():
+            remaining = t.qty - t.filled_qty
+            if remaining <= _ZERO:
+                continue
+            order_margin = t.price * remaining / self._config.leverage
+            if t.side == OrderSide.BUY:
+                buy_margin += order_margin
+            else:
+                sell_margin += order_margin
+
+        # Only position-increasing orders consume margin
+        if pos > _ZERO:
+            total += buy_margin      # buys increase long; sells reduce it
+        elif pos < _ZERO:
+            total += sell_margin     # sells increase short; buys reduce it
+        else:
+            total += max(buy_margin, sell_margin)  # flat: worst-case one side
+
         return total
 
-    def _can_afford_order(self, price: Decimal, qty: Decimal) -> bool:
-        """Check if a new order fits within margin budget."""
+    def _can_afford_order(
+        self, price: Decimal, qty: Decimal, side: OrderSide | None = None,
+    ) -> bool:
+        """Check if a new order fits within margin budget.
+
+        Position-reducing orders (sell when long, buy when short) are free
+        only up to the *remaining* reducible qty — i.e. position minus
+        already-pending reducing orders on that side.  Beyond that the
+        order flips position and needs margin like any increasing order.
+        """
         if price <= _ZERO or qty <= _ZERO:
             return False
+
+        net_new_qty = qty
+        if side is not None:
+            pos = self._pnl.net_position
+            if side == OrderSide.SELL and pos > _ZERO:
+                # How much of the long is already covered by pending sells?
+                pending_sells = self._tracker.pending_exposure(OrderSide.SELL)
+                reducible = max(_ZERO, pos - pending_sells)
+                net_new_qty = max(_ZERO, qty - reducible)
+            elif side == OrderSide.BUY and pos < _ZERO:
+                pending_buys = self._tracker.pending_exposure(OrderSide.BUY)
+                reducible = max(_ZERO, abs(pos) - pending_buys)
+                net_new_qty = max(_ZERO, qty - reducible)
+
+        if net_new_qty <= _ZERO:
+            return True  # fully reducing — frees margin
+
         used = self._margin_used()
-        cost = price * qty / self._config.leverage
+        cost = price * net_new_qty / self._config.leverage
         ok = used + cost <= self._config.margin_budget
         if not ok:
             logger.warning(
-                "[sg] MARGIN_BLOCK: used=$%s + new=$%s > budget=$%s",
+                "[sg] MARGIN_BLOCK: used=$%s + new=$%s > budget=$%s (side=%s pos=%s)",
                 used.quantize(Decimal("0.01")),
                 cost.quantize(Decimal("0.01")),
                 self._config.margin_budget,
+                side.value if side else "?",
+                self._pnl.net_position,
             )
         return ok
 
@@ -563,7 +634,6 @@ class SpreadGridStrategy:
             logger.warning("[sg] Could not fetch fees: %s", exc)
 
         # Cancel stale orders from a previous run of this instance
-        # (won't touch orders from other instances on the same market)
         n = await self._cancel_own_orders()
         if n:
             logger.warning("[sg:%s] Cancelled %d stale orders", self._prefix, n)
@@ -603,15 +673,11 @@ class SpreadGridStrategy:
                 f"spacing_bps ({self._config.spacing_bps}) >= reset_threshold_bps "
                 f"({self._config.reset_threshold_bps}) — grid would reset immediately"
             )
-        if self._config.max_inventory <= self._config.order_size:
-            logger.warning(
-                "[sg] max_inventory (%s) <= order_size (%s) — only one order per side possible",
-                self._config.max_inventory, self._config.order_size,
-            )
-
-        if self._mid_price > _ZERO and self._config.max_inventory > _ZERO:
+        # Estimate max loss per reset for risk warning
+        max_pos = self._config.margin_budget * self._config.leverage / self._mid_price if self._mid_price > _ZERO else _ZERO
+        if max_pos > _ZERO:
             max_loss_per_reset = (
-                self._config.max_inventory * self._mid_price
+                max_pos * self._mid_price
                 * self._config.reset_threshold_bps / _BPS
             )
             if max_loss_per_reset > _ZERO:
@@ -750,7 +816,10 @@ class SpreadGridStrategy:
                     if self._stop_event.is_set() or self._sm.is_terminal:
                         return
 
-                    # Process fills
+                    # Replay pending fills first (FOK race: fill before confirm)
+                    await self._replay_pending_fills()
+
+                    # Process new fills
                     for fill in update.fills:
                         if fill.id in self._seen_fill_ids:
                             continue
@@ -762,6 +831,13 @@ class SpreadGridStrategy:
                             fill.order_id, fill.size,
                         )
                         if tracked is None:
+                            # FOK race: fill arrived before confirm mapped exchange_id.
+                            # Buffer it — will replay on next WS update or after confirm.
+                            self._pending_fills.append(fill)
+                            logger.warning(
+                                "[sg] FILL_PENDING: order=%s not in tracker yet, buffering",
+                                fill.order_id,
+                            )
                             continue
 
                         # Update PnL
@@ -930,17 +1006,29 @@ class SpreadGridStrategy:
                 exchange_ids = {o.id for o in exchange_orders}
                 tracked_ids = self._tracker.get_all_active_ids()
 
-                # Cancel orphan orders that belong to THIS instance (by prefix)
+                # Step 7: Debug inventory log
+                if len(exchange_orders) != len(self._tracker.get_all_active()):
+                    logger.error(
+                        "[sg] INVENTORY_MISMATCH: exchange=%d tracker=%d "
+                        "exchange_oids=%s tracker_dump=[%s]",
+                        len(exchange_orders), len(self._tracker.get_all_active()),
+                        {o.id for o in exchange_orders},
+                        "; ".join(
+                            f"eid={t.exchange_order_id} st={t.status} p={t.purpose}"
+                            for t in self._tracker._orders.values()
+                        ),
+                    )
+
+                # Cancel orphan orders: on exchange but not in tracker.
+                # Bot controls the whole market — cancel anything untracked.
                 for o in exchange_orders:
                     if o.id in tracked_ids:
                         continue
-                    is_ours = o.client_order_id and o.client_order_id.startswith(self._prefix)
-                    if is_ours:
-                        logger.warning("[sg:%s] Orphan order %s, cancelling", self._prefix, o.id)
-                        try:
-                            await self._connector.cancel_order(o.id)
-                        except Exception:
-                            pass
+                    logger.warning("[sg] ORPHAN: oid=%s — cancelling", o.id)
+                    try:
+                        await self._connector.cancel_order(o.id)
+                    except Exception:
+                        pass
 
                 # Mark tracker orders as cancelled if missing from exchange
                 # Grace period: skip recently placed orders (HL REST may lag)
@@ -951,7 +1039,7 @@ class SpreadGridStrategy:
                         and tracked.exchange_order_id not in exchange_ids
                     ):
                         age = now - tracked.created_at
-                        if age < 5.0:
+                        if age < 15.0:
                             logger.warning(
                                 "[sg] RECONCILE_SKIP: id=%s age=%.1fs (too fresh)",
                                 tracked.exchange_order_id, age,
@@ -963,6 +1051,47 @@ class SpreadGridStrategy:
                             tracked.price, age,
                         )
                         self._tracker.on_cancel(tracked.exchange_order_id)
+
+                # Reconcile unknown orders — match by price+side+size
+                for tracked in self._tracker.get_all_active():
+                    if tracked.status != "unknown":
+                        continue
+                    age = now - tracked.created_at
+                    matched = False
+                    for o in exchange_orders:
+                        if (
+                            o.id not in tracked_ids
+                            and o.side == tracked.side
+                            and o.price == tracked.price
+                            and o.size == tracked.qty
+                        ):
+                            logger.warning(
+                                "[sg] RECOVER_UNKNOWN: cid=%s matched oid=%s",
+                                tracked.client_order_id, o.id,
+                            )
+                            self._tracker.confirm(tracked.client_order_id, o.id)
+                            self._session_oids.add(o.id)
+                            # Update tracked_ids so this oid isn't orphan-cancelled
+                            tracked_ids.add(o.id)
+                            matched = True
+                            break
+                    if not matched and age > 30.0:
+                        logger.warning(
+                            "[sg] EXPIRE_UNKNOWN: cid=%s age=%.1fs — not on exchange",
+                            tracked.client_order_id, age,
+                        )
+                        tracked.status = "cancelled"
+
+                # Expire stale pending orders without exchange_order_id
+                for tracked in self._tracker.get_all_active():
+                    if tracked.exchange_order_id is not None or tracked.status != "pending":
+                        continue
+                    if (now - tracked.created_at) > 30.0:
+                        logger.warning(
+                            "[sg] EXPIRE_PENDING: cid=%s age=%.1fs",
+                            tracked.client_order_id, now - tracked.created_at,
+                        )
+                        tracked.status = "cancelled"
 
                 before = len(self._tracker._orders)
                 self._tracker.clear_filled_and_cancelled()
@@ -1079,6 +1208,39 @@ class SpreadGridStrategy:
     # Order placement
     # ------------------------------------------------------------------
 
+    async def _replay_pending_fills(self) -> None:
+        """Try to match buffered fills against tracker. Called after confirm()
+        and on each WS update to resolve FOK race conditions.
+
+        Uses swap-and-clear to avoid losing fills: during ``await`` the
+        event loop may yield to ``_account_loop`` which appends new fills.
+        We capture the current list first, then merge back unmatched +
+        newly arrived fills.
+        """
+        if not self._pending_fills:
+            return
+        # Swap out — new fills during await go into the fresh list
+        to_replay = self._pending_fills
+        self._pending_fills = []
+        still_pending: list[OrderFill] = []
+        for pf in to_replay:
+            tracked = self._tracker.on_fill(pf.order_id, pf.size)
+            if tracked is None:
+                still_pending.append(pf)
+                continue
+            fee = pf.fee_paid or _ZERO
+            self._pnl.on_fill(pf.side, pf.size, pf.price, fee)
+            logger.warning(
+                "[sg] FILL (replayed): %s %s @ %s (order=%s, fee=%s, pnl=%s)",
+                pf.side.value, pf.size, pf.price,
+                pf.order_id, fee, self._pnl.session_pnl,
+            )
+            await self._signal_queue.put(
+                FillSignal(fill=pf, tracked=tracked)
+            )
+        # Merge: unmatched old + any new fills that arrived during awaits
+        self._pending_fills = still_pending + self._pending_fills
+
     async def _place_initial_grid(self) -> None:
         """Place buy + sell orders around grid center (with margin check)."""
         buy_price, sell_price = self._calculate_order_prices()
@@ -1091,13 +1253,13 @@ class SpreadGridStrategy:
             self._config.margin_budget,
         )
 
-        if buy_price and self._can_afford_order(buy_price, size):
+        if buy_price and self._can_afford_order(buy_price, size, OrderSide.BUY):
             await self._place_tracked_order(
                 OrderSide.BUY, buy_price, size, "entry",
                 taker=self._is_taker,
             )
 
-        if sell_price and self._can_afford_order(sell_price, size):
+        if sell_price and self._can_afford_order(sell_price, size, OrderSide.SELL):
             await self._place_tracked_order(
                 OrderSide.SELL, sell_price, size, "entry",
                 taker=self._is_taker,
@@ -1113,7 +1275,7 @@ class SpreadGridStrategy:
         active = self._tracker.get_all_active()
         all_orders = list(self._tracker._orders.values())
         now = time.monotonic()
-        if not hasattr(self, '_last_requote_debug') or now - self._last_requote_debug > 10.0:
+        if not hasattr(self, '_last_requote_debug') or now - self._last_requote_debug > 30.0:
             self._last_requote_debug = now
             logger.warning(
                 "[sg] REQUOTE_DEBUG: active=%d total_tracked=%d margin=$%s/$%s statuses=[%s]",
@@ -1147,8 +1309,10 @@ class SpreadGridStrategy:
                 # Missing buy — place unless same price was just rejected
                 if self._rejected_buy_price is None:
                     need_buy_action = True
-            else:
-                # Price changed — need to cancel and re-place
+            elif not self._is_taker:
+                # Price changed — need to cancel and re-place (maker only).
+                # Taker FOK orders fill instantly; if still "open" in tracker,
+                # it means WS fill hasn't arrived yet — don't cancel+replace.
                 for t in buy_entries:
                     if t.price != new_buy:
                         need_buy_action = True
@@ -1160,7 +1324,7 @@ class SpreadGridStrategy:
             if not sell_entries:
                 if self._rejected_sell_price is None:
                     need_sell_action = True
-            else:
+            elif not self._is_taker:
                 for t in sell_entries:
                     if t.price != new_sell:
                         need_sell_action = True
@@ -1169,12 +1333,16 @@ class SpreadGridStrategy:
         size = self._config.order_size
 
         # Pre-check margin: skip if no orders to cancel AND can't afford new one
-        if need_buy_action and not buy_entries and not self._can_afford_order(new_buy or _ZERO, size):
+        if need_buy_action and not buy_entries and not self._can_afford_order(new_buy or _ZERO, size, OrderSide.BUY):
             need_buy_action = False
-        if need_sell_action and not sell_entries and not self._can_afford_order(new_sell or _ZERO, size):
+        if need_sell_action and not sell_entries and not self._can_afford_order(new_sell or _ZERO, size, OrderSide.SELL):
             need_sell_action = False
 
         if not need_buy_action and not need_sell_action:
+            # Taker mode: FOK orders complete instantly but stay in tracker
+            # as filled/cancelled.  Periodically clean them up.
+            if self._is_taker and len(all_orders) > 4:
+                self._tracker.clear_filled_and_cancelled()
             return
 
         logger.warning(
@@ -1194,7 +1362,7 @@ class SpreadGridStrategy:
             for t in buy_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            if self._can_afford_order(new_buy, size):
+            if self._can_afford_order(new_buy, size, OrderSide.BUY):
                 await self._place_tracked_order(
                     OrderSide.BUY, new_buy, size, "entry",
                     taker=self._is_taker,
@@ -1204,7 +1372,7 @@ class SpreadGridStrategy:
             for t in sell_entries:
                 await self._cancel_tracked_order(t)
             self._tracker.clear_filled_and_cancelled()
-            if self._can_afford_order(new_sell, size):
+            if self._can_afford_order(new_sell, size, OrderSide.SELL):
                 await self._place_tracked_order(
                     OrderSide.SELL, new_sell, size, "entry",
                     taker=self._is_taker,
@@ -1260,58 +1428,79 @@ class SpreadGridStrategy:
 
         try:
             order = await self._connector.place_order(request)
+            if not order.id:
+                tracked.status = "unknown"
+                logger.warning("[sg] EMPTY_OID: cid=%s — leaving unknown for reconciliation", cid)
+                return tracked
             self._tracker.confirm(cid, order.id)
+            self._session_oids.add(order.id)
             self._consecutive_errors = 0
             logger.warning(
                 "[sg] ORDER: %s %s %s @ %s (id=%s, purpose=%s)",
                 side.value, qty, self._config.market, price, order.id, purpose,
             )
+            # FOK orders fill during place_order; WS fill may already be
+            # buffered in _pending_fills.  Replay now that confirm() mapped
+            # the exchange_order_id so the fill can match.
+            if taker and self._pending_fills:
+                await self._replay_pending_fills()
             return tracked
         except Exception as exc:
-            tracked.status = "cancelled"
             self._consecutive_errors += 1
             err = str(exc).lower()
-            if "post" in err and "only" in err:
-                logger.warning("[sg] PostOnly rejected: %s %s @ %s (would cross)", side.value, qty, price)
-                # Remember rejected price to avoid retrying until market moves
-                if purpose == "entry":
-                    if side == OrderSide.BUY:
-                        self._rejected_buy_price = price
-                    else:
-                        self._rejected_sell_price = price
-            elif "size" in err and ("small" in err or "minimum" in err or "below" in err):
-                logger.warning("[sg] Size rejected: %s (%s)", qty, exc)
+            is_rejection = (
+                ("post" in err and "only" in err)
+                or ("size" in err and ("small" in err or "minimum" in err or "below" in err))
+                or "orderrejected" in type(exc).__name__.lower()
+            )
+            if is_rejection:
+                tracked.status = "cancelled"
+                if "post" in err and "only" in err:
+                    logger.warning("[sg] PostOnly rejected: %s %s @ %s (would cross)", side.value, qty, price)
+                    if purpose == "entry":
+                        if side == OrderSide.BUY:
+                            self._rejected_buy_price = price
+                        else:
+                            self._rejected_sell_price = price
+                elif "size" in err:
+                    logger.warning("[sg] Size rejected: %s (%s)", qty, exc)
+                else:
+                    logger.warning("[sg] Order rejected: %s", exc)
             else:
-                logger.warning("[sg] Order error: %s", exc)
+                tracked.status = "unknown"
+                logger.warning("[sg] PLACE_UNKNOWN: cid=%s err=%s — leaving for reconciliation", cid, exc)
             return None
 
     async def _cancel_tracked_order(self, tracked: TrackedOrder) -> None:
         if not tracked.exchange_order_id:
             return
+        cancel_confirmed = False
         try:
             await self._connector.cancel_order(tracked.exchange_order_id)
+            cancel_confirmed = True
             logger.warning(
                 "[sg] Cancel OK: id=%s side=%s price=%s purpose=%s",
                 tracked.exchange_order_id, tracked.side.value, tracked.price, tracked.purpose,
             )
         except Exception as exc:
-            # Order may already be filled or cancelled
             err = str(exc).lower()
-            if "not found" not in err and "already" not in err:
-                logger.warning(
-                    "[sg] Cancel FAILED: id=%s side=%s price=%s purpose=%s err=%s",
-                    tracked.exchange_order_id, tracked.side.value, tracked.price,
-                    tracked.purpose, exc,
-                )
-            else:
+            if "not found" in err or "already" in err:
+                cancel_confirmed = True
                 logger.warning(
                     "[sg] Cancel benign error: id=%s err=%s",
                     tracked.exchange_order_id, exc,
                 )
-        self._tracker.on_cancel(tracked.exchange_order_id)
+            else:
+                logger.warning(
+                    "[sg] CANCEL_AMBIGUOUS: id=%s side=%s price=%s purpose=%s err=%s — NOT marking cancelled",
+                    tracked.exchange_order_id, tracked.side.value, tracked.price,
+                    tracked.purpose, exc,
+                )
+        if cancel_confirmed:
+            self._tracker.on_cancel(tracked.exchange_order_id)
 
     async def _cancel_own_orders(self) -> int:
-        """Cancel only orders belonging to this instance (by client_order_id prefix).
+        """Cancel ALL orders on the market (bot controls it exclusively).
 
         Uses batch_cancel for efficiency (single API call).
         Returns the number of orders cancelled.
@@ -1324,17 +1513,10 @@ class SpreadGridStrategy:
             logger.warning("[sg:%s] get_open_orders failed: %s", self._prefix, exc)
             return 0
 
-        tracked_ids = self._tracker.get_all_active_ids()
-        our_orders = [
-            o for o in exchange_orders
-            if (o.client_order_id and o.client_order_id.startswith(self._prefix))
-            or o.id in tracked_ids
-        ]
-
-        if not our_orders:
+        if not exchange_orders:
             return 0
 
-        order_ids = [o.id for o in our_orders]
+        order_ids = [o.id for o in exchange_orders]
         try:
             await self._connector.batch_cancel(order_ids)
             logger.warning(
@@ -1347,15 +1529,15 @@ class SpreadGridStrategy:
                 "[sg:%s] _cancel_own batch FAILED: %s, falling back to individual",
                 self._prefix, exc,
             )
-            for o in our_orders:
+            for o in exchange_orders:
                 try:
                     await self._connector.cancel_order(o.id)
                 except Exception:
                     pass
 
-        for o in our_orders:
+        for o in exchange_orders:
             self._tracker.on_cancel(o.id)
-        return len(our_orders)
+        return len(exchange_orders)
 
     # ------------------------------------------------------------------
     # Fill handling — ping-pong logic
@@ -1371,6 +1553,15 @@ class SpreadGridStrategy:
             await self._signal_queue.put(StopSignal())
             return
 
+        # Taker mode: FOK fills arrive as many partials (e.g. 18×0.004 for
+        # a 0.072 order).  Wait until the tracker marks the order fully
+        # filled, then place ONE counter for the full qty.
+        if self._is_taker and tracked.status != "filled":
+            return
+
+        # Counter-order qty: full order size in taker, individual fill in maker
+        counter_qty = tracked.qty if self._is_taker else fill.size
+
         # Counter-order pricing
         if self._is_taker:
             # Taker: hit opposing BBO immediately
@@ -1381,16 +1572,17 @@ class SpreadGridStrategy:
                 counter_price = self._best_ask
                 counter_side = OrderSide.BUY
         else:
-            # Maker: place 1 tick from fill price
+            # Maker: place N ticks from fill price
+            exit_offset = self._tick_size * self._config.exit_offset_ticks
             if fill.side == OrderSide.BUY:
-                counter_price = fill.price + self._tick_size
+                counter_price = fill.price + exit_offset
                 counter_side = OrderSide.SELL
             else:
-                counter_price = fill.price - self._tick_size
+                counter_price = fill.price - exit_offset
                 counter_side = OrderSide.BUY
 
         # Margin check — can we afford the counter order?
-        if not self._can_afford_order(counter_price, fill.size):
+        if not self._can_afford_order(counter_price, counter_qty, counter_side):
             if self._config.chase_on_fill:
                 await self._chase_exits(counter_side)
             return
@@ -1411,30 +1603,35 @@ class SpreadGridStrategy:
                 )
                 return
 
-        # If there's already an exit at the same price+side, amend its size
-        # instead of placing a duplicate (happens on partial fills).
-        existing_exit = self._find_active_exit(counter_side, counter_price)
-        if existing_exit and existing_exit.exchange_order_id:
-            new_size = (existing_exit.qty - existing_exit.filled_qty) + fill.size
-            try:
-                await self._connector.amend_order(
-                    existing_exit.exchange_order_id,
-                    OrderAmend(size=new_size),
-                )
-                existing_exit.qty = existing_exit.filled_qty + new_size
-                logger.warning(
-                    "[sg] AMEND exit: id=%s price=%s size %s -> %s",
-                    existing_exit.exchange_order_id, counter_price,
-                    existing_exit.qty - fill.size, existing_exit.qty,
-                )
-                return
-            except Exception as exc:
-                logger.warning(
-                    "[sg] Amend failed, placing new exit: %s", exc,
-                )
+        # In taker mode (FOK), exits fill instantly — nothing on book to amend.
+        # In maker mode, try to amend existing exit at same price to avoid duplicates.
+        if not self._is_taker:
+            existing_exit = self._find_active_exit(counter_side, counter_price)
+            if existing_exit and existing_exit.exchange_order_id:
+                new_size = (existing_exit.qty - existing_exit.filled_qty) + counter_qty
+                try:
+                    await self._connector.amend_order(
+                        existing_exit.exchange_order_id,
+                        OrderAmend(size=new_size),
+                    )
+                    existing_exit.qty = existing_exit.filled_qty + new_size
+                    logger.warning(
+                        "[sg] AMEND exit: id=%s price=%s size %s -> %s",
+                        existing_exit.exchange_order_id, counter_price,
+                        existing_exit.qty - counter_qty, existing_exit.qty,
+                    )
+                    return
+                except Exception as exc:
+                    # Order gone from exchange — clean up tracker
+                    err = str(exc).lower()
+                    if "not found" in err:
+                        self._tracker.on_cancel(existing_exit.exchange_order_id)
+                    logger.warning(
+                        "[sg] Amend failed, placing new exit: %s", exc,
+                    )
 
         await self._place_tracked_order(
-            counter_side, counter_price, fill.size, "exit",
+            counter_side, counter_price, counter_qty, "exit",
             taker=self._is_taker,
         )
 
@@ -1579,6 +1776,20 @@ class SpreadGridStrategy:
         self, position: Decimal, max_retries: int = 3,
     ) -> None:
         """Close open position via market or aggressive limit order."""
+        # Always fetch real position from exchange — tracker may have drifted
+        try:
+            positions = await self._connector.get_positions()
+            real_pos = _signed_position(positions, self._config.market)
+            if real_pos != position:
+                logger.warning(
+                    "[sg] UNWIND_DRIFT: tracker=%s real=%s — using real",
+                    position, real_pos,
+                )
+            position = real_pos
+            self._pnl.net_position = real_pos
+        except Exception as exc:
+            logger.warning("[sg] UNWIND: could not fetch real position: %s — using tracker", exc)
+
         if abs(position) <= _ZERO:
             return
 
@@ -1658,7 +1869,22 @@ class SpreadGridStrategy:
                 )
 
             except Exception as exc:
+                err = str(exc).lower()
                 logger.warning("[sg] Unwind attempt %d error: %s", attempt + 1, exc)
+                # Position gone or direction wrong — re-check from exchange
+                if "increasesposition" in err or "no open position" in err:
+                    try:
+                        positions = await self._connector.get_positions()
+                        real_pos = _signed_position(positions, self._config.market)
+                        self._pnl.net_position = real_pos
+                        if abs(real_pos) <= self._min_order_size:
+                            logger.warning("[sg] Unwind: no real position, done")
+                            return
+                        close_size = _round_down_to_lot(abs(real_pos), self._lot_size)
+                        close_side = OrderSide.SELL if real_pos > _ZERO else OrderSide.BUY
+                        logger.warning("[sg] Unwind: re-fetched real_pos=%s, retrying", real_pos)
+                    except Exception as pos_exc:
+                        logger.warning("[sg] Unwind: could not re-fetch position: %s", pos_exc)
                 if attempt < max_retries - 1:
                     await asyncio.sleep(1.0)
 
