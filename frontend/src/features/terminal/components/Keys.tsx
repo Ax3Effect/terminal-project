@@ -33,7 +33,7 @@ interface ExchangeCredential {
     validation_status?: string | null;
     validation_error?: string | null;
     created_at: string;
-    balance?: number;
+    balance?: number | string | null;
 }
 
 interface ExchangeInfo {
@@ -70,6 +70,17 @@ const parseEtherealWalletExport = (value: string): ParsedEtherealWallet | null =
         privateKey: privateKeyMatch[1].trim(),
         address: addressMatch[1].trim(),
     };
+};
+
+const toFiniteBalance = (value: number | string | null | undefined): number | null => {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === 'string') {
+        const parsed = Number(value.replace(/[$,]/g, ''));
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
 };
 
 const Keys = () => {
@@ -335,15 +346,16 @@ const Keys = () => {
 
     const getCredentialsCount = (slug: string): number => groupedCredentials[slug]?.length || 0;
 
-    const formatBalance = (balance?: number | null) => {
-        if (balance == null) return '—';
-        return `$${balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const formatBalance = (balance?: number | string | null) => {
+        const parsed = toFiniteBalance(balance);
+        if (parsed === null) return '—';
+        return `$${parsed.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
 
     const getTotalBalance = (creds: ExchangeCredential[]) => {
         const known = creds
-            .map((c) => c.balance)
-            .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+            .map((c) => toFiniteBalance(c.balance))
+            .filter((value): value is number => value !== null);
         if (!known.length) return undefined;
         return known.reduce((sum, value) => sum + value, 0);
     };
