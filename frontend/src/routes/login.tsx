@@ -6,14 +6,20 @@ import {
 import { useEffect } from "react"
 import { useLogin } from "@privy-io/react-auth"
 import { AuthLayout } from "@/components/Common/AuthLayout"
+import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
-import useAuth, { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, {
+  clearGuestMode,
+  isGuestMode,
+  isLoggedIn,
+  setGuestMode,
+} from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 
 export const Route = createFileRoute("/login")({
   component: Login,
   beforeLoad: async () => {
-    if (await isLoggedIn()) {
+    if ((await isLoggedIn()) || isGuestMode()) {
       throw redirect({
         to: "/",
       })
@@ -34,6 +40,7 @@ function Login() {
   const { ready, authenticated } = useAuth()
   const { login } = useLogin({
     onComplete: () => {
+      clearGuestMode()
       navigate({ to: "/" })
     },
     onError: (error) => {
@@ -52,6 +59,18 @@ function Login() {
   }, [ready, authenticated, navigate])
 
   const disableLogin = !ready || authenticated
+  const disableGuest = authenticated
+
+  const handleGuestMode = () => {
+    setGuestMode(true)
+    navigate({
+      to: "/trade/$exchange/$pair",
+      params: {
+        exchange: "extended",
+        pair: "BTC-USD",
+      },
+    })
+  }
 
   return (
     <AuthLayout>
@@ -71,6 +90,10 @@ function Login() {
         >
           Continue with Privy
         </LoadingButton>
+
+        <Button type="button" variant="outline" onClick={handleGuestMode} disabled={disableGuest}>
+          Continue as Guest
+        </Button>
       </div>
     </AuthLayout>
   )

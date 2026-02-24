@@ -7,6 +7,7 @@ interface HeaderProps {
     activeTab: string;
     onLogout: () => void;
     userLabel?: string;
+    isGuest?: boolean;
 }
 
 // Execution submenu items
@@ -27,9 +28,12 @@ const TAB_PATHS: Record<string, string> = {
     keys: '/keys',
 };
 
-const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => {
+const Header = ({ activeTab, onLogout, userLabel: _userLabel, isGuest = false }: HeaderProps) => {
     const [showExecutionDropdown, setShowExecutionDropdown] = useState(false);
     const executionDropdownRef = useRef<HTMLDivElement>(null);
+    const visibleNavItems = isGuest
+        ? NAV_ITEMS.filter((item) => item.id === 'trade' || item.id === 'funding')
+        : NAV_ITEMS;
 
     // Close dropdown when clicking outside
     useEffect(() => {
@@ -55,7 +59,7 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
 
             {/* Center: Navigation */}
             <nav className="absolute left-1/2 -translate-x-1/2 flex items-end h-full">
-                {NAV_ITEMS.map((item) => {
+                {visibleNavItems.map((item) => {
                     // Special handling for Execution tab with dropdown
                     if (item.id === 'factory') {
                         return (
@@ -109,26 +113,30 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel }: HeaderProps) => 
                 })}
 
                 {/* Keys - Simple nav item */}
-                <Link
-                    to={TAB_PATHS.keys}
-                    className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === 'keys'
-                        ? 'text-foreground border-text-muted'
-                        : 'text-muted-foreground border-transparent hover:text-foreground'
-                        }`}
-                >
-                    Keys
-                </Link>
+                {!isGuest && (
+                    <Link
+                        to={TAB_PATHS.keys}
+                        className={`px-4 h-full flex items-center text-xs font-medium tracking-wide transition-colors border-b-2 ${activeTab === 'keys'
+                            ? 'text-foreground border-text-muted'
+                            : 'text-muted-foreground border-transparent hover:text-foreground'
+                            }`}
+                    >
+                        Keys
+                    </Link>
+                )}
             </nav>
 
             {/* Right: User & Disconnect */}
             <div className="flex items-center gap-4">
-                
+                {isGuest && (
+                    <span className="text-2xs text-muted-foreground">GUEST MODE</span>
+                )}
 
                 <button
                     onClick={onLogout}
                     className="group flex items-center gap-2 rounded-xl text-2xs text-muted-foreground hover:text-white transition-colors px-3 py-1.5 bg-input hover:bg-white/10"
                 >
-                    <span>DISCONNECT</span>
+                    <span>{isGuest ? 'EXIT GUEST' : 'DISCONNECT'}</span>
                 </button>
             </div>
         </header>

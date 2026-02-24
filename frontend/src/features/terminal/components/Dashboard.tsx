@@ -40,6 +40,7 @@ import Keys from './Keys';
 import { Strategy, ExchangeAccount } from '../types/types';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 import { fetchWithAuth } from '../utils/requestWithAuth';
+import { isGuestMode } from '@/hooks/useAuth';
 
 interface ExchangeCredential {
     id: string;
@@ -70,6 +71,8 @@ const toNumber = (value: string | number | null | undefined): number => {
 const normalizeMarket = (market: string) =>
     market.replace(/\//g, '-').replace(/_+/g, '-').replace(/-?PERP/gi, '').trim();
 
+const GUEST_ALLOWED_TABS = new Set(['trade', 'funding']);
+
 interface DashboardProps {
     onLogout: () => void;
     userLabel?: string;
@@ -79,8 +82,10 @@ interface DashboardProps {
 }
 
 const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, routePair }: DashboardProps) => {
+    const isGuest = isGuestMode();
+    const effectiveActiveTab = isGuest && !GUEST_ALLOWED_TABS.has(activeTab) ? 'trade' : activeTab;
     const { configs: exchangeConfigs, resolveExchangeSlug } = useExchangeConfigs();
-    const { exchangeAccounts, activePositions, strategies } = useTerminalData();
+    const { exchangeAccounts, activePositions, strategies } = useTerminalData({ enabled: !isGuest });
     const preferredExchangeSlug = useMemo(() => {
         const byPriority = [...exchangeConfigs].sort(
             (a, b) => a.routing.landing_priority - b.routing.landing_priority,
@@ -275,17 +280,18 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
     };
 
     const renderContent = () => {
-        switch (activeTab) {
+        switch (effectiveActiveTab) {
             case 'trade':
                 return (
                     <TradeDashboard
                         exchangeAccounts={exchangeAccounts}
                         routeExchangeId={routeExchangeId}
                         routePair={routePair}
+                        isGuest={isGuest}
                     />
                 );
             case 'funding':
-                return <Funding />;
+                return <Funding isGuest={isGuest} />;
             case 'hedged-mm':
                 return <HedgedMM exchangeAccounts={exchangeAccounts} />;
             case 'funding-arb':
@@ -372,7 +378,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
 
     // Determine container classes based on active tab
     const getContainerClasses = () => {
-        switch (activeTab) {
+        switch (effectiveActiveTab) {
             case 'trade':
             case 'portfolio':
             case 'funding':
@@ -391,9 +397,10 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         <div className="h-screen bg-card text-white   flex flex-col overflow-hidden">
             {/* Header with Nav and Logo */}
             <Header
-                activeTab={activeTab}
+                activeTab={effectiveActiveTab}
                 onLogout={onLogout}
                 userLabel={userLabel}
+                isGuest={isGuest}
             />
 
             {/* Main Content Area */}

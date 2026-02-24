@@ -43,6 +43,7 @@ interface TradeOrderbookProps {
     activeTicker: { pair?: string | null };
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
+    isGuest?: boolean;
 }
 
 interface OrderbookLevel {
@@ -57,7 +58,7 @@ interface TradeItem {
     time: string;
 }
 
-const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices }: TradeOrderbookProps) => {
+const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices, isGuest = false }: TradeOrderbookProps) => {
     const [prefs] = useState(loadObPrefs);
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>(prefs.activeTab);
     const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>(prefs.viewMode);
@@ -70,6 +71,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
     const [showTotalBg, setShowTotalBg] = useState(prefs.showTotalBg);
     const [updateInterval, setUpdateInterval] = useState(prefs.updateInterval);
     const [isGearOpen, setIsGearOpen] = useState(false);
+    const lastRealtimeUpdateRef = useRef(0);
 
     // Persist preferences on change
     useEffect(() => {
@@ -150,6 +152,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
 
         // Reset data on switch
         setOrderbookData(null);
+        lastRealtimeUpdateRef.current = 0;
         autoPrecisionRef.current = true;
         setPrecision(null);
 
@@ -176,6 +179,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                 size: Number(ask.size),
             }));
             const parsed = { bids, asks };
+            lastRealtimeUpdateRef.current = Date.now();
 
             const interval = updateIntervalRef.current;
             if (interval <= 0) {
@@ -196,7 +200,57 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             ExtendedDatafeed.unsubscribe(exchange, subId);
             if (timer) clearTimeout(timer);
         };
-    }, [activeExchange.id, symbol]);
+    }, [activeExchange.id, symbol, isGuest]);
+
+    useEffect(() => {
+        let active = true;
+        let intervalId: ReturnType<typeof setInterval> | null = null;
+        const exchange = activeExchange.id;
+
+        const loadOrderbook = async () => {
+            try {
+                const path = `/api/v1/exchanges/${exchange}/markets/${symbol}/orderbook?depth=50&_t=${Date.now()}`;
+                const payload = await fetchWithAuth<{
+                    bids?: Array<{ price?: number | string; size?: number | string }>;
+                    asks?: Array<{ price?: number | string; size?: number | string }>;
+                }>(path, { cache: 'no-store' });
+
+                if (!active) return;
+                const bids = (payload.bids || [])
+                    .map((bid) => ({
+                        price: Number(bid.price ?? 0),
+                        size: Number(bid.size ?? 0),
+                    }))
+                    .filter((level) => Number.isFinite(level.price) && Number.isFinite(level.size));
+                const asks = (payload.asks || [])
+                    .map((ask) => ({
+                        price: Number(ask.price ?? 0),
+                        size: Number(ask.size ?? 0),
+                    }))
+                    .filter((level) => Number.isFinite(level.price) && Number.isFinite(level.size));
+                if (!bids.length && !asks.length) return;
+                setOrderbookData({ bids, asks });
+            } catch {
+                // Keep last book snapshot.
+            }
+        };
+
+        const shouldFallback = () =>
+            Date.now() - lastRealtimeUpdateRef.current > 3_000;
+
+        const tick = () => {
+            if (!shouldFallback()) return;
+            void loadOrderbook();
+        };
+
+        void loadOrderbook();
+        intervalId = setInterval(tick, 1_250);
+
+        return () => {
+            active = false;
+            if (intervalId) clearInterval(intervalId);
+        };
+    }, [activeExchange.id, symbol, isGuest]);
 
     useEffect(() => {
         // Only poll trades when TRADES tab is active

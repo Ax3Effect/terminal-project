@@ -150,6 +150,7 @@ interface TradeBottomPanelProps {
     arbitrageExchanges?: ExchangeAccount[];
     arbColors?: { colorA: string; colorB: string };
     arbSecondCredentialId?: string | null;
+    readOnly?: boolean;
 }
 
 interface SnapshotBalance {
@@ -248,6 +249,7 @@ const TradeBottomPanel = ({
     arbitrageExchanges = [],
     arbColors,
     arbSecondCredentialId: arbSecondCredentialIdProp,
+    readOnly = false,
 }: TradeBottomPanelProps) => {
     const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const activeExchangeDataProfile = getDataProfile(activeExchange.id);
@@ -473,7 +475,7 @@ const TradeBottomPanel = ({
             }
             return data;
         },
-        enabled: Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId),
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -492,7 +494,7 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId),
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -506,7 +508,7 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/trades${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId),
         staleTime: 10_000,
         refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
     });
@@ -517,9 +519,9 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/strategies/summary${credentialId ? `?credential_id=${credentialId}` : ''}`,
             ),
-        enabled: true,
-        staleTime: 5_000,
-        refetchInterval: 10_000,
+        enabled: !readOnly && Boolean(credentialId),
+        staleTime: 15_000,
+        refetchInterval: 30_000,
     });
 
     // Refetch strategies after successful deploy
@@ -549,7 +551,7 @@ const TradeBottomPanel = ({
         queryKey: ['terminal', 'credentials'],
         queryFn: () => fetchWithAuth('/api/v1/keys'),
         staleTime: 30_000,
-        enabled: Boolean(arbSecondExchange),
+        enabled: !readOnly && Boolean(arbSecondExchange),
     });
 
     const arbSecondCredentialId = useMemo(() => {
@@ -570,7 +572,7 @@ const TradeBottomPanel = ({
             }
             return data;
         },
-        enabled: Boolean(arbSecondCredentialId),
+        enabled: !readOnly && Boolean(arbSecondCredentialId),
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws
@@ -584,7 +586,7 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${arbSecondCredentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: Boolean(arbSecondCredentialId),
+        enabled: !readOnly && Boolean(arbSecondCredentialId),
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws

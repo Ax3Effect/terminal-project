@@ -77,22 +77,29 @@ const normalizeStrategies = (items: unknown): Strategy[] => {
   });
 };
 
-export const useTerminalData = () => {
+interface UseTerminalDataOptions {
+  enabled?: boolean;
+}
+
+export const useTerminalData = ({ enabled = true }: UseTerminalDataOptions = {}) => {
   const accountsQuery = useQuery<ExchangeAccount[], Error>({
     queryKey: ["terminal", "exchange-accounts"],
     queryFn: () => fetchWithAuth("/api/v1/exchanges/linked"),
+    enabled,
     staleTime: 30_000,
   });
 
   const positionsQuery = useQuery<ActivePosition[], Error>({
     queryKey: ["terminal", "active-positions"],
     queryFn: () => fetchWithAuth("/api/v1/positions/active"),
+    enabled,
     staleTime: 15_000,
   });
 
   const strategiesQuery = useQuery<Strategy[], Error>({
     queryKey: ["terminal", "strategy-templates"],
     queryFn: () => fetchWithAuth("/api/v1/strategy-templates"),
+    enabled,
     staleTime: 60_000,
   });
 

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-import re
-from typing import Any, List, Tuple
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from x10.perpetual.candles import CandleModel
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/extended", tags=["extended"])
 
 _MARKETS_CACHE_TTL = timedelta(seconds=60)
 _MARKET_STATS_CACHE_TTL = timedelta(seconds=15)
-_MARKETS_CACHE: dict[Tuple[str, ...] | None, tuple[datetime, dict[str, Any]]] = {}
+_MARKETS_CACHE: dict[tuple[str, ...] | None, tuple[datetime, dict[str, Any]]] = {}
 _MARKET_STATS_CACHE: dict[str, tuple[datetime, dict[str, Any]]] = {}
 
 # Global module instance for connection reuse
@@ -92,6 +92,16 @@ async def get_market_stats(market: str) -> dict[str, Any]:
         _raise_upstream_error(exc)
 
 
+@router.get("/info/markets/{market}/orderbook")
+async def get_market_orderbook(market: str) -> dict[str, Any]:
+    try:
+        async with _markets_module() as module:
+            response = await module.get_orderbook_snapshot(market_name=market)
+        return response.model_dump(mode="json", by_alias=True)
+    except Exception as exc:  # pragma: no cover - upstream errors
+        _raise_upstream_error(exc)
+
+
 @router.get("/info/candles/{market}/trades")
 async def get_trade_candles(
     market: str,
@@ -115,7 +125,7 @@ async def get_trade_candles(
                 },
             )
             response = await send_get_request(
-                await module.get_session(), url, List[CandleModel]
+                await module.get_session(), url, list[CandleModel]
             )
         return response.model_dump(mode="json", by_alias=True)
     except Exception as exc:  # pragma: no cover - upstream errors

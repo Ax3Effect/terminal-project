@@ -86,7 +86,11 @@ const deriveOpportunity = (
 
 // ── Main Component ──
 
-const Funding = () => {
+interface FundingProps {
+    isGuest?: boolean;
+}
+
+const Funding = ({ isGuest = false }: FundingProps) => {
     // Funding data
     const { rows, exchanges, avgApr, isLoading, isFetching, error, refetch } = useFundingData();
 
@@ -96,6 +100,7 @@ const Funding = () => {
         queryFn: () => fetchWithAuth('/api/v1/exchanges/linked'),
         staleTime: 30_000,
         retry: false,
+        enabled: !isGuest,
     });
 
     // Compute which funding slugs are "connected" (have API keys)

@@ -26,7 +26,11 @@ const readJson = <T,>(key: string, fallback: T): T => {
     return fallback;
 };
 
-export function useTerminalTabs() {
+interface UseTerminalTabsOptions {
+    disableCredentialsQuery?: boolean;
+}
+
+export function useTerminalTabs({ disableCredentialsQuery = false }: UseTerminalTabsOptions = {}) {
     const { configs, isFetched: exchangeConfigsLoaded } = useExchangeConfigs();
     const exchangeNameBySlug = useMemo(() => {
         const map = new Map<string, string>();
@@ -102,10 +106,11 @@ export function useTerminalTabs() {
         queryKey: ['terminal', 'credentials'],
         queryFn: () => fetchWithAuth('/api/v1/keys'),
         staleTime: 30_000,
+        enabled: !disableCredentialsQuery,
     });
 
-    const allCredentials = credentialsQuery.data ?? [];
-    const credentialsLoading = credentialsQuery.isLoading;
+    const allCredentials = disableCredentialsQuery ? [] : (credentialsQuery.data ?? []);
+    const credentialsLoading = disableCredentialsQuery ? false : credentialsQuery.isLoading;
 
     // Active tab derived
     const activeTab = useMemo(

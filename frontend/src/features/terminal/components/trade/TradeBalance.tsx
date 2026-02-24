@@ -9,6 +9,7 @@ interface TradeBalanceProps {
     selectedCredentialId?: string | null;
     onCredentialChange?: (credentialId: string | null) => void;
     streamConnected?: boolean;
+    readOnly?: boolean;
 }
 
 interface ExchangeCredential {
@@ -49,6 +50,7 @@ const TradeBalance = ({
     selectedCredentialId,
     onCredentialChange,
     streamConnected = false,
+    readOnly = false,
 }: TradeBalanceProps) => {
     const { getDataProfile } = useExchangeConfigs();
     const exchangeDataProfile = getDataProfile(activeExchange.id);
@@ -64,17 +66,19 @@ const TradeBalance = ({
         queryKey: ['terminal', 'credentials'],
         queryFn: () => fetchWithAuth('/api/v1/keys'),
         staleTime: 30_000,
+        enabled: !readOnly,
     });
 
     const exchangeCredentials = useMemo(
         () =>
-            (credentialsQuery.data || []).filter(
+            ((readOnly ? [] : credentialsQuery.data) || []).filter(
                 (cred) => cred.exchange_slug === activeExchange.id,
             ),
-        [credentialsQuery.data, activeExchange.id],
+        [credentialsQuery.data, activeExchange.id, readOnly],
     );
 
     useEffect(() => {
+        if (readOnly) return;
         // Avoid clearing the selected credential while credentials are still loading/refetching,
         // which can cause downstream queries (positions, orderbook subs) to briefly reset to empty.
         if (!credentialsQuery.isSuccess) return;
@@ -100,7 +104,7 @@ const TradeBalance = ({
             if (debugEthereal) console.log(`[TradeBalance] credentialId invalid; switching to ${exchangeCredentials[0].id}`);
             setCredentialId(exchangeCredentials[0].id);
         }
-    }, [credentialsQuery.isSuccess, exchangeCredentials, credentialId, setCredentialId]);
+    }, [credentialsQuery.isSuccess, exchangeCredentials, credentialId, setCredentialId, readOnly]);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', credentialId],
@@ -116,7 +120,7 @@ const TradeBalance = ({
             }
             return data;
         },
-        enabled: Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId),
         staleTime: 10_000,
         refetchInterval:
             exchangeDataProfile.disable_trading_ws
@@ -180,20 +184,25 @@ const TradeBalance = ({
         return 'text-short';
     };
 
-    const accountPrefix =
-        activeExchange.name
+    const accountPrefix = readOnly
+        ? 'GST'
+        : activeExchange.name
             .replace(/[^A-Za-z]/g, '')
             .slice(0, 3)
             .toUpperCase() || 'ACC';
     const selectedCredential = exchangeCredentials.find(
         (cred) => cred.id === credentialId,
     );
-    const selectedLabel =
-        selectedCredential?.label ||
+    const selectedLabel = readOnly
+        ? 'Guest'
+        : selectedCredential?.label ||
         selectedCredential?.api_key_hint ||
         (exchangeCredentials.length ? 'API Key' : 'No API Key');
 
     const statusMessage = (() => {
+        if (readOnly) {
+            return 'Guest mode: account-linked balances and PnL are hidden.';
+        }
         if (!exchangeCredentials.length) {
             return 'No API keys connected for this exchange.';
         }

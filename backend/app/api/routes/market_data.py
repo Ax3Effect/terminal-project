@@ -18,6 +18,7 @@ from app.streaming.market_data import (
 router = APIRouter(prefix="/ws", tags=["ws"])
 
 DEFAULT_CHANNELS = ("ticker", "top_of_book")
+GUEST_MARKET_DATA_TOKEN = "guest"
 
 
 def _extract_token(websocket: WebSocket) -> str | None:
@@ -36,6 +37,10 @@ async def _authenticate_user(token: str) -> None:
             deps.get_current_user(session, token)
 
     await run_in_threadpool(_sync_auth)
+
+
+def _is_guest_market_data_token(token: str) -> bool:
+    return token == GUEST_MARKET_DATA_TOKEN
 
 
 def _parse_depth(value: Any) -> int:
@@ -130,11 +135,12 @@ async def market_data_ws(websocket: WebSocket) -> None:
     if not token:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
-    try:
-        await _authenticate_user(token)
-    except Exception:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
+    if not _is_guest_market_data_token(token):
+        try:
+            await _authenticate_user(token)
+        except Exception:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
 
     try:
         while True:

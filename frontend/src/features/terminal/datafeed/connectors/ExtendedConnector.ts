@@ -17,6 +17,32 @@ interface BackendMarketsResponse {
   items?: BackendMarket[];
 }
 
+interface CanonicalOrderbookLevel {
+  price?: string | number;
+  size?: string | number;
+}
+
+interface CanonicalOrderbookResponse {
+  bids?: CanonicalOrderbookLevel[];
+  asks?: CanonicalOrderbookLevel[];
+  timestamp?: string | number;
+}
+
+interface LegacyOrderbookLevel {
+  price?: string | number;
+  qty?: string | number;
+}
+
+interface LegacyOrderbookResponse {
+  status?: string;
+  ts?: string | number;
+  data?: {
+    bid?: LegacyOrderbookLevel[];
+    ask?: LegacyOrderbookLevel[];
+    ts?: string | number;
+  };
+}
+
 const tickSizeToPrecision = (tick: string | number | undefined): number => {
   if (tick === undefined) return 2;
   const text = String(tick);
@@ -24,6 +50,24 @@ const tickSizeToPrecision = (tick: string | number | undefined): number => {
   if (dot < 0) return 0;
   return Math.max(0, text.length - dot - 1);
 };
+
+const toOrderbookLevel = (
+  level: CanonicalOrderbookLevel,
+) => ({
+  price: parseFloat(String(level.price ?? 0)),
+  size: parseFloat(String(level.size ?? 0)),
+});
+
+const toLegacyOrderbookLevel = (
+  level: LegacyOrderbookLevel,
+) => ({
+  price: parseFloat(String(level.price ?? 0)),
+  size: parseFloat(String(level.qty ?? 0)),
+});
+
+const isLegacyOrderbookResponse = (
+  payload: CanonicalOrderbookResponse | LegacyOrderbookResponse,
+): payload is LegacyOrderbookResponse => "data" in payload;
 
 export class ExtendedConnector extends BaseExchange {
   private static readonly sharedMarketDataSocket = new BackendMarketDataSocket(
@@ -175,28 +219,31 @@ export class ExtendedConnector extends BaseExchange {
   }
 
   async getOrderbook(symbol: string): Promise<Orderbook> {
-    const url = `${this.config.apiUrl}/info/markets/${symbol}/orderbook`;
+    const encodedSymbol = encodeURIComponent(symbol);
+    const url = `${EXTENDED_BACKEND_BASE}/markets/${encodedSymbol}/orderbook?depth=50`;
     try {
-      const res = await this.fetchJson<any>(url);
-      const status = String(res.status || "").toLowerCase();
-      if (status !== "ok" || !res.data) {
-        throw new Error("Invalid orderbook response");
+      const res = await this.fetchJson<CanonicalOrderbookResponse | LegacyOrderbookResponse>(url);
+      if (isLegacyOrderbookResponse(res)) {
+        const legacyStatus = String(res.status || "").toLowerCase();
+        if (legacyStatus !== "ok" || !res.data) {
+          throw new Error("Invalid orderbook response");
+        }
+        const data = res.data;
+        const timestamp = Number(res.ts || data.ts || Date.now());
+        return {
+          symbol,
+          timestamp,
+          asks: (data.ask || []).map((ask) => toLegacyOrderbookLevel(ask)),
+          bids: (data.bid || []).map((bid) => toLegacyOrderbookLevel(bid)),
+        };
       }
 
-      const data = res.data;
-      const timestamp = res.ts || data.ts || Date.now();
-
+      const canonical = res as CanonicalOrderbookResponse;
       return {
         symbol,
-        timestamp,
-        asks: data.ask.map((a: any) => ({
-          price: parseFloat(a.price),
-          size: parseFloat(a.qty),
-        })),
-        bids: data.bid.map((b: any) => ({
-          price: parseFloat(b.price),
-          size: parseFloat(b.qty),
-        })),
+        timestamp: Number(canonical.timestamp || Date.now()),
+        asks: (canonical.asks || []).map((ask) => toOrderbookLevel(ask)),
+        bids: (canonical.bids || []).map((bid) => toOrderbookLevel(bid)),
       };
     } catch (error) {
       console.error(`[${this.name}] Error getting orderbook:`, error);

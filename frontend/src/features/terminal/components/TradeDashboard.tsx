@@ -23,11 +23,13 @@ import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
 import { useTerminalTabs } from '../hooks/useTerminalTabs';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
+import { clearGuestMode } from '@/hooks/useAuth';
 
 interface TradeDashboardProps {
     exchangeAccounts: ExchangeAccount[];
     routeExchangeId?: string;
     routePair?: string;
+    isGuest?: boolean;
 }
 
 const normalizeTicker = (ticker: TickerRow | null | undefined): TickerRow | null => {
@@ -111,7 +113,7 @@ export { ARB_COLOR_PRESETS };
 
 const ARB_COLORS_KEY = 'cent_arb_colors';
 
-const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeDashboardProps) => {
+const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest = false }: TradeDashboardProps) => {
     const { getConfig, configs: exchangeConfigs } = useExchangeConfigs();
     const navigate = useNavigate();
     const location = useLocation();
@@ -161,7 +163,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     if (savedArbIdsRef.current && arbitrageExchanges.length >= 2) {
         savedArbIdsRef.current = null;
     }
-    const arbPendingRestore = arbitrageMode && savedArbIdsRef.current !== null && arbitrageExchanges.length < 2;
+    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && arbitrageExchanges.length < 2;
     const [fundingMode, setFundingModeRaw] = useState(() => {
         try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
     });
@@ -173,6 +175,17 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         setFundingModeRaw(v);
         try { localStorage.setItem('cent_funding_mode', String(v)); } catch {}
     }, []);
+
+    useEffect(() => {
+        if (!isGuest) return;
+        if (arbitrageMode) {
+            setArbitrageMode(false);
+            setArbitrageExchanges([]);
+        }
+        if (fundingMode) {
+            setFundingMode(false);
+        }
+    }, [isGuest, arbitrageMode, fundingMode, setArbitrageMode, setFundingMode]);
 
     // Arb A/B colors
     const [arbColors, setArbColorsRaw] = useState<ArbColors | null>(() => {
@@ -223,7 +236,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     }, [arbitrageMode, exchangeAccounts, arbitrageExchanges.length]);
 
     // --- Tab Mode ---
-    const terminalTabs = useTerminalTabs();
+    const terminalTabs = useTerminalTabs({ disableCredentialsQuery: isGuest });
     const {
         tabs, activeTabId,
         activeExchangeId: tabExchangeId, activeCredentialId: tabCredentialId,
@@ -263,7 +276,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         };
     }, [tabExchangeId, exchangeAccounts]);
 
-    const effectiveExchange = tabDerivedExchange;
+    const effectiveExchange = isGuest ? activeExchange : tabDerivedExchange;
     const defaultExchangeSlug = useMemo(() => {
         const ranked = [...exchangeConfigs].sort(
             (a, b) => a.routing.landing_priority - b.routing.landing_priority,
@@ -283,18 +296,18 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
     // Real arb prices — common symbols from tickers (instant), actual prices via getMidPrice (all parallel)
     const { data: arbPrices, isLoading: arbPricesLoading } = useArbitragePrices(
         arbTickersA, arbTickersB, arbExA, arbExB,
-        arbitrageMode && arbitrageExchanges.length >= 2,
+        !isGuest && arbitrageMode && arbitrageExchanges.length >= 2,
     );
 
     // In arb mode, show the first arb exchange's tickers (so we see all arb-available pairs)
-    const displayTickers = (arbitrageMode && arbitrageExchanges.length >= 2 && arbTickersA.length > 0)
+    const displayTickers = (!isGuest && arbitrageMode && arbitrageExchanges.length >= 2 && arbTickersA.length > 0)
         ? arbTickersA
         : tickers;
 
     // Real funding diffs for arb mode
     const { rows: fundingRows } = useFundingData();
     const arbFundingMap = useMemo(() => {
-        if (!arbitrageMode || arbitrageExchanges.length < 2) return new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
+        if (isGuest || !arbitrageMode || arbitrageExchanges.length < 2) return new Map<string, { rateA: number; rateB: number; diff: number; arb: number }>();
         const exA = arbitrageExchanges[0].id;
         const exB = arbitrageExchanges[1].id;
         const aliasesA = getConfig(exA)?.aliases ?? [];
@@ -314,7 +327,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
             map.set(pairKey, { rateA: a, rateB: b, diff, arb });
         }
         return map;
-    }, [arbitrageMode, arbitrageExchanges, fundingRows, getConfig]);
+    }, [isGuest, arbitrageMode, arbitrageExchanges, fundingRows, getConfig]);
 
     // Effective arb colors (fallback to exchange default colors)
     const effectiveArbColors = useMemo<ArbColors>(() => {
@@ -608,11 +621,11 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         });
     }, [location.pathname, navigate, nextRouteExchange, nextRoutePair]);
 
-    const effectiveCredId = tabCredentialId;
+    const effectiveCredId = isGuest ? null : tabCredentialId;
 
     // Resolve credential for the second arb exchange from tabs (more accurate than generic lookup)
     const arbSecondCredentialId = useMemo(() => {
-        if (!arbitrageMode || arbitrageExchanges.length < 2) return null;
+        if (isGuest || !arbitrageMode || arbitrageExchanges.length < 2) return null;
         const secondExId = arbitrageExchanges[1].id;
         // Prefer a tab that isn't the active one (the other arb leg)
         const match =
@@ -621,9 +634,15 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
         if (match?.credentialId) return match.credentialId;
         // Fallback: first credential for that exchange
         return allCredentials.find((c) => c.exchange_slug === secondExId)?.id ?? null;
-    }, [arbitrageMode, arbitrageExchanges, tabs, activeTabId, allCredentials]);
+    }, [isGuest, arbitrageMode, arbitrageExchanges, tabs, activeTabId, allCredentials]);
 
     const tradingStream = useTradingStream(effectiveCredId, safeExchange.id);
+    const showArbitrage = !isGuest && arbitrageMode && arbitrageExchanges.length === 2;
+    const handleExitGuestToLogin = useCallback(() => {
+        clearGuestMode();
+        queryClient.clear();
+        navigate({ to: '/login' });
+    }, [navigate, queryClient]);
 
     // Arbitrage mode is saved but exchanges haven't loaded yet — show empty container to prevent layout flash
     if (arbPendingRestore) {
@@ -658,41 +677,48 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                             {/* Chart with Header */}
                             <div className="flex-1 min-w-0 h-full flex flex-col gap-1">
                                 {/* Header - matches chart width */}
-                                <TradeHeader
-                                    activeExchange={safeExchange}
-                                    activeTicker={safeTicker}
-                                    setActiveTicker={handleSetActiveTicker}
-                                    tickers={displayTickers}
-                                    exchangeAccounts={exchangeAccounts}
-                                    streamConnected={tradingStream.isConnected}
-                                    arbitrageMode={arbitrageMode}
-                                    onArbitrageModeChange={handleArbitrageModeChange}
-                                    fundingMode={fundingMode}
-                                    onFundingModeChange={setFundingMode}
-                                    arbitrageExchanges={arbitrageExchanges}
-                                    arbitragePrices={arbPrices}
-                                    arbitrageFunding={arbFundingMap}
-                                    arbPricesLoading={arbPricesLoading && arbitrageMode}
-                                    tabs={tabs}
-                                    activeTabId={activeTabId}
-                                    switchTab={switchTab}
-                                    closeTab={closeTab}
-                                    addTab={addTab}
-                                    allCredentials={allCredentials}
-                                    credentialsLoading={credentialsLoading}
-                                    reorderTabs={reorderTabs}
-                                    getTabTicker={getTabTicker}
-                                    tabSettings={tabSettings}
-                                    onTabSettingsChange={setTabSettings}
-                                    renameTab={renameTab}
-                                    forceMarketSelectorOpen={forceMarketSelectorOpen}
-                                    onForceMarketSelectorHandled={() => setForceMarketSelectorOpen(false)}
-                                    arbPairWarning={arbPairWarning}
-                                    arbColors={effectiveArbColors}
-                                    onArbColorsChange={setArbColors}
-                                />
+                                <div className="relative">
+                                    <div className={isGuest ? 'pointer-events-none opacity-75 select-none' : ''}>
+                                        <TradeHeader
+                                            activeExchange={safeExchange}
+                                            activeTicker={safeTicker}
+                                            setActiveTicker={handleSetActiveTicker}
+                                            tickers={displayTickers}
+                                            exchangeAccounts={exchangeAccounts}
+                                            streamConnected={tradingStream.isConnected}
+                                            arbitrageMode={isGuest ? false : arbitrageMode}
+                                            onArbitrageModeChange={isGuest ? undefined : handleArbitrageModeChange}
+                                            fundingMode={isGuest ? false : fundingMode}
+                                            onFundingModeChange={isGuest ? undefined : setFundingMode}
+                                            arbitrageExchanges={arbitrageExchanges}
+                                            arbitragePrices={arbPrices}
+                                            arbitrageFunding={arbFundingMap}
+                                            arbPricesLoading={arbPricesLoading && !isGuest && arbitrageMode}
+                                            tabs={tabs}
+                                            activeTabId={activeTabId}
+                                            switchTab={switchTab}
+                                            closeTab={closeTab}
+                                            addTab={addTab}
+                                            allCredentials={allCredentials}
+                                            credentialsLoading={credentialsLoading}
+                                            reorderTabs={reorderTabs}
+                                            getTabTicker={getTabTicker}
+                                            tabSettings={tabSettings}
+                                            onTabSettingsChange={setTabSettings}
+                                            renameTab={renameTab}
+                                            forceMarketSelectorOpen={forceMarketSelectorOpen}
+                                            onForceMarketSelectorHandled={() => setForceMarketSelectorOpen(false)}
+                                            arbPairWarning={arbPairWarning}
+                                            arbColors={effectiveArbColors}
+                                            onArbColorsChange={setArbColors}
+                                        />
+                                    </div>
+                                    {isGuest && (
+                                        <div className="absolute inset-0 z-10 cursor-not-allowed" />
+                                    )}
+                                </div>
                                 {/* Arb chart tab bar — visually attached to chart via negative margin */}
-                                {arbitrageMode && arbitrageExchanges.length === 2 && (
+                                {showArbitrage && (
                                     <div className="-mb-1">
                                         <ArbChartTabBar
                                             activeTab={arbChartTab}
@@ -707,7 +733,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                 <div className={
                                     arbChartTab === 'tick' || arbChartTab === 'funding'
                                         ? 'hidden'
-                                        : arbitrageMode && arbitrageExchanges.length === 2
+                                        : showArbitrage
                                             ? 'contents [&>div]:rounded-t-none'
                                             : 'contents'
                                 }>
@@ -721,13 +747,13 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                         credentialId={effectiveCredId}
                                         gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
                                         onGridLineMove={handleGridLineMove}
-                                        arbitrageMode={arbitrageMode && arbChartTab === 'combined'}
+                                        arbitrageMode={showArbitrage && arbChartTab === 'combined'}
                                         arbitrageExchanges={arbitrageExchanges}
                                     />
                                 </div>
 
                                 {/* Funding tab — full height */}
-                                {arbChartTab === 'funding' && arbitrageExchanges.length === 2 && (
+                                {arbChartTab === 'funding' && showArbitrage && (
                                     <div className="flex-1 min-h-0 bg-card border border-none rounded-xl overflow-hidden">
                                         <FundingChart
                                             market={safeTicker.pair.replace('/', '-').replace('-PERP', '')}
@@ -749,13 +775,13 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                             <div
                                 className="flex h-full flex-col min-h-0 shrink-0"
                                 style={{
-                                    width: arbitrageMode && arbitrageExchanges.length === 2
+                                    width: showArbitrage
                                         ? 'clamp(340px, 26vw, 500px)'
                                         : 'clamp(200px, 16vw, 340px)',
                                     transition: 'width 200ms ease-in-out',
                                 }}
                             >
-                                {arbitrageMode && arbitrageExchanges.length === 2 ? (
+                                {showArbitrage ? (
                                     <ArbitrageOrderbook
                                         exchangeA={arbitrageExchanges[0]}
                                         exchangeB={arbitrageExchanges[1]}
@@ -770,6 +796,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                                         activeTicker={safeTicker}
                                         onPriceClick={handleOrderbookPriceClick}
                                         onBestPrices={handleBestPrices}
+                                        isGuest={isGuest}
                                     />
                                 )}
                             </div>
@@ -800,19 +827,38 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
-                            <TradeBottomPanel
-                                activeExchange={safeExchange}
-                                credentialId={effectiveCredId}
-                                activeTicker={safeTicker}
-                                onSelectMarket={handleMarketSelect}
-                                streamConnected={tradingStream.isConnected}
-                                onGridPreviewLines={handleGridPreviewLines}
-                                gridLineMoveRef={gridLineMoveRef}
-                                arbitrageMode={arbitrageMode}
-                                arbitrageExchanges={arbitrageExchanges}
-                                arbColors={effectiveArbColors}
-                                arbSecondCredentialId={arbSecondCredentialId}
-                            />
+                            <div className="relative h-full">
+                                <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                                    <TradeBottomPanel
+                                        activeExchange={safeExchange}
+                                        credentialId={effectiveCredId}
+                                        activeTicker={safeTicker}
+                                        onSelectMarket={handleMarketSelect}
+                                        streamConnected={tradingStream.isConnected}
+                                        onGridPreviewLines={handleGridPreviewLines}
+                                        gridLineMoveRef={gridLineMoveRef}
+                                        arbitrageMode={arbitrageMode}
+                                        arbitrageExchanges={arbitrageExchanges}
+                                        arbColors={effectiveArbColors}
+                                        arbSecondCredentialId={arbSecondCredentialId}
+                                        readOnly={isGuest}
+                                    />
+                                </div>
+                                {isGuest && (
+                                    <div className="absolute inset-0 z-10 flex items-center justify-center">
+                                        <div className="rounded-lg border border-border bg-card/85 backdrop-blur px-3 py-2 text-center">
+                                            <p className="text-xs font-medium text-foreground">Login to access terminal</p>
+                                            <button
+                                                type="button"
+                                                onClick={handleExitGuestToLogin}
+                                                className="mt-2 inline-flex items-center justify-center rounded-md border border-border px-2.5 py-1.5 text-2xs font-medium text-foreground hover:bg-secondary"
+                                            >
+                                                Continue with Privy
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </Panel>
                 </Group>
@@ -824,47 +870,52 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair }: TradeD
                 style={{ width: 'clamp(220px, 16vw, 320px)' }}
             >
                 {/* Order Form - takes available space */}
-                <div className="flex-1 min-h-0 overflow-hidden">
-                    {arbitrageMode && arbitrageExchanges.length === 2 ? (
-                        <ArbitrageOrderForm
-                            exchangeA={arbitrageExchanges[0]}
-                            exchangeB={arbitrageExchanges[1]}
-                            activeTicker={safeTicker}
-                            bestBid={bestPrices.bid}
-                            bestAsk={bestPrices.ask}
-                            orderbookPrice={orderbookPrice}
-                            arbColors={effectiveArbColors}
-                        />
-                    ) : (
-                        <TradeOrderForm
-                            activeTicker={safeTicker}
-                            activeExchange={safeExchange}
-                            selectedCredentialId={effectiveCredId}
-                            orderbookPrice={orderbookPrice}
-                            bestBid={bestPrices.bid}
-                            bestAsk={bestPrices.ask}
-                            onScaledPreviewLines={handleScaledPreviewLines}
-                            scaledLineMoveRef={scaledLineMoveRef}
-                        />
-                    )}
+                <div className="relative flex-1 min-h-0 overflow-hidden">
+                    <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                        {showArbitrage ? (
+                            <ArbitrageOrderForm
+                                exchangeA={arbitrageExchanges[0]}
+                                exchangeB={arbitrageExchanges[1]}
+                                activeTicker={safeTicker}
+                                bestBid={bestPrices.bid}
+                                bestAsk={bestPrices.ask}
+                                orderbookPrice={orderbookPrice}
+                                arbColors={effectiveArbColors}
+                            />
+                        ) : (
+                            <TradeOrderForm
+                                activeTicker={safeTicker}
+                                activeExchange={safeExchange}
+                                selectedCredentialId={effectiveCredId}
+                                orderbookPrice={orderbookPrice}
+                                bestBid={bestPrices.bid}
+                                bestAsk={bestPrices.ask}
+                                onScaledPreviewLines={handleScaledPreviewLines}
+                                scaledLineMoveRef={scaledLineMoveRef}
+                            />
+                        )}
+                    </div>
                 </div>
 
                 {/* Balance - fixed height at bottom */}
-                <div className="shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
-                    {arbitrageMode && arbitrageExchanges.length === 2 ? (
-                        <ArbitrageBalance
-                            exchangeA={arbitrageExchanges[0]}
-                            exchangeB={arbitrageExchanges[1]}
-                            arbColors={effectiveArbColors}
-                        />
-                    ) : (
-                        <TradeBalance
-                            activeExchange={safeExchange}
-                            selectedCredentialId={effectiveCredId}
-                            onCredentialChange={setActiveTabCredentialId}
-                            streamConnected={tradingStream.isConnected}
-                        />
-                    )}
+                <div className="relative shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
+                    <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                        {showArbitrage ? (
+                            <ArbitrageBalance
+                                exchangeA={arbitrageExchanges[0]}
+                                exchangeB={arbitrageExchanges[1]}
+                                arbColors={effectiveArbColors}
+                            />
+                        ) : (
+                            <TradeBalance
+                                activeExchange={safeExchange}
+                                selectedCredentialId={effectiveCredId}
+                                onCredentialChange={setActiveTabCredentialId}
+                                streamConnected={tradingStream.isConnected}
+                                readOnly={isGuest}
+                            />
+                        )}
+                    </div>
                 </div>
             </div>
         </div>

@@ -28,6 +28,8 @@ const RECONNECT_MAX_MS = 30_000;
 const HEARTBEAT_INTERVAL_MS = 10_000;
 const SOCKET_STALE_MS = 35_000;
 const ORDERBOOK_STALE_RESUBSCRIBE_MS = 5_000;
+const GUEST_MODE_STORAGE_KEY = "cent_guest_mode";
+const GUEST_MARKET_DATA_TOKEN = "guest";
 
 const buildWsUrl = (token: string) => {
   const base = OpenAPI.BASE || window.location.origin;
@@ -64,6 +66,15 @@ const normalizeSymbol = (symbol: string) => {
     .replace(/-PERP$/i, "")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
+};
+
+const isGuestSession = () => {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(GUEST_MODE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
 };
 
 const parseOrderbookPayload = (
@@ -232,10 +243,13 @@ export class BackendMarketDataSocket {
     if (this.topics.size === 0) return;
 
     this.status = "connecting";
-    const token =
+    const tokenFromAuth =
       typeof OpenAPI.TOKEN === "function"
         ? await OpenAPI.TOKEN({ method: "GET", url: "/api/v1/ws/market-data" })
         : OpenAPI.TOKEN;
+    const token =
+      String(tokenFromAuth || "").trim() ||
+      (isGuestSession() ? GUEST_MARKET_DATA_TOKEN : "");
 
     if (!token) {
       this.status = "idle";
