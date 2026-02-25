@@ -159,7 +159,7 @@ const SpreadGridConfigurator = ({
     // ── State ──────────────────────────────────────────────────────────
     const [spacingMode, setSpacingMode] = useState<SpacingMode>('bba');
     const [orderSizeUsdStr, setOrderSizeUsdStr] = useState('');   // notional USD per order
-    const [spacingBpsStr, setSpacingBpsStr] = useState('20');
+    const [spacingBpsStr, setSpacingBpsStr] = useState('1');
     const [resetThresholdStr, setResetThresholdStr] = useState('20');
     const [stopLossStr, setStopLossStr] = useState('50');
     const [leverageStr, setLeverageStr] = useState('');
@@ -324,31 +324,31 @@ const SpreadGridConfigurator = ({
         <div className="p-4">
             {/* ── Header ─────────────────────────────────────────────── */}
             <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                    <div>
-                        <h3 className="text-sm font-medium text-foreground">Spread Grid</h3>
-                        <p className="text-2xs text-muted-foreground">
+                <div>
+                    <h3 className="text-sm font-medium text-foreground">Spread Grid</h3>
+                    <div className="flex items-center gap-2 mt-1">
+                        {/* Mode toggle */}
+                        <div className="flex items-center bg-input rounded-lg p-0.5">
+                            {(['bba', 'taker', 'fixed'] as const).map(m => (
+                                <button key={m} onClick={() => setSpacingMode(m)}
+                                    className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${
+                                        spacingMode === m
+                                            ? m === 'taker' ? 'bg-orange-500/20 text-orange-400'
+                                            : m === 'bba' ? 'bg-sky-500/20 text-sky-400'
+                                            : 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}>
+                                    {m === 'bba' ? 'Join BBA' : m === 'taker' ? 'Taker' : 'Fixed BPS'}
+                                </button>
+                            ))}
+                        </div>
+                        <span className="text-2xs text-muted-foreground">
                             {spacingMode === 'bba'
-                                ? 'Join best bid/ask — requotes on BBO change'
+                                ? 'requotes on BBO change'
                                 : spacingMode === 'taker'
-                                ? 'FOK taker — crosses spread for volume'
-                                : `Fixed offset ±${spacingBpsNum}bps from mid`}
-                        </p>
-                    </div>
-                    {/* Mode toggle */}
-                    <div className="flex items-center bg-input rounded-lg p-0.5 ml-2">
-                        {(['bba', 'taker', 'fixed'] as const).map(m => (
-                            <button key={m} onClick={() => setSpacingMode(m)}
-                                className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${
-                                    spacingMode === m
-                                        ? m === 'taker' ? 'bg-orange-500/20 text-orange-400'
-                                        : m === 'bba' ? 'bg-sky-500/20 text-sky-400'
-                                        : 'bg-accent text-foreground'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}>
-                                {m === 'bba' ? 'Join BBA' : m === 'taker' ? 'Taker' : 'Fixed BPS'}
-                            </button>
-                        ))}
+                                ? 'crosses spread for volume'
+                                : `±${spacingBpsNum}bps from mid`}
+                        </span>
                     </div>
                 </div>
                 <button onClick={onClose}

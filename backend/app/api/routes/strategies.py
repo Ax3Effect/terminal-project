@@ -411,6 +411,10 @@ async def _validate_range_grid_config(
     if num_levels < 3 or num_levels > 100:
         raise HTTPException(status_code=400, detail="num_levels must be between 3 and 100")
 
+    direction = str(config.get("direction", "RANGE")).upper()
+    if direction not in ("LONG", "RANGE", "SHORT"):
+        raise HTTPException(status_code=400, detail="direction must be LONG, RANGE, or SHORT")
+
     # Stop loss (price-based, optional)
     sl_lower = config.get("stop_loss_lower")
     sl_upper = config.get("stop_loss_upper")
@@ -1079,6 +1083,7 @@ async def list_strategy_summary(
                 strategy_type=strategy.strategy_type or "",
                 runtime_state=run.runtime_state if run else {},
                 created_at=strategy.created_at,
+                config=_json_safe_config(strategy.config or {}),
             )
         )
     return response

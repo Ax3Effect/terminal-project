@@ -67,6 +67,8 @@ class RangeGridConfig:
     post_only: bool = True
     cooldown_seconds: float = 2.0
     max_consecutive_errors: int = 10
+    # Direction: "LONG" | "RANGE" | "SHORT"
+    direction: str = "RANGE"
     # BaseGridStrategy compatibility
     close_on_stop: bool = True
     unwind_mode: str = "MARKET"
@@ -97,6 +99,7 @@ class RangeGridStrategy(BaseGridStrategy):
         self._grid_step: Decimal = _ZERO
         self._min_level: Decimal = _ZERO
         self._max_level: Decimal = _ZERO
+        self._virtual_grid_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
     # Grid computation
@@ -157,6 +160,9 @@ class RangeGridStrategy(BaseGridStrategy):
 
         self._sm.transition(BotState.RUNNING)
         await self._place_initial_grid()
+        # Virtual grid for LONG/SHORT
+        if self._config.direction.upper() in ("LONG", "SHORT"):
+            self._virtual_grid_task = asyncio.create_task(self._virtual_grid_loop())
 
     # ------------------------------------------------------------------
     # Initial grid placement
@@ -165,16 +171,88 @@ class RangeGridStrategy(BaseGridStrategy):
     async def _place_initial_grid(self) -> None:
         mid = self._mid_price
         size = self._config.order_size
-        logger.info("[rg] Placing initial grid: mid=%s pos=%s size=%s", mid, self._pnl.net_position, size)
+        direction = self._config.direction.upper()
+        logger.info("[rg] Placing initial grid (%s): mid=%s pos=%s size=%s",
+                    direction, mid, self._pnl.net_position, size)
 
         specs: list[tuple[OrderSide, Decimal, Decimal, str]] = []
         for level in self._grid_levels:
             if level < mid:
-                specs.append((OrderSide.BUY, level, size, "entry"))
+                if direction in ("RANGE", "LONG"):
+                    specs.append((OrderSide.BUY, level, size, "entry"))
             elif level > mid:
-                specs.append((OrderSide.SELL, level, size, "entry"))
+                if direction in ("RANGE", "SHORT"):
+                    specs.append((OrderSide.SELL, level, size, "entry"))
 
         await self._batch_place_tracked(specs)
+
+    # ------------------------------------------------------------------
+    # Virtual grid — LONG/SHORT level crossing
+    # ------------------------------------------------------------------
+
+    def _get_zone_index(self, price: Decimal) -> int:
+        """Index of the largest grid level <= price. -1 if below all."""
+        for i in range(len(self._grid_levels) - 1, -1, -1):
+            if price >= self._grid_levels[i]:
+                return i
+        return -1
+
+    def _has_active_order_at(self, side: OrderSide, price: Decimal) -> bool:
+        """Check if there's an active order with given side and price."""
+        return any(
+            o.side == side and o.price == price
+            for o in self._tracker.get_all_active()
+        )
+
+    async def _virtual_grid_loop(self) -> None:
+        """Background loop: tracks price crossing virtual grid levels."""
+        direction = self._config.direction.upper()
+        last_zone = -1  # not yet initialized
+
+        while not self._stop_event.is_set():
+            await asyncio.sleep(0.5)
+
+            if self._sm.state != BotState.RUNNING:
+                continue
+
+            mid = self._mid_price
+            if mid == _ZERO:
+                continue
+
+            zone = self._get_zone_index(mid)
+
+            if last_zone == -1:
+                last_zone = zone
+                continue
+
+            try:
+                if direction == "LONG" and zone > last_zone:
+                    # Price moved UP through levels → BUY on crossed levels
+                    for i in range(last_zone, zone):
+                        if 0 <= i < len(self._grid_levels):
+                            level = self._grid_levels[i]
+                            if not self._has_active_order_at(OrderSide.BUY, level):
+                                logger.info("[rg] Virtual grid: BUY at %s (price crossed up)", level)
+                                await self._place_tracked_order(
+                                    OrderSide.BUY, level, self._config.order_size,
+                                    purpose="entry",
+                                )
+                    last_zone = zone
+
+                elif direction == "SHORT" and zone < last_zone:
+                    # Price moved DOWN through levels → SELL on crossed levels
+                    for i in range(zone + 1, last_zone + 1):
+                        if 0 <= i < len(self._grid_levels):
+                            level = self._grid_levels[i]
+                            if not self._has_active_order_at(OrderSide.SELL, level):
+                                logger.info("[rg] Virtual grid: SELL at %s (price crossed down)", level)
+                                await self._place_tracked_order(
+                                    OrderSide.SELL, level, self._config.order_size,
+                                    purpose="entry",
+                                )
+                    last_zone = zone
+            except Exception as exc:
+                logger.error("[rg] Virtual grid error: %s", exc, exc_info=True)
 
     # ------------------------------------------------------------------
     # Fill handling — ping-pong on grid levels (override)
@@ -230,7 +308,7 @@ class RangeGridStrategy(BaseGridStrategy):
         # Margin stop (emergency %)
         if cfg.margin and cfg.margin > _ZERO:
             unrealized = _ZERO
-            if self._pnl.net_position > _ZERO and mid > _ZERO:
+            if self._pnl.net_position != _ZERO and mid > _ZERO:
                 unrealized = self._pnl.net_position * (mid - self._pnl.avg_entry_price)
             total_pnl = self._pnl.realized_pnl + unrealized - self._pnl.total_fees
             loss_limit = (
@@ -247,7 +325,7 @@ class RangeGridStrategy(BaseGridStrategy):
 
     def _build_runtime_state(self) -> dict[str, Any]:
         unrealized = _ZERO
-        if self._pnl.net_position > _ZERO and self._mid_price > _ZERO:
+        if self._pnl.net_position != _ZERO and self._mid_price > _ZERO:
             unrealized = self._pnl.net_position * (
                 self._mid_price - self._pnl.avg_entry_price
             )
@@ -271,6 +349,7 @@ class RangeGridStrategy(BaseGridStrategy):
             "num_levels": str(self._config.num_levels),
             "lower_price": str(self._config.lower_price),
             "upper_price": str(self._config.upper_price),
+            "direction": self._config.direction.upper(),
         }
         if self._fatal_error:
             result["error"] = self._fatal_error

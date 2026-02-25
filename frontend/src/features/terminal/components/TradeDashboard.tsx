@@ -395,6 +395,39 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
     const handleScaledPreviewLines = useCallback((lines: typeof scaledPreviewLines) => setScaledPreviewLines(lines), []);
     const scaledLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
     const gridLineMoveRef = useRef<((id: string, price: number) => void) | null>(null);
+    const getVisiblePriceRangeRef = useRef<(() => { min: number; max: number } | null) | null>(null);
+    const handleVisibleRangeGetter = useCallback((getter: (() => { min: number; max: number } | null) | null) => {
+        getVisiblePriceRangeRef.current = getter;
+    }, []);
+
+    // ── Arb dual-ticker support ─────────────────────────────────────────
+    const [activeTickerB, setActiveTickerB] = useState<TickerRow | null>(null);
+    const [arbLinked, setArbLinkedRaw] = useState(() => {
+        try { return localStorage.getItem('cent_arb_linked') !== 'false'; } catch { return true; }
+    });
+    const setArbLinked = useCallback((v: boolean) => {
+        setArbLinkedRaw(v);
+        try { localStorage.setItem('cent_arb_linked', String(v)); } catch {}
+    }, []);
+    // Auto-unlink when same exchange on both sides
+    useEffect(() => {
+        if (arbitrageExchanges.length === 2 && arbitrageExchanges[0].id === arbitrageExchanges[1].id) {
+            setArbLinked(false);
+        }
+    }, [arbitrageExchanges, setArbLinked]);
+    // When linked, sync B to A on A change
+    const handleSetActiveTickerA = useCallback((ticker: TickerRow | null | ((prev: TickerRow | null) => TickerRow | null)) => {
+        handleSetActiveTicker(ticker);
+        if (arbLinked) {
+            const resolved = typeof ticker === 'function' ? ticker(activeTicker) : ticker;
+            setActiveTickerB(resolved);
+        }
+    }, [handleSetActiveTicker, arbLinked, activeTicker]);
+    const handleSetActiveTickerB = useCallback((ticker: TickerRow) => {
+        setActiveTickerB(ticker);
+        if (arbLinked) handleSetActiveTicker(ticker);
+    }, [arbLinked, handleSetActiveTicker]);
+
     const handleArbitrageModeChange = useCallback((enabled: boolean, exchanges: ExchangeAccount[]) => {
         setArbitrageMode(enabled);
         setArbitrageExchanges(exchanges);
@@ -599,6 +632,8 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         normalizeTicker(activeTicker) ??
         normalizeTicker(tickers[0]) ??
         fallbackTicker;
+    const safeTickerB =
+        normalizeTicker(activeTickerB) ?? safeTicker;
 
     const nextRouteExchange = normalizeExchangeKey(safeExchange.id);
     const nextRoutePair = toRoutePair(safeTicker.pair);
@@ -682,7 +717,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         <TradeHeader
                                             activeExchange={safeExchange}
                                             activeTicker={safeTicker}
-                                            setActiveTicker={handleSetActiveTicker}
+                                            setActiveTicker={handleSetActiveTickerA}
                                             tickers={displayTickers}
                                             exchangeAccounts={exchangeAccounts}
                                             streamConnected={tradingStream.isConnected}
@@ -711,6 +746,12 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                             arbPairWarning={arbPairWarning}
                                             arbColors={effectiveArbColors}
                                             onArbColorsChange={setArbColors}
+                                            tickerB={safeTickerB}
+                                            onSelectB={handleSetActiveTickerB}
+                                            tickersA={arbTickersA}
+                                            tickersB={arbTickersB}
+                                            arbLinked={arbLinked}
+                                            onArbLinkedChange={setArbLinked}
                                         />
                                     </div>
                                     {isGuest && (
@@ -747,6 +788,8 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         credentialId={effectiveCredId}
                                         gridPreviewLines={[...gridPreviewLines, ...scaledPreviewLines]}
                                         onGridLineMove={handleGridLineMove}
+                                        onVisibleRangeGetter={handleVisibleRangeGetter}
+                                        activeTickerB={safeTickerB}
                                         arbitrageMode={showArbitrage && arbChartTab === 'combined'}
                                         arbitrageExchanges={arbitrageExchanges}
                                     />
@@ -786,6 +829,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         exchangeA={arbitrageExchanges[0]}
                                         exchangeB={arbitrageExchanges[1]}
                                         activeTicker={safeTicker}
+                                        activeTickerB={safeTickerB}
                                         onPriceClick={handleOrderbookPriceClick}
                                         onBestPrices={handleBestPrices}
                                         arbColors={effectiveArbColors}
@@ -837,6 +881,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         streamConnected={tradingStream.isConnected}
                                         onGridPreviewLines={handleGridPreviewLines}
                                         gridLineMoveRef={gridLineMoveRef}
+                                        getVisiblePriceRangeRef={getVisiblePriceRangeRef}
                                         arbitrageMode={arbitrageMode}
                                         arbitrageExchanges={arbitrageExchanges}
                                         arbColors={effectiveArbColors}
@@ -877,6 +922,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 exchangeA={arbitrageExchanges[0]}
                                 exchangeB={arbitrageExchanges[1]}
                                 activeTicker={safeTicker}
+                                activeTickerB={safeTickerB}
                                 bestBid={bestPrices.bid}
                                 bestAsk={bestPrices.ask}
                                 orderbookPrice={orderbookPrice}
@@ -892,6 +938,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 bestAsk={bestPrices.ask}
                                 onScaledPreviewLines={handleScaledPreviewLines}
                                 scaledLineMoveRef={scaledLineMoveRef}
+                                getVisiblePriceRangeRef={getVisiblePriceRangeRef}
                             />
                         )}
                     </div>

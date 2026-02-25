@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import MarketSelector from './MarketSelector';
+import ArbMarketSelector from './ArbMarketSelector';
 import TabBar from './TabBar';
 import type { TickerRow } from '../../data/constants';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -44,6 +45,13 @@ interface TradeHeaderProps {
     arbPairWarning?: string | null;
     arbColors?: { colorA: string; colorB: string };
     onArbColorsChange?: (colors: { colorA: string; colorB: string }) => void;
+    // Dual-ticker arb props
+    tickerB?: TickerRow;
+    onSelectB?: (ticker: TickerRow) => void;
+    tickersA?: TickerRow[];
+    tickersB?: TickerRow[];
+    arbLinked?: boolean;
+    onArbLinkedChange?: (linked: boolean) => void;
 }
 
 const TradeHeader = ({
@@ -78,6 +86,12 @@ const TradeHeader = ({
     arbPairWarning,
     arbColors,
     onArbColorsChange,
+    tickerB,
+    onSelectB,
+    tickersA,
+    tickersB,
+    arbLinked,
+    onArbLinkedChange,
 }: TradeHeaderProps) => {
     // Dropdown states
     const [tickerDropdownOpen, setTickerDropdownOpen] = useState(false);
@@ -292,45 +306,61 @@ const TradeHeader = ({
                 <div className="flex items-center h-full border-r border-border">
 
                     {/* Ticker Selector */}
-                    <div className="relative flex items-center h-full">
-                        <button
-                            onClick={() => {
-                                setTickerDropdownOpen(!tickerDropdownOpen);
-                            }}
-                            className="flex items-center gap-3 h-full px-4 transition-colors hover:bg-accent group/ticker"
-                        >
-                            <div className="flex flex-col">
-                                <div className="flex items-center gap-2">
-                                    <span className="text-xl font-bold text-foreground tracking-tight group-hover/ticker:text-primary transition-colors">
-                                        {displayPair}
-                                    </span>
-                                    <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
-                                </div>
-                                <span className="text-2xs text-muted-foreground font-medium text-left">Perpetuals</span>
-                            </div>
-                        </button>
-
-                        {/* Ticker Dropdown */}
-                        {tickerDropdownOpen && (
-                            <MarketSelector
-                                tickers={tickers}
-                                activeTicker={activeTicker}
-                                exchangeId={activeExchange.id}
-                                onSelect={(t) => {
-                                    setActiveTicker(t);
-                                    setTickerDropdownOpen(false);
+                    {arbitrageMode && arbitrageExchanges && arbitrageExchanges.length === 2 && tickerB && onSelectB && tickersA && tickersB && arbColors && onArbLinkedChange != null ? (
+                        <ArbMarketSelector
+                            tickerA={activeTicker}
+                            tickerB={tickerB}
+                            onSelectA={setActiveTicker}
+                            onSelectB={onSelectB}
+                            tickersA={tickersA}
+                            tickersB={tickersB}
+                            exchangeA={arbitrageExchanges[0]}
+                            exchangeB={arbitrageExchanges[1]}
+                            arbColors={arbColors}
+                            linked={arbLinked ?? true}
+                            onLinkedChange={onArbLinkedChange}
+                        />
+                    ) : (
+                        <div className="relative flex items-center h-full">
+                            <button
+                                onClick={() => {
+                                    setTickerDropdownOpen(!tickerDropdownOpen);
                                 }}
-                                onClose={() => setTickerDropdownOpen(false)}
-                                arbitrageMode={arbitrageMode}
-                                fundingMode={fundingMode}
-                                arbitrageExchanges={arbitrageExchanges}
-                                arbitragePrices={arbitragePrices}
-                                arbitrageFunding={arbitrageFunding}
-                                arbPricesLoading={arbPricesLoading}
-                                warningMessage={arbPairWarning}
-                            />
-                        )}
-                    </div>
+                                className="flex items-center gap-3 h-full px-4 transition-colors hover:bg-accent group/ticker"
+                            >
+                                <div className="flex flex-col">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xl font-bold text-foreground tracking-tight group-hover/ticker:text-primary transition-colors">
+                                            {displayPair}
+                                        </span>
+                                        <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${tickerDropdownOpen ? 'rotate-180' : ''}`} />
+                                    </div>
+                                    <span className="text-2xs text-muted-foreground font-medium text-left">Perpetuals</span>
+                                </div>
+                            </button>
+
+                            {/* Ticker Dropdown */}
+                            {tickerDropdownOpen && (
+                                <MarketSelector
+                                    tickers={tickers}
+                                    activeTicker={activeTicker}
+                                    exchangeId={activeExchange.id}
+                                    onSelect={(t) => {
+                                        setActiveTicker(t);
+                                        setTickerDropdownOpen(false);
+                                    }}
+                                    onClose={() => setTickerDropdownOpen(false)}
+                                    arbitrageMode={arbitrageMode}
+                                    fundingMode={fundingMode}
+                                    arbitrageExchanges={arbitrageExchanges}
+                                    arbitragePrices={arbitragePrices}
+                                    arbitrageFunding={arbitrageFunding}
+                                    arbPricesLoading={arbPricesLoading}
+                                    warningMessage={arbPairWarning}
+                                />
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {/* --- 2. Data Strip Section --- */}

@@ -19,6 +19,7 @@ interface RangeGridConfiguratorProps {
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    getVisiblePriceRangeRef?: React.MutableRefObject<(() => { min: number; max: number } | null) | null>;
 }
 
 interface SnapshotBalance {
@@ -39,6 +40,8 @@ const inputClass =
 
 const pctButtons = [1, 3, 5, 10] as const;
 
+type RangeMode = 'long' | 'range' | 'short';
+
 const cellLabel = 'h-4 flex items-center';
 const cellInput = 'mt-1.5';
 const cellHint = 'h-6 mt-1 flex items-center';
@@ -51,6 +54,7 @@ const RangeGridConfigurator = ({
     onClose,
     onPreviewLines,
     gridLineMoveRef,
+    getVisiblePriceRangeRef,
 }: RangeGridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -140,6 +144,7 @@ const RangeGridConfigurator = ({
     }, [snapshotQuery.data, quoteAsset]);
 
     // ── State ──────────────────────────────────────────────────────────
+    const [rangeMode, setRangeMode] = useState<RangeMode>('range');
     const [marginStr, setMarginStr] = useState('');
     const [leverageStr, setLeverageStr] = useState('');
     const [priceLow, setPriceLow] = useState('');
@@ -163,10 +168,20 @@ const RangeGridConfigurator = ({
     useEffect(() => {
         if (initializedRef.current || currentPrice <= 0) return;
         initializedRef.current = true;
-        setPriceLow((currentPrice * 0.95).toFixed(2));
-        setPriceHigh((currentPrice * 1.05).toFixed(2));
-        setSlLow((currentPrice * 0.90).toFixed(2));
-        setSlHigh((currentPrice * 1.10).toFixed(2));
+        const visibleRange = getVisiblePriceRangeRef?.current?.() ?? null;
+        if (visibleRange) {
+            const span = visibleRange.max - visibleRange.min;
+            const slMargin = span * 0.15;
+            setPriceLow(visibleRange.min.toFixed(2));
+            setPriceHigh(visibleRange.max.toFixed(2));
+            setSlLow((visibleRange.min - slMargin).toFixed(2));
+            setSlHigh((visibleRange.max + slMargin).toFixed(2));
+        } else {
+            setPriceLow((currentPrice * 0.95).toFixed(2));
+            setPriceHigh((currentPrice * 1.05).toFixed(2));
+            setSlLow((currentPrice * 0.90).toFixed(2));
+            setSlHigh((currentPrice * 1.10).toFixed(2));
+        }
     }, [currentPrice]);
 
     const leverageInitRef = useRef(false);
@@ -174,7 +189,7 @@ const RangeGridConfigurator = ({
         if (leverageInitRef.current) return;
         if (defaultMaxLev > 0) {
             leverageInitRef.current = true;
-            setLeverageStr(String(Math.min(defaultMaxLev, 20)));
+            setLeverageStr(String(defaultMaxLev));
         }
     }, [defaultMaxLev]);
 
@@ -198,7 +213,8 @@ const RangeGridConfigurator = ({
         const levels: { price: number; side: 'buy' | 'sell' }[] = [];
         for (let i = 0; i < gridCountNum; i++) {
             const p = priceLowNum + i * step;
-            levels.push({ price: p, side: p < currentPrice ? 'buy' : 'sell' });
+            const side: 'buy' | 'sell' = rangeMode === 'long' ? 'buy' : rangeMode === 'short' ? 'sell' : (p < currentPrice ? 'buy' : 'sell');
+            levels.push({ price: p, side });
         }
         const orderSize = currentPrice > 0 && notional > 0
             ? notional / gridCountNum / currentPrice
@@ -213,7 +229,7 @@ const RangeGridConfigurator = ({
             orderSize: rounded,
             notionalPerGrid: notional / gridCountNum,
         };
-    }, [currentPrice, priceLowNum, priceHighNum, gridCountNum, notional, lotSize]);
+    }, [currentPrice, priceLowNum, priceHighNum, gridCountNum, notional, lotSize, rangeMode]);
 
     const profitPerTrip = gridInfo && gridInfo.step > 0 && gridInfo.orderSize > 0
         ? gridInfo.step * gridInfo.orderSize
@@ -296,6 +312,7 @@ const RangeGridConfigurator = ({
             ...(marginNum > 0 ? { margin: String(marginNum) } : {}),
             ...(slLowNum > 0 ? { stop_loss_lower: String(slLowNum) } : {}),
             ...(slHighNum > 0 ? { stop_loss_upper: String(slHighNum) } : {}),
+            direction: rangeMode.toUpperCase(),
         };
 
         try {
@@ -365,23 +382,30 @@ const RangeGridConfigurator = ({
         <div className="p-4">
             {/* ── Header ─────────────────────────────────────────────── */}
             <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                    <div>
-                        <h3 className="text-sm font-medium text-foreground">Range Grid</h3>
-                        <p className="text-2xs text-muted-foreground">Buy low, sell high in a fixed price corridor</p>
-                    </div>
-                    {/* Leverage input in header */}
-                    <div className="flex items-center gap-1 ml-2">
-                        <label className="text-2xs text-muted-foreground uppercase">Lev</label>
-                        <div className="relative w-16">
-                            <Input type="number" value={leverageStr} onChange={e => setLeverageStr(e.target.value)}
-                                placeholder="20" min={1} max={defaultMaxLev}
-                                className="h-7 text-xs text-right bg-input border-border pr-5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
-                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">x</span>
+                <div>
+                    <h3 className="text-sm font-medium text-foreground">Range Grid</h3>
+                    <div className="flex items-center gap-2 mt-1">
+                        <div className="flex items-center bg-input rounded-lg p-0.5">
+                            {(['long', 'range', 'short'] as const).map(m => (
+                                <button key={m} onClick={() => setRangeMode(m)}
+                                    className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${
+                                        rangeMode === m
+                                            ? m === 'long' ? 'bg-emerald-500/20 text-emerald-400'
+                                            : m === 'short' ? 'bg-red-500/20 text-red-400'
+                                            : 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}>
+                                    {m === 'long' ? 'Long' : m === 'range' ? 'Range' : 'Short'}
+                                </button>
+                            ))}
                         </div>
-                        {marketRules?.maxLeverage && (
-                            <span className="text-2xs text-muted-foreground">max {marketRules.maxLeverage}x</span>
-                        )}
+                        <span className="text-2xs text-muted-foreground">
+                            {rangeMode === 'long'
+                                ? 'Only buys — profit when price bounces up'
+                                : rangeMode === 'short'
+                                ? 'Only sells — profit when price bounces down'
+                                : 'Buys below + sells above — profit from any bounce'}
+                        </span>
                     </div>
                 </div>
                 <button onClick={onClose}

@@ -161,10 +161,6 @@ const TabBar = ({
             return;
         }
 
-        const clickedTab = tabs.find((t) => t.id === tabId);
-        if (!clickedTab) return;
-        const clickedExId = clickedTab.exchangeId;
-
         // Already selected — deselect (but keep at least one)
         if (arbTabIds.includes(tabId)) {
             if (arbTabIds.length > 1) {
@@ -177,22 +173,12 @@ const TabBar = ({
             return;
         }
 
-        // Check if clicked tab's exchange already occupies a slot → replace that slot (account switch)
-        const slotIndex = arbTabIds.findIndex((id) => {
-            const t = tabs.find((tab) => tab.id === id);
-            return t && t.exchangeId === clickedExId;
-        });
-
         let next: string[];
-        if (slotIndex !== -1) {
-            // Same exchange — replace slot (switch account, not add duplicate exchange)
-            next = [...arbTabIds];
-            next[slotIndex] = tabId;
-        } else if (arbTabIds.length < 2) {
-            // Different exchange, have room — add
+        if (arbTabIds.length < 2) {
+            // Have room — add (same exchange allowed, e.g. Hyperliquid HIP-3)
             next = [...arbTabIds, tabId];
         } else {
-            // Different exchange, both slots full — replace B
+            // Both slots full — replace B
             next = [arbTabIds[0], tabId];
         }
 

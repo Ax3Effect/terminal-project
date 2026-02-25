@@ -281,6 +281,7 @@ def _build_range_grid_config(config: dict[str, Any]) -> RangeGridConfig | None:
         reconcile_interval_s=int(config.get("reconcile_interval_s", 60)),
         instance_id=config.get("instance_id"),
         leverage=_to_decimal(config.get("leverage")) or Decimal("1"),
+        direction=str(config.get("direction", "RANGE")).upper(),
     )
 
 

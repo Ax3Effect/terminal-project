@@ -38,6 +38,7 @@ interface TradeOrderFormProps {
     bestAsk?: number | null;
     onScaledPreviewLines?: (lines: ScaledPreviewLine[]) => void;
     scaledLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    getVisiblePriceRangeRef?: React.MutableRefObject<(() => { min: number; max: number } | null) | null>;
 }
 
 interface SnapshotBalance {
@@ -83,6 +84,7 @@ const TradeOrderForm = ({
     bestAsk,
     onScaledPreviewLines,
     scaledLineMoveRef,
+    getVisiblePriceRangeRef,
 }: TradeOrderFormProps) => {
     const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const queryClient = useQueryClient();
@@ -1460,8 +1462,9 @@ const TradeOrderForm = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
-                                                            const from = currentPrice * 0.99;
-                                                            const to = currentPrice * 0.95;
+                                                            const visibleRange = getVisiblePriceRangeRef?.current?.() ?? null;
+                                                            const from = currentPrice * 0.999;
+                                                            const to = visibleRange ? visibleRange.min : currentPrice * 0.95;
                                                             setScaledPriceFrom(formatInput(from.toFixed(2)));
                                                             setScaledPriceTo(formatInput(to.toFixed(2)));
                                                         }}
@@ -1472,8 +1475,9 @@ const TradeOrderForm = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
-                                                            const from = currentPrice * 1.01;
-                                                            const to = currentPrice * 1.05;
+                                                            const visibleRange = getVisiblePriceRangeRef?.current?.() ?? null;
+                                                            const from = currentPrice * 1.001;
+                                                            const to = visibleRange ? visibleRange.max : currentPrice * 1.05;
                                                             setScaledPriceFrom(formatInput(from.toFixed(2)));
                                                             setScaledPriceTo(formatInput(to.toFixed(2)));
                                                         }}
