@@ -295,19 +295,24 @@ const ArbitrageOrderForm = ({
     const marketRulesB = useMemo(() => extractMarketRules(marketsQueryB.data, marketSymbolKeyB, assetB, quoteAssetB), [marketsQueryB.data, marketSymbolKeyB, assetB, quoteAssetB]);
 
     /* ── Balance calculations ── */
-    const getBalance = (snapshot: AccountSnapshot | undefined, exchange: ExchangeAccount, credId: string | null | undefined) => {
+    const getBalance = (
+        snapshot: AccountSnapshot | undefined,
+        exchange: ExchangeAccount,
+        credId: string | null | undefined,
+        quoteSymbol: string,
+    ) => {
         if (!credId) return 0;
         const balances = snapshot?.ok ? snapshot.balances || [] : [];
-        // Filter by current market's quote asset
-        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteAsset);
+        // Filter by market quote asset for the specific leg.
+        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteSymbol);
         const available = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
         const total = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
         if (snapshot?.ok) return available > 0 ? available : total;
         return parseFloat((exchange.balance || '$0').replace(/,/g, '').replace('$', ''));
     };
 
-    const balanceA = getBalance(snapshotQueryA.data, exchangeA, credentialA?.id);
-    const balanceB = getBalance(snapshotQueryB.data, exchangeB, credentialB?.id);
+    const balanceA = getBalance(snapshotQueryA.data, exchangeA, credentialA?.id, quoteAsset);
+    const balanceB = getBalance(snapshotQueryB.data, exchangeB, credentialB?.id, quoteAssetB);
     const minBalance = Math.min(balanceA, balanceB);
 
     /* ── Max leverage from market rules ── */
