@@ -2644,7 +2644,7 @@ const TradeBottomPanel = ({
                 {activeConfigurator ? (
                     renderConfigurator()
                 ) : activeData.length > 0 ? (
-                    <div className="text-2xs min-w-max">
+                    <div className="text-2xs">
                         {activeData.map((row: any) => (
                             <div
                                 key={row.id}
