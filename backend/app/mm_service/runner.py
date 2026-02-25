@@ -275,6 +275,12 @@ def _build_range_grid_config(config: dict[str, Any]) -> RangeGridConfig | None:
         post_only=bool(config.get("post_only", True)),
         cooldown_seconds=float(config.get("cooldown_seconds", 2)),
         max_consecutive_errors=int(config.get("max_consecutive_errors", 10)),
+        close_on_stop=bool(config.get("close_on_stop", True)),
+        unwind_mode=str(config.get("unwind_mode", "MARKET")).upper(),
+        unwind_limit_offset_bps=_to_decimal(config.get("unwind_limit_offset_bps")) or Decimal("50"),
+        reconcile_interval_s=int(config.get("reconcile_interval_s", 60)),
+        instance_id=config.get("instance_id"),
+        leverage=_to_decimal(config.get("leverage")) or Decimal("1"),
     )
 
 

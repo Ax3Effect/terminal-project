@@ -828,7 +828,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
                         <div className="h-full">
                             <div className="relative h-full">
-                                <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                                <div className={`h-full ${isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}`}>
                                     <TradeBottomPanel
                                         activeExchange={safeExchange}
                                         credentialId={effectiveCredId}
@@ -871,7 +871,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
             >
                 {/* Order Form - takes available space */}
                 <div className="relative flex-1 min-h-0 overflow-hidden">
-                    <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                    <div className={`h-full ${isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}`}>
                         {showArbitrage ? (
                             <ArbitrageOrderForm
                                 exchangeA={arbitrageExchanges[0]}
@@ -899,7 +899,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
 
                 {/* Balance - fixed height at bottom */}
                 <div className="relative shrink-0" style={{ height: 'clamp(180px, 22vh, 280px)' }}>
-                    <div className={isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}>
+                    <div className={`h-full ${isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}`}>
                         {showArbitrage ? (
                             <ArbitrageBalance
                                 exchangeA={arbitrageExchanges[0]}

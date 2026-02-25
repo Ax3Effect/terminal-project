@@ -34,21 +34,23 @@ from app.exchanges.types import (
     Ticker,
     Trade,
 )
-from app.mm_service.strategies.spread_grid import (
+from app.mm_service.strategies.base_grid import (
     BotState,
     FillSignal,
     OrderTracker,
     PnLTracker,
     ResetSignal,
     RequoteSignal,
-    SpreadGridConfig,
-    SpreadGridStrategy,
     StateMachine,
     StopSignal,
     TrackedOrder,
     _round_down_to_lot,
     _round_to_tick,
     _signed_position,
+)
+from app.mm_service.strategies.spread_grid import (
+    SpreadGridConfig,
+    SpreadGridStrategy,
 )
 
 _ZERO = Decimal("0")
