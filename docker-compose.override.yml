@@ -191,6 +191,24 @@ services:
       - traefik.http.routers.${STACK_NAME?Variable not set}-frontend-https.tls.certresolver=le
       - traefik.http.routers.${STACK_NAME?Variable not set}-frontend-http.middlewares=https-redirect
 
+  prometheus:
+    restart: "no"
+    ports:
+      - "9090:9090"
+
+  grafana:
+    restart: "no"
+    ports:
+      - "3300:3000"
+
+  loki:
+    restart: "no"
+    ports:
+      - "3100:3100"
+
+  promtail:
+    restart: "no"
+
   playwright:
     build:
       context: ./frontend

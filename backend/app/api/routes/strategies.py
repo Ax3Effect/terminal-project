@@ -36,6 +36,7 @@ from app.models import (
     StrategySummary,
     StrategyUpdate,
 )
+from app.observability import record_strategy_start_validation
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
@@ -144,6 +145,39 @@ def _as_decimal(value: object, field: str) -> Decimal:
         return Decimal(str(value))
     except Exception as exc:  # pragma: no cover - validation guard
         raise HTTPException(status_code=400, detail=f"Invalid {field}") from exc
+
+
+def _hedged_validation_reason(detail: str, fallback: str) -> str:
+    normalized = detail.strip().lower()
+    if "missing maker market" in normalized or "missing taker market" in normalized:
+        return "missing_leg_market"
+    if "market not found on" in normalized:
+        return "leg_market_not_found"
+    if "target_volume_notional" in normalized:
+        return "invalid_target_volume_notional"
+    if "target_oi_notional" in normalized:
+        return "invalid_target_oi_notional"
+    if "session_hours" in normalized:
+        return "invalid_session_hours"
+    if "order_size" in normalized and "min_order_size" not in normalized:
+        return "invalid_order_size"
+    if "min_order_size" in normalized:
+        return "invalid_min_order_size"
+    if "margin" in normalized:
+        return "invalid_margin"
+    if "cooldown_seconds" in normalized:
+        return "invalid_cooldown_seconds"
+    if "unwind_timeout" in normalized:
+        return "invalid_unwind_timeout"
+    if "stop_loss_pct" in normalized:
+        return "invalid_stop_loss_pct"
+    if "buildup_side" in normalized:
+        return "invalid_buildup_side"
+    if "market_a" in normalized:
+        return "invalid_market_a"
+    if "market_b" in normalized:
+        return "invalid_market_b"
+    return fallback
 
 
 def _json_safe_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -1360,11 +1394,19 @@ async def start_strategy(
             maker_leg = next((leg for leg in legs if leg.role == "maker"), None)
             taker_leg = next((leg for leg in legs if leg.role == "taker"), None)
             if not maker_leg or not taker_leg:
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason="missing_maker_or_taker_leg",
+                )
                 raise HTTPException(
                     status_code=400,
                     detail="hedged_mm requires maker and taker legs",
                 )
             if maker_leg.credential_id == taker_leg.credential_id:
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason="same_maker_taker_credential",
+                )
                 raise HTTPException(
                     status_code=400,
                     detail="hedged_mm maker and taker credentials must differ",
@@ -1387,18 +1429,49 @@ async def start_strategy(
                 or maker_exchange is None
                 or taker_exchange is None
             ):
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason="missing_leg_credentials_or_exchange",
+                )
                 raise HTTPException(
                     status_code=400,
                     detail="hedged_mm credentials or exchanges not found",
                 )
             # hedged_mm validates at strategy level, not per-leg
-            await _validate_hedged_mm_config(strategy.config or {})
-            await _validate_leg_market_exists(
-                maker_exchange.slug, maker_credential, maker_leg.market, "maker"
-            )
-            await _validate_leg_market_exists(
-                taker_exchange.slug, taker_credential, taker_leg.market, "taker"
-            )
+            try:
+                await _validate_hedged_mm_config(strategy.config or {})
+            except HTTPException as exc:
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason=_hedged_validation_reason(
+                        str(exc.detail), "invalid_hedged_config"
+                    ),
+                )
+                raise
+            try:
+                await _validate_leg_market_exists(
+                    maker_exchange.slug, maker_credential, maker_leg.market, "maker"
+                )
+            except HTTPException as exc:
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason=_hedged_validation_reason(
+                        str(exc.detail), "invalid_maker_market"
+                    ),
+                )
+                raise
+            try:
+                await _validate_leg_market_exists(
+                    taker_exchange.slug, taker_credential, taker_leg.market, "taker"
+                )
+            except HTTPException as exc:
+                record_strategy_start_validation(
+                    strategy_type="hedged_mm",
+                    reason=_hedged_validation_reason(
+                        str(exc.detail), "invalid_taker_market"
+                    ),
+                )
+                raise
         elif strategy_type == "delta_neutral":
             long_leg = next((leg for leg in legs if leg.role in ("long", "maker")), None)
             short_leg = next((leg for leg in legs if leg.role in ("short", "taker")), None)
