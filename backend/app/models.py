@@ -55,6 +55,13 @@ class User(UserBase, table=True):
     items: list["Item"] = Relationship(back_populates="owner", cascade_delete=True)
     auth_provider: str = Field(default="local", max_length=32)
     external_id: str | None = Field(default=None, index=True, unique=True, max_length=255)
+    referral_code: str | None = Field(default=None, index=True, unique=True, max_length=24)
+    referred_by_user_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="user.id",
+        ondelete="SET NULL",
+    )
+    referred_at: datetime | None = Field(default=None)
     exchange_credentials: list["ExchangeCredential"] = Relationship(
         back_populates="user", cascade_delete=True
     )
@@ -650,6 +657,21 @@ class PerformancePoint(SQLModel):
 # Generic message
 class Message(SQLModel):
     message: str
+
+
+class ReferralCodeSet(SQLModel):
+    code: str
+
+
+class ReferralReferredUserPublic(SQLModel):
+    indicator: str
+    referred_at: datetime | None
+
+
+class ReferralMePublic(SQLModel):
+    referral_code: str | None
+    can_set_referral_code: bool
+    referred_users: list[ReferralReferredUserPublic] = Field(default_factory=list)
 
 
 # JSON payload containing access token

@@ -4,6 +4,10 @@ import { getAccessToken, usePrivy } from "@privy-io/react-auth"
 import { useEffect, useState } from "react"
 
 import { OpenAPI, type UserPublic } from "@/client"
+import {
+  clearPendingReferralCode,
+  getPendingReferralCode,
+} from "@/hooks/useReferralAttribution"
 
 const GUEST_MODE_STORAGE_KEY = "cent_guest_mode"
 
@@ -59,13 +63,21 @@ const useAuth = () => {
     queryFn: async () => {
       const token = await getAccessToken()
       if (!token) return null
+      const pendingReferralCode = getPendingReferralCode()
+      const headers: HeadersInit = {
+        Authorization: `Bearer ${token}`,
+      }
+      if (pendingReferralCode) {
+        headers["X-Referral-Code"] = pendingReferralCode
+      }
       const response = await fetch(`${OpenAPI.BASE}/api/v1/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
       })
       if (!response.ok) {
         return null
+      }
+      if (pendingReferralCode) {
+        clearPendingReferralCode()
       }
       return (await response.json()) as UserPublic
     },
