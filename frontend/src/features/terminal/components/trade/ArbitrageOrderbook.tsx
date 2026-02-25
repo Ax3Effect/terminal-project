@@ -121,6 +121,7 @@ interface ArbitrageOrderbookProps {
     exchangeA: ExchangeAccount;
     exchangeB: ExchangeAccount;
     activeTicker: { pair?: string | null };
+    activeTickerB?: { pair?: string | null };
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
     arbColors?: { colorA: string; colorB: string };
@@ -149,6 +150,7 @@ const ArbitrageOrderbook = ({
     exchangeA,
     exchangeB,
     activeTicker,
+    activeTickerB,
     onPriceClick,
     onBestPrices,
     arbColors,
@@ -176,16 +178,22 @@ const ArbitrageOrderbook = ({
     useEffect(() => { updateIntervalRef.current = updateInterval; }, [updateInterval]);
 
     /* ── Subscriptions ── */
-    const activePair =
+    const activePairA =
         typeof activeTicker.pair === 'string' && activeTicker.pair.trim()
             ? activeTicker.pair
             : 'BTC-USD';
-    const symbol = activePair.replace('/', '-').replace('-PERP', '');
+    const pairB = activeTickerB?.pair;
+    const activePairB =
+        typeof pairB === 'string' && pairB.trim()
+            ? pairB
+            : activePairA;
+    const symbolA = activePairA.replace('/', '-').replace('-PERP', '');
+    const symbolB = activePairB.replace('/', '-').replace('-PERP', '');
 
     const [bookA, setBookA] = useState<RawBook | null>(null);
     const [bookB, setBookB] = useState<RawBook | null>(null);
 
-    const useObSub = (exchangeId: string, setter: React.Dispatch<React.SetStateAction<RawBook | null>>) => {
+    const useObSub = (exchangeId: string, sym: string, setter: React.Dispatch<React.SetStateAction<RawBook | null>>) => {
         useEffect(() => {
             setter(null);
             let lastUpdate = 0;
@@ -198,7 +206,7 @@ const ArbitrageOrderbook = ({
                 timer = null;
             };
 
-            const subId = ExtendedDatafeed.subscribeOrderbook(exchangeId, symbol, (data) => {
+            const subId = ExtendedDatafeed.subscribeOrderbook(exchangeId, sym, (data) => {
                 const parsed: RawBook = {
                     bids: (data.bids || []).map((b) => ({ price: Number(b.price), size: Number(b.size) })),
                     asks: (data.asks || []).map((a) => ({ price: Number(a.price), size: Number(a.size) })),
@@ -215,16 +223,16 @@ const ArbitrageOrderbook = ({
                 ExtendedDatafeed.unsubscribe(exchangeId, subId);
                 if (timer) clearTimeout(timer);
             };
-        }, [exchangeId, symbol]);
+        }, [exchangeId, sym]);
     };
 
-    useObSub(exchangeA.id, setBookA);
-    useObSub(exchangeB.id, setBookB);
+    useObSub(exchangeA.id, symbolA, setBookA);
+    useObSub(exchangeB.id, symbolB, setBookB);
 
     useEffect(() => {
         autoPrecisionRef.current = true;
         setPrecision(null);
-    }, [exchangeA.id, exchangeB.id, symbol]);
+    }, [exchangeA.id, exchangeB.id, symbolA, symbolB]);
 
     /* ── Precision ── */
     const precisionOptions = useMemo(() => {

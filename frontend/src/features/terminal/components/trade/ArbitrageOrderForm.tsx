@@ -24,6 +24,7 @@ interface ArbitrageOrderFormProps {
     exchangeA: ExchangeAccount;
     exchangeB: ExchangeAccount;
     activeTicker?: TickerRow;
+    activeTickerB?: TickerRow;
     bestBid?: number | null;
     bestAsk?: number | null;
     orderbookPrice?: { price: number; ts: number } | null;
@@ -130,6 +131,7 @@ const ArbitrageOrderForm = ({
     exchangeA,
     exchangeB,
     activeTicker,
+    activeTickerB,
     bestBid: _bestBid,
     bestAsk: _bestAsk,
     orderbookPrice,
@@ -223,10 +225,12 @@ const ArbitrageOrderForm = ({
 
     /* ── Derived pair info ── */
     const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
+    const activePairB = typeof activeTickerB?.pair === 'string' && activeTickerB.pair.trim() ? activeTickerB.pair : activePair;
     const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
     const asset = pairParts[0] || 'BTC';
     const quoteAsset = (pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'USD';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
+    const marketSymbolB = activePairB.replace('/', '-').replace('-PERP', '');
     const marketSymbolKey = normalizeSymbolKey(marketSymbol);
 
     /* ── Credentials auto-resolve ── */
@@ -283,23 +287,32 @@ const ArbitrageOrderForm = ({
         staleTime: 60_000,
     });
 
+    const marketSymbolKeyB = normalizeSymbolKey(marketSymbolB);
+    const pairPartsB = activePairB.includes('/') ? activePairB.split('/') : activePairB.split('-');
+    const assetB = pairPartsB[0] || asset;
+    const quoteAssetB = (pairPartsB[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'USD';
     const marketRulesA = useMemo(() => extractMarketRules(marketsQueryA.data, marketSymbolKey, asset, quoteAsset), [marketsQueryA.data, marketSymbolKey, asset, quoteAsset]);
-    const marketRulesB = useMemo(() => extractMarketRules(marketsQueryB.data, marketSymbolKey, asset, quoteAsset), [marketsQueryB.data, marketSymbolKey, asset, quoteAsset]);
+    const marketRulesB = useMemo(() => extractMarketRules(marketsQueryB.data, marketSymbolKeyB, assetB, quoteAssetB), [marketsQueryB.data, marketSymbolKeyB, assetB, quoteAssetB]);
 
     /* ── Balance calculations ── */
-    const getBalance = (snapshot: AccountSnapshot | undefined, exchange: ExchangeAccount, credId: string | null | undefined) => {
+    const getBalance = (
+        snapshot: AccountSnapshot | undefined,
+        exchange: ExchangeAccount,
+        credId: string | null | undefined,
+        quoteSymbol: string,
+    ) => {
         if (!credId) return 0;
         const balances = snapshot?.ok ? snapshot.balances || [] : [];
-        // Filter by current market's quote asset
-        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteAsset);
+        // Filter by market quote asset for the specific leg.
+        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteSymbol);
         const available = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
         const total = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
         if (snapshot?.ok) return available > 0 ? available : total;
         return parseFloat((exchange.balance || '$0').replace(/,/g, '').replace('$', ''));
     };
 
-    const balanceA = getBalance(snapshotQueryA.data, exchangeA, credentialA?.id);
-    const balanceB = getBalance(snapshotQueryB.data, exchangeB, credentialB?.id);
+    const balanceA = getBalance(snapshotQueryA.data, exchangeA, credentialA?.id, quoteAsset);
+    const balanceB = getBalance(snapshotQueryB.data, exchangeB, credentialB?.id, quoteAssetB);
     const minBalance = Math.min(balanceA, balanceB);
 
     /* ── Max leverage from market rules ── */
@@ -497,23 +510,25 @@ const ArbitrageOrderForm = ({
             }
 
             // 2. Create long leg
+            const longMarket = longExchange.id === exchangeA.id ? marketSymbol : marketSymbolB;
             await requestWithAuth(`/api/v1/strategies/${strategy.id}/legs`, {
                 method: 'POST',
                 body: {
                     exchange_slug: longExchange.id,
                     credential_id: longCred.id,
-                    market: marketSymbol,
+                    market: longMarket,
                     role: 'long',
                 },
             });
 
             // 3. Create short leg
+            const shortMarket = shortExchange.id === exchangeA.id ? marketSymbol : marketSymbolB;
             await requestWithAuth(`/api/v1/strategies/${strategy.id}/legs`, {
                 method: 'POST',
                 body: {
                     exchange_slug: shortExchange.id,
                     credential_id: shortCred.id,
-                    market: marketSymbol,
+                    market: shortMarket,
                     role: 'short',
                 },
             });
@@ -587,7 +602,7 @@ const ArbitrageOrderForm = ({
             }
 
             const payloadB: Record<string, unknown> = {
-                market: marketSymbol,
+                market: marketSymbolB,
                 side: directionB,
                 order_type: orderTypeB,
                 size: normB.size,
@@ -675,11 +690,11 @@ const ArbitrageOrderForm = ({
                 }),
                 requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialB.id}/orders`, {
                     method: 'POST',
-                    body: { market: marketSymbol, side: 'buy', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
+                    body: { market: marketSymbolB, side: 'buy', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
                 }).catch(() => null).then(async (r) => {
                     const r2 = await requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialB.id}/orders`, {
                         method: 'POST',
-                        body: { market: marketSymbol, side: 'sell', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
+                        body: { market: marketSymbolB, side: 'sell', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
                     }).catch(() => null);
                     return r?.ok ? r : r2?.ok ? r2 : r ?? r2;
                 }),

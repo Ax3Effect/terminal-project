@@ -289,6 +289,13 @@ def _build_range_grid_config(config: dict[str, Any]) -> RangeGridConfig | None:
         post_only=bool(config.get("post_only", True)),
         cooldown_seconds=float(config.get("cooldown_seconds", 2)),
         max_consecutive_errors=int(config.get("max_consecutive_errors", 10)),
+        close_on_stop=bool(config.get("close_on_stop", True)),
+        unwind_mode=str(config.get("unwind_mode", "MARKET")).upper(),
+        unwind_limit_offset_bps=_to_decimal(config.get("unwind_limit_offset_bps")) or Decimal("50"),
+        reconcile_interval_s=int(config.get("reconcile_interval_s", 60)),
+        instance_id=config.get("instance_id"),
+        leverage=_to_decimal(config.get("leverage")) or Decimal("1"),
+        direction=str(config.get("direction", "RANGE")).upper(),
     )
 
 
@@ -332,7 +339,6 @@ def _build_spread_grid_config(config: dict[str, Any]) -> SpreadGridConfig | None
         reset_threshold_bps=_to_decimal(config.get("reset_threshold_bps")) or Decimal("20"),
         min_spread_ticks=int(config.get("min_spread_ticks", 2)),
         chase_on_fill=bool(config.get("chase_on_fill", True)),
-        max_inventory=_to_decimal(config.get("max_inventory")) or Decimal("50"),
         margin_budget=_to_decimal(config.get("margin_budget")) or Decimal("50"),
         leverage=_to_decimal(config.get("leverage")) or Decimal("20"),
         session_stop_loss_usd=_to_decimal(config.get("session_stop_loss_usd")) or Decimal("50"),

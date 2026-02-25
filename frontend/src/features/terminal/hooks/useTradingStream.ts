@@ -213,6 +213,13 @@ export const useTradingStream = (
       }
       if (eventType === 'order.upsert' && event.order) {
         const order = event.order;
+        const orderStatus = String(
+          (order as Record<string, unknown>).status ?? '',
+        ).toLowerCase();
+        const isTerminal =
+          orderStatus === 'filled' ||
+          orderStatus === 'canceled' ||
+          orderStatus === 'rejected';
         const cache = queryClient.getQueryCache().findAll({
           predicate: (query) => {
             const key = query.queryKey as unknown[];
@@ -240,7 +247,8 @@ export const useTradingStream = (
             const nextItems = items.filter(
               (item) => String((item as Record<string, unknown>).id ?? '') !== orderId,
             );
-            if (matchesMarket && orderId) {
+            // Only add back if order is still active (not filled/canceled/rejected)
+            if (matchesMarket && orderId && !isTerminal) {
               nextItems.push(order);
             }
             return { ...base, ok: true, items: nextItems };

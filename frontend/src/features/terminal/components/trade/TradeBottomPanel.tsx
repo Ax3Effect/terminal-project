@@ -121,6 +121,7 @@ interface Strategy {
     cpm: string;
     strategyType?: string;
     runtimeState?: Record<string, unknown>;
+    config?: Record<string, unknown>;
 }
 
 interface BackendStrategySummary {
@@ -135,6 +136,7 @@ interface BackendStrategySummary {
     createdAt?: string | null;
     strategyType?: string;
     runtimeState?: Record<string, unknown>;
+    config?: Record<string, unknown>;
 }
 
 interface ExchangeCredential {
@@ -152,6 +154,7 @@ interface TradeBottomPanelProps {
     streamConnected?: boolean;
     onGridPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    getVisiblePriceRangeRef?: React.MutableRefObject<(() => { min: number; max: number } | null) | null>;
     arbitrageMode?: boolean;
     arbitrageExchanges?: ExchangeAccount[];
     arbColors?: { colorA: string; colorB: string };
@@ -253,6 +256,7 @@ const TradeBottomPanel = ({
     streamConnected = false,
     onGridPreviewLines,
     gridLineMoveRef,
+    getVisiblePriceRangeRef,
     arbitrageMode = false,
     arbitrageExchanges = [],
     arbColors,
@@ -336,6 +340,7 @@ const TradeBottomPanel = ({
             activeTicker,
             activeExchange,
             onClose: () => setActiveConfigurator(null),
+            getVisiblePriceRangeRef,
         };
 
         switch (activeConfigurator) {
@@ -965,6 +970,7 @@ const TradeBottomPanel = ({
             })(),
             strategyType: (item as any).strategyType ?? (item as any).strategy_type ?? '',
             runtimeState: (item as any).runtimeState ?? (item as any).runtime_state ?? {},
+            config: (item as any).config ?? {},
         }));
         // Sort: Running first, then by createdAt newest-first
         mapped.sort((a, b) => {
@@ -1554,14 +1560,19 @@ const TradeBottomPanel = ({
         return openOrdersFromApi;
     }, [arbitrageMode, arbSecondExchange, openOrdersFromApi, arbSecondOpenOrders]);
 
+    const gridTypes = ['range_grid', 'spread_grid', 'grid', 'grid_v2'];
+    const nonGridStrategies = useMemo(() => normalizedStrategies.filter(s => !gridTypes.includes(s.strategyType || '')), [normalizedStrategies]);
+    const gridStrategies = useMemo(() => normalizedStrategies.filter(s => gridTypes.includes(s.strategyType || '')), [normalizedStrategies]);
+
     const snapshotData = useMemo(() => ({
-        strategies: normalizedStrategies,
+        strategies: nonGridStrategies,
+        grids: gridStrategies,
         positions: snapshotPositions,
         openOrders: mergedOpenOrders,
         orderHistory: orderHistoryFromApi,
         tradeHistory: tradeHistoryFromApi,
         pnl: [] as PnL[],
-    }), [normalizedStrategies, snapshotPositions, mergedOpenOrders, orderHistoryFromApi, tradeHistoryFromApi]);
+    }), [nonGridStrategies, gridStrategies, snapshotPositions, mergedOpenOrders, orderHistoryFromApi, tradeHistoryFromApi]);
 
     // 1. Select Data Source
     const currentData = snapshotData;
@@ -1816,6 +1827,197 @@ const TradeBottomPanel = ({
                         );
                     }
                     return <span className="text-muted-foreground">{row.uptime}</span>;
+                },
+            },
+            {
+                header: '',
+                accessor: 'delete',
+                width: '40px',
+                render: (row: Strategy) => (
+                    <Button
+                        onClick={() => handleQuickDelete(row)}
+                        disabled={strategyActionId === row.id}
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-short hover:bg-short/10"
+                        aria-label="Delete strategy"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                )
+            },
+            {
+                header: 'Actions',
+                accessor: 'actions',
+                width: 'minmax(80px, 0.7fr)',
+                render: (row: Strategy) => (
+                    <div className="flex items-center gap-2">
+                        {row.status === 'Running' ? (
+                            <Button
+                                onClick={() => handleStrategyStop(row)}
+                                disabled={strategyActionId === row.id}
+                                className="h-7 px-2 py-1 bg-short/10 hover:bg-short/20 text-short rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {strategyActionId === row.id ? 'Stopping...' : 'Stop'}
+                            </Button>
+                        ) : (
+                            <Button
+                                onClick={() => handleStrategyResume(row)}
+                                disabled={strategyActionId === row.id}
+                                className="h-7 px-2 py-1 bg-long/10 hover:bg-long/20 text-long rounded-xl text-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {strategyActionId === row.id ? 'Starting...' : 'Resume'}
+                            </Button>
+                        )}
+                    </div>
+                )
+            }
+        ],
+        grids: [
+            {
+                header: 'Name',
+                accessor: 'name',
+                className: 'text-foreground font-medium',
+                render: (row: Strategy) => {
+                    const typeLabels: Record<string, string> = { range_grid: 'RG', spread_grid: 'SG', grid: 'G', grid_v2: 'G2' };
+                    const badge = row.strategyType ? typeLabels[row.strategyType] : null;
+                    return (
+                        <div className="flex items-center gap-1.5">
+                            {badge && <span className="text-3xs font-bold px-1 py-0.5 rounded bg-primary/15 text-primary shrink-0">{badge}</span>}
+                            <span className="truncate">{row.name}</span>
+                        </div>
+                    );
+                },
+            },
+            {
+                header: 'Status',
+                accessor: 'status',
+                render: (row: Strategy) => {
+                    const isRunning = row.status === 'Running' && !row.errorMessage;
+                    const isError = !!row.errorMessage;
+                    const isStopped = row.status === 'Stopped' && !row.errorMessage;
+                    const textColor = isRunning ? 'text-long bg-long/20' : (isError || isStopped) ? 'text-short bg-short/20' : 'text-muted-foreground bg-accent';
+                    const dotColor = isRunning ? 'bg-long' : (isError || isStopped) ? 'bg-short' : 'bg-muted-foreground';
+                    return (
+                        <span className={`${textColor} px-1.5 py-0.5 rounded-xl text-2xs font-medium flex items-center gap-1 w-fit`}>
+                            <div className={`w-1.5 h-1.5 rounded-full ${dotColor}`}></div>
+                            {row.status}
+                        </span>
+                    );
+                }
+            },
+            { header: 'Market', accessor: 'market', className: 'text-foreground' },
+            {
+                header: 'Mode',
+                accessor: 'direction',
+                width: '90px',
+                render: (row: Strategy) => {
+                    const cfg = row.config || {};
+                    if (row.strategyType === 'spread_grid') {
+                        const bps = Number(cfg.spacing_bps ?? 0);
+                        if (bps === -1) return <span className="text-sky-400 bg-sky-500/20 px-1.5 py-0.5 rounded-lg text-2xs font-medium">BBA</span>;
+                        if (bps === -2) return <span className="text-orange-400 bg-orange-500/20 px-1.5 py-0.5 rounded-lg text-2xs font-medium">Taker</span>;
+                        return <span className="text-foreground bg-accent px-1.5 py-0.5 rounded-lg text-2xs font-medium">{bps}bps</span>;
+                    }
+                    const dir = String(cfg.direction || 'RANGE').toUpperCase();
+                    const color = dir === 'LONG' ? 'text-long bg-long/20' : dir === 'SHORT' ? 'text-short bg-short/20' : 'text-muted-foreground bg-accent';
+                    return <span className={`${color} px-1.5 py-0.5 rounded-lg text-2xs font-medium`}>{dir}</span>;
+                },
+            },
+            {
+                header: 'Range',
+                accessor: 'range',
+                render: (row: Strategy) => {
+                    const cfg = row.config || {};
+                    const low = cfg.lower_price;
+                    const high = cfg.upper_price;
+                    if (!low && !high) return <span className="text-muted-foreground">—</span>;
+                    return (
+                        <div className="flex flex-col">
+                            <span className="text-foreground text-2xs">${Number(low).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                            <span className="text-foreground text-2xs">${Number(high).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                        </div>
+                    );
+                },
+            },
+            {
+                header: 'Stop Loss',
+                accessor: 'stopLoss',
+                render: (row: Strategy) => {
+                    const cfg = row.config || {};
+                    const slLow = cfg.stop_loss_lower;
+                    const slHigh = cfg.stop_loss_upper;
+                    const sessionSl = cfg.session_stop_loss_usd;
+                    if (!slLow && !slHigh && !sessionSl) return <span className="text-muted-foreground">—</span>;
+                    if (sessionSl && !slLow && !slHigh) {
+                        return <span className="text-short">-${Number(sessionSl).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
+                    }
+                    return (
+                        <div className="flex flex-col">
+                            {slLow != null && <span className="text-short text-2xs">${Number(slLow).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
+                            {slHigh != null && <span className="text-short text-2xs">${Number(slHigh).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
+                        </div>
+                    );
+                },
+            },
+            {
+                header: 'Margin',
+                accessor: 'margin',
+                render: (row: Strategy) => {
+                    const cfg = row.config || {};
+                    const margin = cfg.margin ?? cfg.margin_budget;
+                    if (!margin) return <span className="text-muted-foreground">—</span>;
+                    return <span className="text-foreground">${Number(margin).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
+                },
+            },
+            {
+                header: 'Leverage',
+                accessor: 'leverage',
+                render: (row: Strategy) => {
+                    const cfg = row.config || {};
+                    const lev = cfg.leverage;
+                    if (!lev) return <span className="text-muted-foreground">—</span>;
+                    return <span className="text-foreground">{Number(lev)}x</span>;
+                },
+            },
+            {
+                header: 'Total P&L',
+                accessor: 'pnl',
+                render: (row: Strategy) => (
+                    <div className="flex flex-col font-medium">
+                        <span className={`font-medium ${row.pnl.isPositive ? 'text-long' : 'text-short'}`}>{row.pnl.value}</span>
+                        <span className={`text-2xs px-1 rounded-xl w-fit mt-0.5 ${row.pnl.isPositive ? 'text-long bg-long/10' : 'text-short bg-short/10'}`}>{row.pnl.percent}</span>
+                    </div>
+                )
+            },
+            { header: 'Volume', accessor: 'volume', className: 'text-foreground' },
+            { header: 'CPM', accessor: 'cpm', className: 'text-foreground' },
+            {
+                header: 'Exposure',
+                accessor: 'exposure',
+                render: (row: Strategy) => {
+                    const rs = row.runtimeState || {};
+                    const pos = Number(rs.position ?? rs.net_position ?? 0);
+                    const entry = Number(rs.avg_entry ?? rs.avg_entry_price ?? 0);
+                    if (!pos) return <span className="text-muted-foreground">—</span>;
+                    const isLong = pos > 0;
+                    const notional = Math.abs(pos) * (entry || 1);
+                    return (
+                        <div className="flex flex-col">
+                            <span className={isLong ? 'text-long' : 'text-short'}>{pos > 0 ? '+' : ''}{pos.toFixed(4)}</span>
+                            {entry > 0 && <span className="text-2xs text-muted-foreground">${notional.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
+                        </div>
+                    );
+                },
+            },
+            {
+                header: 'Fees',
+                accessor: 'fees',
+                render: (row: Strategy) => {
+                    const rs = row.runtimeState || {};
+                    const fees = Number(rs.total_fees ?? 0);
+                    if (!fees) return <span className="text-muted-foreground">—</span>;
+                    return <span className="text-short">-${fees.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
                 },
             },
             {
@@ -2261,6 +2463,7 @@ const TradeBottomPanel = ({
     const getActiveData = () => {
         switch (activePanel) {
             case 'strategies': return currentData.strategies;
+            case 'grids': return currentData.grids;
             case 'positions': {
                 if (allMarkets || !marketParamRaw) return currentData.positions;
                 const key = normalizeSymbolKey(marketParamRaw);
@@ -2316,7 +2519,8 @@ const TradeBottomPanel = ({
 
     // Tab configuration for TablePanel
     const tabs: TabConfig[] = [
-        { id: 'strategies', label: 'Strategies', count: currentData.strategies.length },
+        { id: 'strategies', label: 'Strategies', count: currentData.strategies.filter(s => s.status === 'Running').length },
+        { id: 'grids', label: 'Grids', count: currentData.grids.filter(s => s.status === 'Running').length },
         { id: 'positions', label: 'Positions', count: filteredPositionsCount },
         { id: 'open-orders', label: 'Open Orders', count: currentData.openOrders.length },
         { id: 'order-history', label: 'Order History' },
@@ -2331,7 +2535,7 @@ const TradeBottomPanel = ({
 
     // Render table header row
     const renderTableHeader = () => {
-        if (activePanel === 'strategies' && activeData.length === 0) return null;
+        if ((activePanel === 'strategies' || activePanel === 'grids') && activeData.length === 0) return null;
         return (
             <>
                 {activePanel === 'open-orders' && (
@@ -2356,7 +2560,7 @@ const TradeBottomPanel = ({
                         {cancelError}
                     </div>
                 )}
-                {activePanel === 'strategies' && strategyError && (
+                {(activePanel === 'strategies' || activePanel === 'grids') && strategyError && (
                     <div className="px-4 py-2 text-2xs text-short bg-short/10 border-b border-short/30">
                         {strategyError}
                     </div>
@@ -2393,7 +2597,7 @@ const TradeBottomPanel = ({
                         return (
                             <div
                                 key={index}
-                                className={`px-4 py-2 font-normal whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'} ${isSortable ? 'cursor-pointer select-none hover:text-foreground transition-colors' : ''}`}
+                                className={`px-3 py-1.5 font-normal whitespace-nowrap ${col.className?.includes('text-right') ? 'text-right' : 'text-left'} ${isSortable ? 'cursor-pointer select-none hover:text-foreground transition-colors' : ''}`}
                                 onClick={isSortable ? () => handleSort(col.sortKey) : undefined}
                             >
                                 <span className="inline-flex items-center gap-0.5">
@@ -2440,7 +2644,7 @@ const TradeBottomPanel = ({
                 {activeConfigurator ? (
                     renderConfigurator()
                 ) : activeData.length > 0 ? (
-                    <div className="text-xs min-w-max">
+                    <div className="text-2xs">
                         {activeData.map((row: any) => (
                             <div
                                 key={row.id}
@@ -2450,7 +2654,7 @@ const TradeBottomPanel = ({
                                 {activeColumns.map((col: any, index: number) => (
                                     <div
                                         key={index}
-                                        className={`px-4 py-2 whitespace-nowrap ${col.className || ''}`}
+                                        className={`px-3 py-1 whitespace-nowrap ${col.className || ''}`}
                                     >
                                         {col.render ? col.render(row) : row[col.accessor]}
                                     </div>

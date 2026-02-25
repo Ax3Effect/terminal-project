@@ -445,6 +445,10 @@ async def _validate_range_grid_config(
     if num_levels < 3 or num_levels > 100:
         raise HTTPException(status_code=400, detail="num_levels must be between 3 and 100")
 
+    direction = str(config.get("direction", "RANGE")).upper()
+    if direction not in ("LONG", "RANGE", "SHORT"):
+        raise HTTPException(status_code=400, detail="direction must be LONG, RANGE, or SHORT")
+
     # Stop loss (price-based, optional)
     sl_lower = config.get("stop_loss_lower")
     sl_upper = config.get("stop_loss_upper")
@@ -509,11 +513,10 @@ async def _validate_spread_grid_config(
         raise HTTPException(status_code=400, detail="Invalid order_size")
 
     spacing_bps = _as_decimal(config.get("spacing_bps", -1), "spacing_bps")
-    # Allow -2 (Taker BBA), -1 (Join BBA), or positive fixed-offset values.
-    if spacing_bps not in (Decimal("-2"), Decimal("-1")) and spacing_bps <= 0:
+    # Allow -1 (Join BBA), -2 (Taker FOK) or positive values
+    if spacing_bps not in (Decimal("-1"), Decimal("-2")) and spacing_bps <= 0:
         raise HTTPException(
-            status_code=400,
-            detail="spacing_bps must be -2 (Taker BBA), -1 (Join BBA), or positive",
+            status_code=400, detail="spacing_bps must be -1 (Join BBA), -2 (Taker) or positive"
         )
 
     reset_threshold_bps = _as_decimal(config.get("reset_threshold_bps", 20), "reset_threshold_bps")
@@ -523,12 +526,6 @@ async def _validate_spread_grid_config(
     if spacing_bps > 0 and reset_threshold_bps <= spacing_bps:
         raise HTTPException(
             status_code=400, detail="reset_threshold_bps must be greater than spacing_bps"
-        )
-
-    max_inventory = _as_decimal(config.get("max_inventory", 50), "max_inventory")
-    if max_inventory <= order_size:
-        raise HTTPException(
-            status_code=400, detail="max_inventory must be greater than order_size"
         )
 
     session_stop_loss = _as_decimal(config.get("session_stop_loss_usd", 50), "session_stop_loss_usd")
@@ -1120,6 +1117,7 @@ async def list_strategy_summary(
                 strategy_type=strategy.strategy_type or "",
                 runtime_state=run.runtime_state if run else {},
                 created_at=strategy.created_at,
+                config=_json_safe_config(strategy.config or {}),
             )
         )
     return response

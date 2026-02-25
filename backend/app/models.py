@@ -609,6 +609,7 @@ class StrategySummary(SQLModel):
     strategy_type: str = Field(default="", alias="strategyType")
     runtime_state: dict[str, Any] = Field(default_factory=dict, alias="runtimeState")
     created_at: datetime | None = Field(default=None, alias="createdAt")
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class RiskState(SQLModel, table=True):

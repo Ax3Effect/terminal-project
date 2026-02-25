@@ -50,6 +50,8 @@ interface TVChartContainerProps {
   credentialId?: string | null;
   gridPreviewLines?: GridPreviewLine[];
   onGridLineMove?: (id: string, newPrice: number) => void;
+  onVisibleRangeGetter?: (getter: (() => { min: number; max: number } | null) | null) => void;
+  activeTickerB?: { pair?: string | null };
   arbitrageMode?: boolean;
   arbitrageExchanges?: { name: string }[];
 }
@@ -113,6 +115,8 @@ export const TVChartContainer = ({
   credentialId,
   gridPreviewLines = [],
   onGridLineMove,
+  onVisibleRangeGetter,
+  activeTickerB,
   arbitrageMode = false,
   arbitrageExchanges = [],
 }: TVChartContainerProps) => {
@@ -161,6 +165,8 @@ export const TVChartContainer = ({
   const gridPreviewLinesRef = useRef(new Map<string, IOrderLineAdapter>());
   const onGridLineMoveRef = useRef(onGridLineMove);
   onGridLineMoveRef.current = onGridLineMove;
+  const onVisibleRangeGetterRef = useRef(onVisibleRangeGetter);
+  onVisibleRangeGetterRef.current = onVisibleRangeGetter;
   const lastSymbolRef = useRef<string | null>(null);
   const compareStudyIdRef = useRef<string | null>(null);
   const midPriceRef = useRef<number>(0);
@@ -377,6 +383,22 @@ export const TVChartContainer = ({
       } else {
         chart.createStudy('Volume', false, false).then(() => resizePanes());
       }
+
+      // Expose visible price range getter
+      onVisibleRangeGetterRef.current?.(() => {
+        try {
+          const panes = tvWidgetRef.current?.activeChart()?.getPanes();
+          if (!panes || panes.length === 0) return null;
+          const range = panes[0].getMainSourcePriceRange();
+          if (!range) return null;
+          const min = range.minValue();
+          const max = range.maxValue();
+          if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) return null;
+          return { min, max };
+        } catch {
+          return null;
+        }
+      });
     });
 
     // ResizeObserver to handle panel resizing
@@ -399,6 +421,7 @@ export const TVChartContainer = ({
     return () => {
       chartReadyRef.current = false;
       setChartReady(false);
+      onVisibleRangeGetterRef.current?.(null);
       symbolSwitchInFlightRef.current = false;
       clearAllChartLines();
       if (resizeObserver) {
@@ -729,6 +752,7 @@ export const TVChartContainer = ({
     // Draggable line IDs (SL, TP, range bounds, mid, scaled bounds)
     const draggableIds = new Set([
       'sl-long', 'sl-short', 'tp-long', 'tp-short',
+      'sl-low', 'sl-high',
       'range-low', 'range-high', 'range-mid',
       'scaled-from', 'scaled-to',
     ]);
@@ -848,7 +872,12 @@ export const TVChartContainer = ({
       }
 
       // Add Overlay study for exchange B (actual prices, same right scale, with exchange name)
-      const symbolB = `${arbitrageExchanges[1].name}:${pair}`;
+      const rawPairB =
+        typeof activeTickerB?.pair === "string" && activeTickerB.pair.trim()
+          ? activeTickerB.pair
+          : rawPair;
+      const pairB = rawPairB.replace("/", "-").replace("-PERP", "");
+      const symbolB = `${arbitrageExchanges[1].name}:${pairB}`;
       chart.createStudy(
         'Overlay',
         true,   // forceOverlay — draw on main pane
@@ -869,7 +898,7 @@ export const TVChartContainer = ({
       }
       chart.setChartType(1);
     }
-  }, [arbitrageMode, arbitrageExchanges, chartReady, activeTicker.pair]);
+  }, [arbitrageMode, arbitrageExchanges, chartReady, activeTicker.pair, activeTickerB?.pair]);
 
   return (
     <div style={{ position: "relative", height: "100%", width: "100%" }}>

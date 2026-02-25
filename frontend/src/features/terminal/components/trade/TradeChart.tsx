@@ -48,11 +48,13 @@ interface TradeChartProps {
   credentialId?: string | null
   gridPreviewLines?: GridPreviewLine[]
   onGridLineMove?: (id: string, newPrice: number) => void
+  onVisibleRangeGetter?: (getter: (() => { min: number; max: number } | null) | null) => void
+  activeTickerB?: { pair?: string | null }
   arbitrageMode?: boolean
   arbitrageExchanges?: { name: string }[]
 }
 
-const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLines, onGridLineMove, arbitrageMode, arbitrageExchanges }: TradeChartProps) => {
+const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLines, onGridLineMove, onVisibleRangeGetter, activeTickerB, arbitrageMode, arbitrageExchanges }: TradeChartProps) => {
   const pair =
     typeof activeTicker.pair === 'string' && activeTicker.pair.trim()
       ? activeTicker.pair
@@ -124,6 +126,8 @@ const TradeChart = ({ activeExchange, activeTicker, credentialId, gridPreviewLin
           credentialId={credentialId}
           gridPreviewLines={gridPreviewLines}
           onGridLineMove={onGridLineMove}
+          onVisibleRangeGetter={onVisibleRangeGetter}
+          activeTickerB={activeTickerB}
           arbitrageMode={arbitrageMode}
           arbitrageExchanges={arbitrageExchanges}
         />

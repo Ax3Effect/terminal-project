@@ -10,18 +10,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Callable
 
 from app.exchanges.base import ExchangeConnector
-from app.exchanges.types import OrderSide
+from app.exchanges.types import OrderRequest, OrderSide, OrderType, TimeInForce
 from app.mm_service.strategies.algo_common import (
     AlgoProgress,
     _ZERO,
     _ONE,
-    cancel_all_child_orders,
-    place_limit_order,
     round_down_to_lot,
     round_to_tick,
 )
@@ -192,26 +190,54 @@ async def run_scale_strategy(
     prefix = f"sc{__import__('uuid').uuid4().hex[:6]}"
 
     try:
-        # Place all orders
+        # Build batch of order requests for all valid levels
+        order_type = OrderType.POST_ONLY if config.post_only else OrderType.LIMIT
+        pending_levels: list[ScaleLevel] = []
+        requests: list[OrderRequest] = []
+
         for lv in levels:
             if stop_event.is_set():
                 break
             if lv.status == "cancelled":
                 continue
 
-            order_id = await place_limit_order(
-                connector, config.market, side, lv.price, lv.qty,
-                tick_size, lot_size,
-                post_only=config.post_only,
-                client_prefix=prefix,
-            )
-            if order_id:
-                lv.order_id = order_id
-                lv.status = "open"
-                tracked_ids.add(order_id)
-                logger.info("[scale] Placed level %d: %s @ %s (id=%s)", lv.index, lv.qty, lv.price, order_id)
-            else:
+            price = round_to_tick(lv.price, tick_size)
+            qty = round_down_to_lot(lv.qty, lot_size)
+            if price <= _ZERO or qty <= _ZERO:
                 lv.status = "cancelled"
+                continue
+
+            cid = f"{prefix}{__import__('uuid').uuid4().hex[:10]}"
+            requests.append(OrderRequest(
+                market=config.market,
+                side=side,
+                order_type=order_type,
+                price=price,
+                size=qty,
+                client_order_id=cid,
+                post_only=config.post_only,
+                time_in_force=TimeInForce.GTC,
+            ))
+            pending_levels.append(lv)
+
+        # Place all orders in a single batch call
+        if requests:
+            try:
+                results = await connector.batch_place(requests)
+                for lv, order in zip(pending_levels, results):
+                    if order.id:
+                        lv.order_id = order.id
+                        lv.status = "open"
+                        tracked_ids.add(order.id)
+                        logger.info("[scale] Placed level %d: %s @ %s (id=%s)", lv.index, lv.qty, lv.price, order.id)
+                    else:
+                        lv.status = "cancelled"
+                        logger.warning("[scale] Level %d rejected by exchange", lv.index)
+            except Exception as exc:
+                logger.error("[scale] batch_place failed: %s", exc, exc_info=True)
+                for lv in pending_levels:
+                    if lv.status != "open":
+                        lv.status = "cancelled"
 
         # Emit initial state
         if on_state:
@@ -277,10 +303,19 @@ async def run_scale_strategy(
     except Exception as exc:
         logger.error("[scale] Fatal: %s", exc, exc_info=True)
     finally:
-        # Cancel remaining orders
-        remaining_ids = {lv.order_id for lv in levels if lv.order_id and lv.status == "open"}
+        # Cancel remaining orders via batch_cancel
+        remaining_ids = [lv.order_id for lv in levels if lv.order_id and lv.status == "open"]
         if remaining_ids:
-            await cancel_all_child_orders(connector, config.market, remaining_ids)
+            try:
+                await connector.batch_cancel(remaining_ids)
+                logger.info("[scale] batch_cancel OK: %d orders", len(remaining_ids))
+            except Exception as exc:
+                logger.warning("[scale] batch_cancel failed: %s, falling back to individual", exc)
+                for order_id in remaining_ids:
+                    try:
+                        await connector.cancel_order(order_id)
+                    except Exception:
+                        pass
 
         elapsed = time.monotonic() - start_time
         logger.info(

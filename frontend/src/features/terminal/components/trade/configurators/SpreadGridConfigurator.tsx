@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Loader2, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,7 +34,7 @@ interface AccountSnapshot {
     is_temporary?: boolean;
 }
 
-type SpacingMode = 'bba' | 'fixed';
+type SpacingMode = 'bba' | 'taker' | 'fixed';
 
 const inputClass =
     'h-9 text-sm text-right bg-input border-border [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
@@ -159,21 +159,20 @@ const SpreadGridConfigurator = ({
     // ── State ──────────────────────────────────────────────────────────
     const [spacingMode, setSpacingMode] = useState<SpacingMode>('bba');
     const [orderSizeUsdStr, setOrderSizeUsdStr] = useState('');   // notional USD per order
-    const [spacingBpsStr, setSpacingBpsStr] = useState('20');
+    const [spacingBpsStr, setSpacingBpsStr] = useState('1');
     const [resetThresholdStr, setResetThresholdStr] = useState('20');
-    const [maxInvUsdStr, setMaxInvUsdStr] = useState('');         // max inventory in USD
     const [stopLossStr, setStopLossStr] = useState('50');
     const [leverageStr, setLeverageStr] = useState('');
     const [marginStr, setMarginStr] = useState('');
 
     // Phase 2 fields
-    const [chaseOnFill, setChaseOnFill] = useState(true);
+    const [chaseOnFill, setChaseOnFill] = useState(false);
     const [maxResetsStr, setMaxResetsStr] = useState('5');
     const [minSpreadTicksStr, setMinSpreadTicksStr] = useState('1');
+    const [exitOffsetTicksStr, setExitOffsetTicksStr] = useState('1');
     const [closeOnStop, setCloseOnStop] = useState(true);
     const [unwindMode, setUnwindMode] = useState<'MARKET' | 'AGGRESSIVE_LIMIT'>('MARKET');
 
-    const [showAdvanced, setShowAdvanced] = useState(false);
     const [isDeploying, setIsDeploying] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -207,21 +206,15 @@ const SpreadGridConfigurator = ({
         return roundQty(effectiveOrderSizeUsd / currentPrice);
     }, [currentPrice, effectiveOrderSizeUsd, lotSize, assetPrecision]);
 
-    // Max inventory: user types USD, convert to qty for API
-    const maxInvUsdNum = parseFloat(maxInvUsdStr) || 0;
-    const maxInventoryQty = useMemo(() => {
-        if (currentPrice <= 0 || maxInvUsdNum <= 0) return 0;
-        return roundQty(maxInvUsdNum / currentPrice);
-    }, [currentPrice, maxInvUsdNum, lotSize, assetPrecision]);
-
     const spacingBpsNum = parseFloat(spacingBpsStr) || 20;
     const resetThresholdNum = parseFloat(resetThresholdStr) || 20;
     const stopLossNum = parseFloat(stopLossStr) || 50;
     const maxResetsNum = parseInt(maxResetsStr) || 5;
     const minSpreadTicksNum = parseInt(minSpreadTicksStr) ?? 1;
+    const exitOffsetTicksNum = parseInt(exitOffsetTicksStr) || 1;
 
     // Effective spacing_bps for API
-    const effectiveSpacingBps = spacingMode === 'bba' ? -1 : spacingBpsNum;
+    const effectiveSpacingBps = spacingMode === 'bba' ? -1 : spacingMode === 'taker' ? -2 : spacingBpsNum;
 
     // ── Preview lines ──────────────────────────────────────────────────
     useEffect(() => {
@@ -235,6 +228,9 @@ const SpreadGridConfigurator = ({
         if (spacingMode === 'bba') {
             if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid, label: 'BUY (BBA)', color: 'long' });
             if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk, label: 'SELL (BBA)', color: 'short' });
+        } else if (spacingMode === 'taker') {
+            if (bestAsk > 0) lines.push({ id: 'sg-buy', price: bestAsk, label: 'BUY FOK', color: 'long' });
+            if (bestBid > 0) lines.push({ id: 'sg-sell', price: bestBid, label: 'SELL FOK', color: 'short' });
         } else {
             const offset = currentPrice * spacingBpsNum / 10000;
             const buyPrice = currentPrice - offset;
@@ -256,8 +252,6 @@ const SpreadGridConfigurator = ({
         const minSize = marketInfo.minOrderSize ?? lotSize;
         if (minSize && effectiveOrderSizeQty > 0 && effectiveOrderSizeQty < minSize)
             errors.push(`Order size below exchange minimum (${fmtQty(minSize)} ${asset})`);
-        if (maxInvUsdNum > 0 && maxInventoryQty <= effectiveOrderSizeQty) errors.push('Max inventory must be greater than order size');
-        if (maxInvUsdNum <= 0) errors.push('Max inventory must be positive');
         if (stopLossNum <= 0) errors.push('Stop loss must be positive');
         if (spacingMode === 'fixed' && spacingBpsNum <= 0) errors.push('Spacing must be positive');
         if (spacingMode === 'fixed' && resetThresholdNum <= spacingBpsNum)
@@ -265,7 +259,7 @@ const SpreadGridConfigurator = ({
         if (maxResetsNum < 1) errors.push('Max resets/min must be at least 1');
         if (isNaN(minSpreadTicksNum) || minSpreadTicksNum < 0) errors.push('Min spread ticks must be >= 0');
         return errors;
-    }, [credentialId, currentPrice, effectiveOrderSizeQty, lotSize, maxInvUsdNum, maxInventoryQty,
+    }, [credentialId, currentPrice, effectiveOrderSizeQty, lotSize,
         stopLossNum, spacingMode, spacingBpsNum, resetThresholdNum,
         maxResetsNum, minSpreadTicksNum]);
 
@@ -286,11 +280,13 @@ const SpreadGridConfigurator = ({
             reset_threshold_bps: String(resetThresholdNum),
             min_spread_ticks: minSpreadTicksNum,
             chase_on_fill: chaseOnFill,
-            max_inventory: String(maxInventoryQty),
+            margin_budget: String(marginNum > 0 ? marginNum : 50),
+            leverage: String(leverageNum),
             session_stop_loss_usd: String(stopLossNum),
             max_resets_per_minute: maxResetsNum,
             close_on_stop: closeOnStop,
             unwind_mode: unwindMode,
+            exit_offset_ticks: exitOffsetTicksNum,
         };
 
         try {
@@ -328,27 +324,31 @@ const SpreadGridConfigurator = ({
         <div className="p-4">
             {/* ── Header ─────────────────────────────────────────────── */}
             <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                    <div>
-                        <h3 className="text-sm font-medium text-foreground">Spread Grid</h3>
-                        <p className="text-2xs text-muted-foreground">
+                <div>
+                    <h3 className="text-sm font-medium text-foreground">Spread Grid</h3>
+                    <div className="flex items-center gap-2 mt-1">
+                        {/* Mode toggle */}
+                        <div className="flex items-center bg-input rounded-lg p-0.5">
+                            {(['bba', 'taker', 'fixed'] as const).map(m => (
+                                <button key={m} onClick={() => setSpacingMode(m)}
+                                    className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${
+                                        spacingMode === m
+                                            ? m === 'taker' ? 'bg-orange-500/20 text-orange-400'
+                                            : m === 'bba' ? 'bg-sky-500/20 text-sky-400'
+                                            : 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}>
+                                    {m === 'bba' ? 'Join BBA' : m === 'taker' ? 'Taker' : 'Fixed BPS'}
+                                </button>
+                            ))}
+                        </div>
+                        <span className="text-2xs text-muted-foreground">
                             {spacingMode === 'bba'
-                                ? 'Join best bid/ask — requotes on BBO change'
-                                : `Fixed offset ±${spacingBpsNum}bps from mid`}
-                        </p>
-                    </div>
-                    {/* Mode toggle */}
-                    <div className="flex items-center bg-input rounded-lg p-0.5 ml-2">
-                        {(['bba', 'fixed'] as const).map(m => (
-                            <button key={m} onClick={() => setSpacingMode(m)}
-                                className={`px-3 py-1 text-2xs font-medium rounded-xl transition-colors ${
-                                    spacingMode === m
-                                        ? m === 'bba' ? 'bg-sky-500/20 text-sky-400' : 'bg-accent text-foreground'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}>
-                                {m === 'bba' ? 'Join BBA' : 'Fixed BPS'}
-                            </button>
-                        ))}
+                                ? 'requotes on BBO change'
+                                : spacingMode === 'taker'
+                                ? 'crosses spread for volume'
+                                : `±${spacingBpsNum}bps from mid`}
+                        </span>
                     </div>
                 </div>
                 <button onClick={onClose}
@@ -483,32 +483,10 @@ const SpreadGridConfigurator = ({
                     </div>
                 </div>
 
-                {/* Max Inventory (USD) */}
-                <div>
-                    <div className={cellLabel}>
-                        <label className="text-2xs text-muted-foreground uppercase">Max Inv</label>
-                    </div>
-                    <div className={cellInput}>
-                        <div className="relative">
-                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground">USD</span>
-                            <Input type="number" value={maxInvUsdStr} onChange={e => setMaxInvUsdStr(e.target.value)}
-                                placeholder="5000" min={0} className={`${inputClass} pl-10`} />
-                        </div>
-                    </div>
-                    <div className={cellHint}>
-                        {maxInventoryQty > 0 && (
-                            <span className="text-2xs text-muted-foreground">
-                                {fmtQty(maxInventoryQty)} {asset}
-                            </span>
-                        )}
-                    </div>
-                    <div className={cellSlider} />
-                </div>
-
                 {/* Stop Loss */}
                 <div>
                     <div className={cellLabel}>
-                        <label className="text-2xs text-muted-foreground uppercase">Stop Loss</label>
+                        <label className="text-2xs text-muted-foreground uppercase" title="Session stop loss: when cumulative realized PnL minus fees drops below this amount, the bot stops and unwinds position (if Close on Stop is ON)">Stop Loss</label>
                     </div>
                     <div className={cellInput}>
                         <div className="relative">
@@ -558,126 +536,130 @@ const SpreadGridConfigurator = ({
                 </div>
             </div>
 
-            {/* ── Advanced toggle ────────────────────────────────────── */}
-            <button
-                onClick={() => setShowAdvanced(!showAdvanced)}
-                className="mt-3 flex items-center gap-1 text-2xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-                {showAdvanced ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                Advanced
-            </button>
-
-            {showAdvanced && (
-                <div className="mt-2 grid grid-cols-7 gap-3 pt-2 border-t border-border">
-                    {/* Reset Threshold */}
-                    {spacingMode === 'fixed' && (
-                        <div>
-                            <div className={cellLabel}>
-                                <label className="text-2xs text-muted-foreground uppercase">Reset (bps)</label>
-                            </div>
-                            <div className={cellInput}>
-                                <Input type="number" value={resetThresholdStr} onChange={e => setResetThresholdStr(e.target.value)}
-                                    placeholder="20" min={1} className={inputClass} />
-                            </div>
-                            <div className={cellHint}>
-                                <span className="text-2xs text-muted-foreground">drift threshold</span>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Max Resets/min */}
+            {/* ── Extra fields (always visible) ────────────────────── */}
+            <div className="mt-2 grid grid-cols-7 gap-3 pt-2 border-t border-border">
+                {/* Reset Threshold */}
+                {spacingMode === 'fixed' && (
                     <div>
                         <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">Max Resets/m</label>
+                            <label className="text-2xs text-muted-foreground uppercase">Reset (bps)</label>
                         </div>
                         <div className={cellInput}>
-                            <Input type="number" value={maxResetsStr} onChange={e => setMaxResetsStr(e.target.value)}
-                                placeholder="5" min={1} max={20} className={inputClass} />
+                            <Input type="number" value={resetThresholdStr} onChange={e => setResetThresholdStr(e.target.value)}
+                                placeholder="20" min={1} className={inputClass} />
                         </div>
                         <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">whipsaw limit</span>
+                            <span className="text-2xs text-muted-foreground">drift threshold</span>
                         </div>
                     </div>
+                )}
 
-                    {/* Min Spread Ticks (STP) */}
-                    <div>
-                        <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase" title="Self-Trade Prevention: minimum tick gap between your own buy and sell orders to avoid trading against yourself">STP Ticks</label>
-                        </div>
-                        <div className={cellInput}>
-                            <Input type="number" value={minSpreadTicksStr} onChange={e => setMinSpreadTicksStr(e.target.value)}
-                                placeholder="1" min={0} max={10} className={inputClass} />
-                        </div>
-                        <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">prevents self-trading</span>
-                        </div>
+                {/* Max Resets/min */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="Whipsaw protection: if the grid resets more than N times per minute (volatile market), bot pauses for 60s to avoid rapid losses">Max Resets/m</label>
                     </div>
-
-                    {/* Chase on Fill toggle */}
-                    <div>
-                        <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase" title="When at max inventory, moves exit order to best price (BBO) to close position faster instead of waiting at the original level">Chase Fills</label>
-                        </div>
-                        <div className={cellInput}>
-                            <button onClick={() => setChaseOnFill(!chaseOnFill)}
-                                className={`w-full h-9 text-sm rounded-lg border transition-colors ${
-                                    chaseOnFill
-                                        ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
-                                        : 'bg-input border-border text-muted-foreground'
-                                }`}>
-                                {chaseOnFill ? 'ON' : 'OFF'}
-                            </button>
-                        </div>
-                        <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">chase exit to BBO at max inv</span>
-                        </div>
+                    <div className={cellInput}>
+                        <Input type="number" value={maxResetsStr} onChange={e => setMaxResetsStr(e.target.value)}
+                            placeholder="5" min={1} max={20} className={inputClass} />
                     </div>
-
-                    {/* Unwind Mode */}
-                    <div>
-                        <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">Unwind</label>
-                        </div>
-                        <div className={cellInput}>
-                            <div className="flex items-center bg-input rounded-lg p-0.5 h-9">
-                                {(['MARKET', 'AGGRESSIVE_LIMIT'] as const).map(m => (
-                                    <button key={m} onClick={() => setUnwindMode(m)}
-                                        className={`flex-1 px-1 py-1 text-2xs font-medium rounded-xl transition-colors ${
-                                            unwindMode === m
-                                                ? 'bg-accent text-foreground'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        }`}>
-                                        {m === 'MARKET' ? 'Market' : 'Limit'}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                        <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">on reset/stop</span>
-                        </div>
-                    </div>
-
-                    {/* Close on Stop */}
-                    <div>
-                        <div className={cellLabel}>
-                            <label className="text-2xs text-muted-foreground uppercase">Close on Stop</label>
-                        </div>
-                        <div className={cellInput}>
-                            <button onClick={() => setCloseOnStop(!closeOnStop)}
-                                className={`w-full h-9 text-sm rounded-lg border transition-colors ${
-                                    closeOnStop
-                                        ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
-                                        : 'bg-input border-border text-muted-foreground'
-                                }`}>
-                                {closeOnStop ? 'ON' : 'OFF'}
-                            </button>
-                        </div>
-                        <div className={cellHint}>
-                            <span className="text-2xs text-muted-foreground">unwind on stop</span>
-                        </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">pauses 60s if exceeded</span>
                     </div>
                 </div>
-            )}
+
+                {/* Min Spread Ticks (STP) */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="Self-Trade Prevention: minimum tick gap between your own buy and sell. If spread narrows below this, the position-increasing side is skipped to avoid self-trade">STP Ticks</label>
+                    </div>
+                    <div className={cellInput}>
+                        <Input type="number" value={minSpreadTicksStr} onChange={e => setMinSpreadTicksStr(e.target.value)}
+                            placeholder="1" min={0} max={10} className={inputClass} />
+                    </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">min gap buy↔sell</span>
+                    </div>
+                </div>
+
+                {/* Exit Offset Ticks */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="Number of ticks profit target on each ping-pong exit. 1 = minimum profit, higher = wider target but slower fills">Exit Ticks</label>
+                    </div>
+                    <div className={cellInput}>
+                        <Input type="number" value={exitOffsetTicksStr} onChange={e => setExitOffsetTicksStr(e.target.value)}
+                            placeholder="1" min={1} max={50} className={inputClass} />
+                    </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">profit target per fill</span>
+                    </div>
+                </div>
+
+                {/* Chase on Fill toggle */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="When margin is full and a new fill arrives, moves the furthest exit order to BBO to close faster. Sacrifices profit on that exit for faster inventory reduction. OFF = keeps exits at original price">Chase Fills</label>
+                    </div>
+                    <div className={cellInput}>
+                        <button onClick={() => setChaseOnFill(!chaseOnFill)}
+                            className={`w-full h-9 text-sm rounded-lg border transition-colors ${
+                                chaseOnFill
+                                    ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
+                                    : 'bg-input border-border text-muted-foreground'
+                            }`}>
+                            {chaseOnFill ? 'ON' : 'OFF'}
+                        </button>
+                    </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">moves exit→BBO when full</span>
+                    </div>
+                </div>
+
+                {/* Unwind Mode */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="How to close position on reset or stop. Market = instant fill at market price. Limit = aggressive limit order with offset for better price but may not fill">Unwind</label>
+                    </div>
+                    <div className={cellInput}>
+                        <div className="flex items-center bg-input rounded-lg p-0.5 h-9">
+                            {(['MARKET', 'AGGRESSIVE_LIMIT'] as const).map(m => (
+                                <button key={m} onClick={() => setUnwindMode(m)}
+                                    className={`flex-1 px-1 py-1 text-2xs font-medium rounded-xl transition-colors ${
+                                        unwindMode === m
+                                            ? 'bg-accent text-foreground'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}>
+                                    {m === 'MARKET' ? 'Market' : 'Limit'}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">on reset/stop</span>
+                    </div>
+                </div>
+
+                {/* Close on Stop */}
+                <div>
+                    <div className={cellLabel}>
+                        <label className="text-2xs text-muted-foreground uppercase" title="Unwind open position when bot stops (stop loss hit or manual stop). OFF = leaves position open">Close on Stop</label>
+                    </div>
+                    <div className={cellInput}>
+                        <button onClick={() => setCloseOnStop(!closeOnStop)}
+                            className={`w-full h-9 text-sm rounded-lg border transition-colors ${
+                                closeOnStop
+                                    ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
+                                    : 'bg-input border-border text-muted-foreground'
+                            }`}>
+                            {closeOnStop ? 'ON' : 'OFF'}
+                        </button>
+                    </div>
+                    <div className={cellHint}>
+                        <span className="text-2xs text-muted-foreground">unwind on stop</span>
+                    </div>
+                </div>
+            </div>
 
             {/* ── Info row ───────────────────────────────────────────── */}
             <div className="mt-2 px-1 text-2xs text-muted-foreground">
