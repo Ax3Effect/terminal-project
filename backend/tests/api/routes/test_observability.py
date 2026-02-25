@@ -22,3 +22,19 @@ def test_metrics_endpoint_exposes_core_metrics(client: TestClient) -> None:
     assert "cent_mm_run_status_total" in payload
     assert "cent_hedged_mm_ws_fills_total" in payload
     assert "cent_hedged_mm_fill_wait_seconds" in payload
+
+
+def test_request_id_header_generated(client: TestClient) -> None:
+    response = client.get(f"{settings.API_V1_STR}/utils/health-check/")
+    assert response.status_code == 200
+    assert response.headers.get("x-request-id")
+
+
+def test_request_id_header_propagated(client: TestClient) -> None:
+    request_id = "req-test-observability-123"
+    response = client.get(
+        f"{settings.API_V1_STR}/utils/health-check/",
+        headers={"x-request-id": request_id},
+    )
+    assert response.status_code == 200
+    assert response.headers.get("x-request-id") == request_id

@@ -216,11 +216,32 @@ services:
       - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
+  loki:
+    image: grafana/loki:3.0.0
+    restart: always
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+
+  promtail:
+    image: grafana/promtail:3.0.0
+    restart: always
+    depends_on:
+      - loki
+    command:
+      - -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./observability/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
 volumes:
   app-db-data:
   funding-db-data:
   prometheus-data:
   grafana-data:
+  loki-data:
 
 networks:
   # Used by Dokploy's Traefik for routing (Domains tab / recommended setup).

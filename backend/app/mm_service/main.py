@@ -1,15 +1,26 @@
 from __future__ import annotations
 
+import logging
+import time
 import uuid
 from decimal import Decimal
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST
+from starlette.middleware.base import RequestResponseEndpoint
 
 from pydantic import BaseModel
 
+from app.core.logging_setup import configure_logging, pop_request_id, push_request_id
 from app.exchanges.types import OrderRequest
-from app.observability import render_prometheus_metrics
+from app.observability import (
+    API_EXCEPTIONS_TOTAL,
+    API_INFLIGHT_REQUESTS,
+    API_REQUEST_DURATION_SECONDS,
+    API_REQUESTS_TOTAL,
+    render_prometheus_metrics,
+    resolve_route_template,
+)
 from app.mm_service.accounts import get_account_snapshot
 from app.mm_service.orders import (
     cancel_all_orders,
@@ -30,7 +41,82 @@ from app.mm_service.validation import validate_credential
 trading_account_streamer = TradingAccountStreamer()
 trading_snapshot_poller._streamer = trading_account_streamer
 
+logger = logging.getLogger(__name__)
+configure_logging(service_name="mm-bot")
+
 app = FastAPI(title="terminal MM Bot")
+
+
+@app.middleware("http")
+async def observe_mm_http_requests(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    if request.url.path.startswith("/metrics"):
+        return await call_next(request)
+
+    started_at = time.perf_counter()
+    route = request.url.path
+    method = request.method.upper()
+    status_code = 500
+    outcome = "error"
+    error_type: str | None = None
+    request_id, request_id_token = push_request_id(request.headers.get("x-request-id"))
+    API_INFLIGHT_REQUESTS.inc()
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["x-request-id"] = request_id
+        if status_code >= 500:
+            outcome = "error"
+        elif status_code >= 400:
+            outcome = "client_error"
+        else:
+            outcome = "success"
+        return response
+    except Exception as exc:
+        route = resolve_route_template(request.scope, route)
+        error_type = exc.__class__.__name__.lower()
+        API_EXCEPTIONS_TOTAL.labels(
+            method=method,
+            route=route,
+            error_type=error_type,
+        ).inc()
+        raise
+    finally:
+        route = resolve_route_template(request.scope, route)
+        duration_seconds = time.perf_counter() - started_at
+        duration_ms = round(duration_seconds * 1000, 3)
+        API_REQUESTS_TOTAL.labels(
+            method=method,
+            route=route,
+            status=str(status_code),
+        ).inc()
+        API_REQUEST_DURATION_SECONDS.labels(
+            method=method,
+            route=route,
+        ).observe(duration_seconds)
+        API_INFLIGHT_REQUESTS.dec()
+        wide_event: dict[str, object] = {
+            "event_name": "http_request",
+            "request_id": request_id,
+            "method": method,
+            "path": request.url.path,
+            "route": route,
+            "status_code": status_code,
+            "outcome": outcome,
+            "duration_ms": duration_ms,
+            "client_ip": request.client.host if request.client else None,
+            "http_version": request.scope.get("http_version"),
+            "user_agent": request.headers.get("user-agent"),
+        }
+        if error_type:
+            wide_event["error_type"] = error_type
+        logger.log(
+            logging.ERROR if outcome == "error" else logging.INFO,
+            "http.request",
+            extra=wide_event,
+        )
+        pop_request_id(request_id_token)
 
 
 @app.on_event("startup")

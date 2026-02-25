@@ -201,6 +201,14 @@ services:
     ports:
       - "3300:3000"
 
+  loki:
+    restart: "no"
+    ports:
+      - "3100:3100"
+
+  promtail:
+    restart: "no"
+
   playwright:
     build:
       context: ./frontend
