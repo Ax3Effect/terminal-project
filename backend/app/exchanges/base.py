@@ -101,6 +101,16 @@ class ExchangeConnector(ABC):
     async def get_open_orders(self, market: str | None = None) -> list[Order]:
         raise NotImplementedError
 
+    async def get_order_history(
+        self, market: str | None = None, status: str | None = None
+    ) -> list[Order]:
+        """Fetch historical orders.
+
+        Optional — connectors can implement native history endpoints.
+        Default raises ``NotImplementedError``.
+        """
+        raise NotImplementedError
+
     @abstractmethod
     async def get_fills(
         self, market: str | None = None, since: str | None = None

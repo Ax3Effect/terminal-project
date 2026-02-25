@@ -172,6 +172,26 @@ export const TVChartContainer = ({
   const midPriceRef = useRef<number>(0);
   const [cssUrl, setCssUrl] = useState<string>("");
   const [chartReady, setChartReady] = useState(false);
+  const symbolSwitchInFlightRef = useRef(false);
+  const [symbolSyncVersion, setSymbolSyncVersion] = useState(0);
+
+  const clearAllChartLines = useCallback(() => {
+    orderLinesRef.current.forEach((line) => {
+      try { line.remove(); } catch { /* ignore */ }
+    });
+    positionLinesRef.current.forEach((line) => {
+      try { line.remove(); } catch { /* ignore */ }
+    });
+    gridPreviewLinesRef.current.forEach((line) => {
+      try { line.remove(); } catch { /* ignore */ }
+    });
+
+    orderLinesRef.current.clear();
+    orderMetaRef.current.clear();
+    positionLinesRef.current.clear();
+    positionMetaRef.current.clear();
+    gridPreviewLinesRef.current.clear();
+  }, []);
 
   // --- Close position by market ---
   const handleClosePosition = useCallback(async (position: ChartPosition) => {
@@ -402,6 +422,8 @@ export const TVChartContainer = ({
       chartReadyRef.current = false;
       setChartReady(false);
       onVisibleRangeGetterRef.current?.(null);
+      symbolSwitchInFlightRef.current = false;
+      clearAllChartLines();
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
@@ -410,29 +432,49 @@ export const TVChartContainer = ({
         tvWidgetRef.current = null;
       }
     };
-  }, [cssUrl]);
+  }, [cssUrl, clearAllChartLines]);
 
   useEffect(() => {
     if (!tvWidgetRef.current) return;
-
-    // Clear grid/scaled preview lines before symbol switch to prevent stale line creation
-    gridPreviewLinesRef.current.forEach((line) => {
-      try { line.remove(); } catch { /* ignore */ }
-    });
-    gridPreviewLinesRef.current.clear();
+    let disposed = false;
+    let fallbackTimer: number | null = null;
+    const markSwitchDone = () => {
+      if (disposed || !symbolSwitchInFlightRef.current) return;
+      symbolSwitchInFlightRef.current = false;
+      setSymbolSyncVersion((prev) => prev + 1);
+    };
 
     try {
       const newSymbol = getSymbolString(activeExchange, activeTicker);
+      symbolSwitchInFlightRef.current = true;
+      clearAllChartLines();
+      lastSymbolRef.current = newSymbol;
       tvWidgetRef.current.onChartReady(() => {
+        if (disposed) return;
         const currentResolution = tvWidgetRef.current.activeChart().resolution();
         tvWidgetRef.current.setSymbol(newSymbol, currentResolution, () => {
           console.log("Symbol switched to", newSymbol);
+          markSwitchDone();
         });
+        fallbackTimer = window.setTimeout(() => {
+          if (symbolSwitchInFlightRef.current) {
+            console.warn("Symbol switch callback timeout, forcing line resync", { newSymbol });
+            markSwitchDone();
+          }
+        }, 2500);
       });
     } catch (error) {
+      symbolSwitchInFlightRef.current = false;
       console.error("Failed to switch symbol", error);
     }
-  }, [activeExchange.name, activeTicker.pair]);
+
+    return () => {
+      disposed = true;
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+      }
+    }
+  }, [activeExchange.name, activeTicker.pair, clearAllChartLines]);
 
   // --- Orderbook subscription for real-time PnL on position lines ---
   useEffect(() => {
@@ -476,7 +518,7 @@ export const TVChartContainer = ({
 
   // --- Sync order & position lines ---
   useEffect(() => {
-    if (!tvWidgetRef.current || !chartReadyRef.current) return;
+    if (!tvWidgetRef.current || !chartReadyRef.current || symbolSwitchInFlightRef.current) return;
 
     const chart = tvWidgetRef.current.activeChart();
 
@@ -488,21 +530,10 @@ export const TVChartContainer = ({
       try { line.remove(); } catch { /* ignore */ }
     };
 
-    const clearAllLines = () => {
-      orderLinesRef.current.forEach((line) => removeOrderLine(line));
-      positionLinesRef.current.forEach((line) => removePositionLine(line));
-      gridPreviewLinesRef.current.forEach((line) => removeOrderLine(line));
-      orderLinesRef.current.clear();
-      orderMetaRef.current.clear();
-      positionLinesRef.current.clear();
-      positionMetaRef.current.clear();
-      gridPreviewLinesRef.current.clear();
-    };
-
     const syncLines = () => {
       const symbol = getSymbolString(activeExchange, activeTicker);
       if (lastSymbolRef.current !== symbol) {
-        clearAllLines();
+        clearAllChartLines();
         lastSymbolRef.current = symbol;
       }
 
@@ -688,7 +719,7 @@ export const TVChartContainer = ({
     } catch (error) {
       console.error("Failed to sync chart lines", error);
     }
-  }, [activeExchange.name, activeTicker.pair, openOrders, positions]);
+  }, [activeExchange.name, activeTicker.pair, openOrders, positions, clearAllChartLines, symbolSyncVersion]);
 
   // Grid preview lines
   useEffect(() => {

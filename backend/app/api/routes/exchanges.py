@@ -1,9 +1,12 @@
+import time
+
 from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
 from app.bots.mm_client import MmBotError, get_account_snapshot
 from app.core.encryption import decrypt_secret
+from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.config_models import (
     ExchangeConfigPublic,
     ExchangeCredentialFieldPublic,
@@ -12,11 +15,16 @@ from app.exchanges.config_models import (
     ExchangeRoutingPublic,
     ExchangeTradePublic,
 )
-from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.exceptions import ExchangeError
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import ExchangeCapabilities
-from app.models import Exchange, ExchangeAccountPublic, ExchangeCredential, ExchangePublic
+from app.models import (
+    Exchange,
+    ExchangeAccountPublic,
+    ExchangeCredential,
+    ExchangePublic,
+)
+from app.observability import record_exchange_request, set_exchange_health
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
 service = ExchangeService()
@@ -194,23 +202,53 @@ async def list_exchange_configs(session: SessionDep) -> list[ExchangeConfigPubli
 
 @router.get("/{exchange}/health")
 async def exchange_health(exchange: str) -> dict[str, bool]:
+    started_at = time.perf_counter()
     try:
         async with service.connector(exchange) as connector:
             ok = await connector.healthcheck()
+        set_exchange_health(exchange=exchange, ok=ok)
+        record_exchange_request(
+            exchange=exchange,
+            operation="healthcheck",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=ok,
+        )
         return {"ok": ok}
     except (ValueError, ExchangeError) as exc:
+        set_exchange_health(exchange=exchange, ok=False)
+        record_exchange_request(
+            exchange=exchange,
+            operation="healthcheck",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=False,
+            error_type=exc.__class__.__name__,
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/{exchange}/markets")
 async def exchange_markets(exchange: str) -> dict[str, object]:
+    started_at = time.perf_counter()
     try:
         async with service.connector(exchange) as connector:
             markets = await connector.list_markets()
+        record_exchange_request(
+            exchange=exchange,
+            operation="list_markets",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=True,
+        )
         return {
             "items": [market.model_dump(exclude={"raw"}) for market in markets],
         }
     except (ValueError, ExchangeError) as exc:
+        record_exchange_request(
+            exchange=exchange,
+            operation="list_markets",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=False,
+            error_type=exc.__class__.__name__,
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -218,9 +256,16 @@ async def exchange_markets(exchange: str) -> dict[str, object]:
 async def exchange_orderbook(
     exchange: str, market: str, depth: int = 20
 ) -> dict[str, object]:
+    started_at = time.perf_counter()
     try:
         async with service.connector(exchange) as connector:
             orderbook = await connector.get_orderbook(market, depth=depth)
+        record_exchange_request(
+            exchange=exchange,
+            operation="get_orderbook",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=True,
+        )
         return {
             "market": orderbook.market,
             "bids": [level.model_dump() for level in orderbook.bids],
@@ -228,6 +273,13 @@ async def exchange_orderbook(
             "timestamp": orderbook.timestamp,
         }
     except (ValueError, ExchangeError, NotImplementedError) as exc:
+        record_exchange_request(
+            exchange=exchange,
+            operation="get_orderbook",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=False,
+            error_type=exc.__class__.__name__,
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -235,9 +287,23 @@ async def exchange_orderbook(
 async def exchange_trades(
     exchange: str, market: str, limit: int = 20
 ) -> dict[str, object]:
+    started_at = time.perf_counter()
     try:
         async with service.connector(exchange) as connector:
             trades = await connector.get_recent_trades(market, limit=limit)
+        record_exchange_request(
+            exchange=exchange,
+            operation="get_recent_trades",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=True,
+        )
         return {"market": market, "items": [trade.model_dump() for trade in trades]}
     except (ValueError, ExchangeError, NotImplementedError) as exc:
+        record_exchange_request(
+            exchange=exchange,
+            operation="get_recent_trades",
+            duration_seconds=time.perf_counter() - started_at,
+            ok=False,
+            error_type=exc.__class__.__name__,
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc

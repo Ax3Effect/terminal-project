@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -15,8 +17,66 @@ from app.exchanges.service import ExchangeService
 from app.exchanges.types import OrderRequest, OrderSide, OrderType, Position
 from app.mm_service.trading_stream import trading_stream_client
 from app.models import Exchange, ExchangeCredential
+from app.observability import record_order_operation
 
 logger = logging.getLogger("app.mm_service.orders")
+
+_HISTORY_CACHE_TTL_SECONDS = 5.0
+_HISTORY_CACHE_MAX_ITEMS = 256
+_history_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_history_cache_lock = asyncio.Lock()
+
+def _record_order_result(
+    *,
+    operation: str,
+    started_at: float,
+    exchange_slug: str | None,
+    ok: bool,
+    reason: str | None = None,
+) -> None:
+    record_order_operation(
+        exchange=exchange_slug,
+        operation=operation,
+        duration_seconds=time.perf_counter() - started_at,
+        ok=ok,
+        reason=reason,
+    )
+
+
+def _order_failure(
+    *,
+    operation: str,
+    started_at: float,
+    exchange_slug: str | None,
+    reason: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _record_order_result(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange_slug,
+        ok=False,
+        reason=reason,
+    )
+    return payload
+
+
+def _order_success(
+    *,
+    operation: str,
+    started_at: float,
+    exchange_slug: str | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _record_order_result(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange_slug,
+        ok=True,
+        reason="ok",
+    )
+    return payload
+
 
 def _auth_error_payload(exc: AuthenticationError) -> dict[str, Any]:
     payload: dict[str, Any] = {"ok": False, "reason": "invalid_credentials"}
@@ -31,6 +91,71 @@ def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "dict"):
         return item.dict()
     return {"value": item}
+
+
+def _serialize_with_exchange(items: list[Any], exchange_slug: str) -> list[dict[str, Any]]:
+    serialized: list[dict[str, Any]] = []
+    for item in items:
+        payload = _serialize(item)
+        payload["exchange_slug"] = exchange_slug
+        serialized.append(payload)
+    return serialized
+
+
+def _normalize_status(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _status_from_payload(value: Any) -> str:
+    if hasattr(value, "value"):
+        return _normalize_status(getattr(value, "value"))
+    return _normalize_status(value)
+
+
+def _history_cache_key(
+    *,
+    namespace: str,
+    credential_id: uuid.UUID,
+    market: str | None,
+    status: str | None = None,
+) -> str:
+    return "|".join(
+        [
+            namespace,
+            str(credential_id),
+            (market or "*").strip().lower(),
+            (status or "*").strip().lower(),
+        ]
+    )
+
+
+async def _history_cache_get(key: str) -> dict[str, Any] | None:
+    now = time.monotonic()
+    async with _history_cache_lock:
+        cached = _history_cache.get(key)
+        if cached is None:
+            return None
+        expires_at, payload = cached
+        if now >= expires_at:
+            _history_cache.pop(key, None)
+            return None
+        return payload
+
+
+async def _history_cache_set(key: str, payload: dict[str, Any]) -> None:
+    async with _history_cache_lock:
+        if len(_history_cache) >= _HISTORY_CACHE_MAX_ITEMS:
+            oldest_key = min(_history_cache.items(), key=lambda item: item[1][0])[0]
+            _history_cache.pop(oldest_key, None)
+        _history_cache[key] = (time.monotonic() + _HISTORY_CACHE_TTL_SECONDS, payload)
+
+
+async def _history_cache_invalidate_credential(credential_id: uuid.UUID) -> None:
+    cred_token = f"|{credential_id}|"
+    async with _history_cache_lock:
+        keys_to_delete = [key for key in _history_cache if cred_token in key]
+        for key in keys_to_delete:
+            _history_cache.pop(key, None)
 
 
 def _normalize_market(market: str) -> str:
@@ -67,6 +192,8 @@ def _normalize_order_type(value: OrderType | str | None) -> OrderType:
 async def get_open_orders(
     credential_id: uuid.UUID, *, market: str | None = None
 ) -> dict[str, Any]:
+    operation = "get_open_orders"
+    started_at = time.perf_counter()
     if settings.MM_BOT_DEBUG:
         logger.debug(
             "mm.get_open_orders credential=%s market=%s", credential_id, market
@@ -74,41 +201,176 @@ async def get_open_orders(
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
-            return {"ok": False, "reason": "credential_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
-            return {"ok": False, "reason": "exchange_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
 
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             orders = await connector.get_open_orders(market=market)
     except AuthenticationError as exc:
-        return _auth_error_payload(exc)
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
     except RateLimitError:
-        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
     except (ExchangeError, NotImplementedError) as exc:
-        return {"ok": False, "reason": str(exc) or "exchange_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
     except Exception as exc:  # pragma: no cover - runtime guard
-        return {"ok": False, "reason": str(exc) or "unknown_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
 
-    return {
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload={
         "ok": True,
         "exchange_slug": exchange.slug,
         "items": [_serialize(order) for order in orders],
         "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+        },
+    )
 
 
 async def get_trade_history(
     credential_id: uuid.UUID, *, market: str | None = None
 ) -> dict[str, Any]:
+    operation = "get_trade_history"
+    started_at = time.perf_counter()
     if settings.MM_BOT_DEBUG:
         logger.debug(
             "mm.get_trade_history credential=%s market=%s", credential_id, market
         )
-    if market is None:
-        return {"ok": False, "reason": "market_required"}
+    with Session(engine) as session:
+        credential = session.get(ExchangeCredential, credential_id)
+        if not credential:
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
+        exchange = session.get(Exchange, credential.exchange_id)
+        if not exchange:
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
+
+    cache_key = _history_cache_key(
+        namespace="trades",
+        credential_id=credential_id,
+        market=market,
+    )
+    cached = await _history_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    service = ExchangeService()
+    try:
+        async with service.connector_for_credential(exchange.slug, credential) as connector:
+            fills = await connector.get_fills(market=market)
+    except AuthenticationError as exc:
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
+    except RateLimitError:
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
+    except (ExchangeError, NotImplementedError) as exc:
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
+    except Exception as exc:  # pragma: no cover - runtime guard
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
+
+    response = {
+        "ok": True,
+        "exchange_slug": exchange.slug,
+        "items": _serialize_with_exchange(fills, exchange.slug),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    await _history_cache_set(cache_key, response)
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload=response,
+    )
+
+
+async def get_order_history(
+    credential_id: uuid.UUID,
+    *,
+    market: str | None = None,
+    status: str = "filled",
+) -> dict[str, Any]:
+    if settings.MM_BOT_DEBUG:
+        logger.debug(
+            "mm.get_order_history credential=%s market=%s status=%s",
+            credential_id,
+            market,
+            status,
+        )
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
@@ -117,10 +379,25 @@ async def get_trade_history(
         if not exchange:
             return {"ok": False, "reason": "exchange_not_found"}
 
+    normalized_status = _normalize_status(status) or "filled"
+    apply_status_filter = normalized_status not in {"", "all"}
+    connector_status = normalized_status if apply_status_filter else None
+    cache_key = _history_cache_key(
+        namespace="orders_history",
+        credential_id=credential_id,
+        market=market,
+        status=normalized_status if apply_status_filter else None,
+    )
+    cached = await _history_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
-            fills = await connector.get_fills(market=market)
+            orders = await connector.get_order_history(
+                market=market, status=connector_status
+            )
     except AuthenticationError as exc:
         return _auth_error_payload(exc)
     except RateLimitError:
@@ -130,15 +407,28 @@ async def get_trade_history(
     except Exception as exc:  # pragma: no cover - runtime guard
         return {"ok": False, "reason": str(exc) or "unknown_error"}
 
-    return {
+    filtered_orders = []
+    for order in orders:
+        payload = _serialize(order)
+        if apply_status_filter and _status_from_payload(payload.get("status")) != normalized_status:
+            continue
+        filtered_orders.append(payload)
+
+    response = {
         "ok": True,
         "exchange_slug": exchange.slug,
-        "items": [_serialize(fill) for fill in fills],
+        "items": [
+            {**item, "exchange_slug": exchange.slug} for item in filtered_orders
+        ],
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_set(cache_key, response)
+    return response
 
 
 async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str, Any]:
+    operation = "place_order"
+    started_at = time.perf_counter()
     if settings.MM_BOT_DEBUG:
         logger.debug(
             "mm.place_order credential=%s market=%s side=%s type=%s size=%s price=%s",
@@ -152,10 +442,22 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
-            return {"ok": False, "reason": "credential_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
-            return {"ok": False, "reason": "exchange_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
 
     service = ExchangeService()
     try:
@@ -169,13 +471,37 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
             exchange.slug,
             exc,
         )
-        return _auth_error_payload(exc)
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
     except RateLimitError:
-        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
     except (ExchangeError, NotImplementedError, ValueError) as exc:
-        return {"ok": False, "reason": str(exc) or "exchange_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
     except Exception as exc:  # pragma: no cover - runtime guard
-        return {"ok": False, "reason": str(exc) or "unknown_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
 
     response = {
         "ok": True,
@@ -183,73 +509,167 @@ async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str
         "order": _serialize(placed),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_upsert(
         str(credential_id), _serialize(placed)
     )
-    return response
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload=response,
+    )
 
 
 async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any]:
+    operation = "cancel_order"
+    started_at = time.perf_counter()
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
-            return {"ok": False, "reason": "credential_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
-            return {"ok": False, "reason": "exchange_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
 
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_order(order_id)
     except AuthenticationError as exc:
-        return _auth_error_payload(exc)
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
     except RateLimitError:
-        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
     except (ExchangeError, NotImplementedError, ValueError) as exc:
-        return {"ok": False, "reason": str(exc) or "exchange_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
     except Exception as exc:  # pragma: no cover - runtime guard
-        return {"ok": False, "reason": str(exc) or "unknown_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
 
     response = {
         "ok": True,
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_cancel(str(credential_id), order_id)
-    return response
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload=response,
+    )
 
 
 async def cancel_all_orders(
     credential_id: uuid.UUID, *, market: str | None = None
 ) -> dict[str, Any]:
+    operation = "cancel_all_orders"
+    started_at = time.perf_counter()
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
-            return {"ok": False, "reason": "credential_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
-            return {"ok": False, "reason": "exchange_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
 
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:
             await connector.cancel_all(market=market)
     except AuthenticationError as exc:
-        return _auth_error_payload(exc)
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
     except RateLimitError:
-        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
     except (ExchangeError, NotImplementedError, ValueError) as exc:
-        return {"ok": False, "reason": str(exc) or "exchange_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
     except Exception as exc:  # pragma: no cover - runtime guard
-        return {"ok": False, "reason": str(exc) or "unknown_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
 
     response = {
         "ok": True,
         "exchange_slug": exchange.slug,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    return response
+    await _history_cache_invalidate_credential(credential_id)
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload=response,
+    )
 
 
 async def close_position(
@@ -261,6 +681,8 @@ async def close_position(
     order_type: OrderType | str | None = None,
     price: Decimal | None = None,
 ) -> dict[str, Any]:
+    operation = "close_position"
+    started_at = time.perf_counter()
     if settings.MM_BOT_DEBUG:
         logger.debug(
             "mm.close_position credential=%s market=%s side=%s size=%s type=%s price=%s",
@@ -274,10 +696,22 @@ async def close_position(
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:
-            return {"ok": False, "reason": "credential_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="credential_not_found",
+                payload={"ok": False, "reason": "credential_not_found"},
+            )
         exchange = session.get(Exchange, credential.exchange_id)
         if not exchange:
-            return {"ok": False, "reason": "exchange_not_found"}
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=None,
+                reason="exchange_not_found",
+                payload={"ok": False, "reason": "exchange_not_found"},
+            )
 
     normalized_market = _normalize_market(market)
     service = ExchangeService()
@@ -300,12 +734,24 @@ async def close_position(
                     None,
                 )
                 if position is None or position.size is None:
-                    return {"ok": False, "reason": "position_not_found"}
+                    return _order_failure(
+                        operation=operation,
+                        started_at=started_at,
+                        exchange_slug=exchange.slug,
+                        reason="position_not_found",
+                        payload={"ok": False, "reason": "position_not_found"},
+                    )
                 if resolved_side is None:
                     resolved_side = _normalize_side(position.side)
                 resolved_size = Decimal(str(position.size))
             if resolved_size == 0:
-                return {"ok": False, "reason": "position_not_found"}
+                return _order_failure(
+                    operation=operation,
+                    started_at=started_at,
+                    exchange_slug=exchange.slug,
+                    reason="position_not_found",
+                    payload={"ok": False, "reason": "position_not_found"},
+                )
 
             if resolved_side is None:
                 resolved_side = OrderSide.BUY
@@ -314,7 +760,13 @@ async def close_position(
             )
             resolved_order_type = _normalize_order_type(order_type)
             if resolved_order_type != OrderType.MARKET and price is None:
-                return {"ok": False, "reason": "price_required"}
+                return _order_failure(
+                    operation=operation,
+                    started_at=started_at,
+                    exchange_slug=exchange.slug,
+                    reason="price_required",
+                    payload={"ok": False, "reason": "price_required"},
+                )
 
             order = OrderRequest(
                 market=market,
@@ -326,13 +778,37 @@ async def close_position(
             )
             placed = await connector.place_order(order)
     except AuthenticationError as exc:
-        return _auth_error_payload(exc)
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="invalid_credentials",
+            payload=_auth_error_payload(exc),
+        )
     except RateLimitError:
-        return {"ok": False, "reason": "rate_limited", "retry_after_seconds": 30}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="rate_limited",
+            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+        )
     except (ExchangeError, NotImplementedError, ValueError) as exc:
-        return {"ok": False, "reason": str(exc) or "exchange_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="exchange_error",
+            payload={"ok": False, "reason": str(exc) or "exchange_error"},
+        )
     except Exception as exc:  # pragma: no cover - runtime guard
-        return {"ok": False, "reason": str(exc) or "unknown_error"}
+        return _order_failure(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            reason="unknown_error",
+            payload={"ok": False, "reason": str(exc) or "unknown_error"},
+        )
 
     response = {
         "ok": True,
@@ -340,7 +816,13 @@ async def close_position(
         "order": _serialize(placed),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await _history_cache_invalidate_credential(credential_id)
     await trading_stream_client.emit_order_upsert(
         str(credential_id), _serialize(placed)
     )
-    return response
+    return _order_success(
+        operation=operation,
+        started_at=started_at,
+        exchange_slug=exchange.slug,
+        payload=response,
+    )

@@ -11,6 +11,7 @@ Exchange.
 - Docker Compose stack for local development.
 - Mailcatcher for local email testing.
 - Traefik proxy for local routing.
+- Prometheus + Grafana + Loki observability stack.
 
 ## Local development
 
@@ -40,6 +41,9 @@ docker compose logs -f --tail=200
 - Adminer: http://localhost:8080
 - Mailcatcher UI: http://localhost:1080
 - Traefik dashboard: http://localhost:8090
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3300
+- Loki: http://localhost:3100
 
 ## Configuration
 Project-level settings live in `.env`.
@@ -50,6 +54,37 @@ Key fields:
 - `SECRET_KEY` (JWT signing)
 - `FIRST_SUPERUSER` and `FIRST_SUPERUSER_PASSWORD`
 - Postgres settings (`POSTGRES_*`)
+- `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`
+
+## Observability
+The stack includes Prometheus, Grafana, and Loki, preconfigured for backend and
+mm-bot metrics.
+
+### What is provisioned
+- Prometheus scrape config for backend `/metrics`, mm-bot `/metrics`, and
+  Prometheus self-scrape.
+- Loki log storage and Promtail Docker log shipping for backend/mm-bot/funding services.
+- Alert rules in `observability/prometheus/alerts.yml`:
+  - `BackendDown`
+  - `Api5xxRateHigh`
+  - `ApiP95LatencyHigh`
+  - `ExchangeHealthDown`
+  - `MarketDataSilent`
+  - `MarketDataStale`
+  - `OrderOperationErrorRateHigh`
+- Grafana datasource provisioning (Prometheus as default).
+  - Loki datasource provisioning for log exploration in Grafana.
+- Grafana dashboard provisioning:
+  - `terminal Observability` (`uid: terminal-observability`)
+
+### Files
+- `observability/prometheus/prometheus.yml`
+- `observability/prometheus/alerts.yml`
+- `observability/loki/loki-config.yml`
+- `observability/promtail/promtail-config.yml`
+- `observability/grafana/provisioning/datasources/datasources.yml`
+- `observability/grafana/provisioning/dashboards/dashboards.yml`
+- `observability/grafana/dashboards/terminal-observability.json`
 
 ## Domain model (high level)
 - Exchanges: Extended, Variational

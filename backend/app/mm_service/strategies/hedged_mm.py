@@ -23,9 +23,10 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from decimal import Decimal, ROUND_DOWN
-from typing import Any, Callable
+from decimal import Decimal
+from typing import Any
 
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.types import (
@@ -34,6 +35,10 @@ from app.exchanges.types import (
     OrderSide,
     OrderStatus,
     OrderType,
+)
+from app.observability import (
+    observe_hedged_mm_fill_wait,
+    record_hedged_mm_ws_fill_event,
 )
 
 logger = logging.getLogger(__name__)
@@ -257,8 +262,10 @@ async def _wait_for_fill(
     order_id: str,
     timeout: float,
 ) -> Decimal:
-    start = time.monotonic()
+    wait_started_at = time.monotonic()
+    start = wait_started_at
     filled = _ZERO
+    result = "timeout"
 
     while time.monotonic() - start < timeout:
         await asyncio.sleep(config.fill_poll_interval)
@@ -285,6 +292,7 @@ async def _wait_for_fill(
                         f.fee_paid or "0")
 
         if filled > _ZERO:
+            result = "filled"
             break
 
         # Order vanished? Final fill check for race condition.
@@ -307,10 +315,19 @@ async def _wait_for_fill(
                                         f.fee_paid or "0")
                 except Exception:
                     pass
+                if filled > _ZERO:
+                    result = "filled"
+                else:
+                    result = "terminal"
                 break
         except Exception:
             pass
 
+    observe_hedged_mm_fill_wait(
+        mode="rest",
+        result=result,
+        duration_seconds=time.monotonic() - wait_started_at,
+    )
     return filled
 
 
@@ -406,12 +423,16 @@ async def _ws_fill_listener(
                 return
 
             for fill in update.fills:
+                record_hedged_mm_ws_fill_event(event="received")
                 if fill.id in state.seen_fill_ids_a:
+                    record_hedged_mm_ws_fill_event(event="dropped_duplicate")
                     continue
                 if fill.order_id not in state.tracked_order_ids_a:
+                    record_hedged_mm_ws_fill_event(event="dropped_untracked")
                     continue
 
                 state.seen_fill_ids_a.add(fill.id)
+                record_hedged_mm_ws_fill_event(event="accepted_tracked")
                 sign = fill.size if fill.side == OrderSide.BUY else -fill.size
                 state.position_a += sign
                 state.volume_a += float(fill.size * fill.price)
@@ -432,6 +453,7 @@ async def _ws_fill_listener(
                     if state.pending_order_id and order.id == state.pending_order_id:
                         # Order is terminal (filled/cancelled/rejected) —
                         # push an order-bound sentinel so stale events are ignored.
+                        record_hedged_mm_ws_fill_event(event="terminal_event")
                         await state.fill_queue.put(("terminal", order.id))
 
     except asyncio.CancelledError:
@@ -449,8 +471,10 @@ async def _wait_for_fill_ws(
     timeout: float,
 ) -> Decimal:
     """Wait for fills via the WebSocket queue. Returns total filled size."""
+    wait_started_at = time.monotonic()
     filled = _ZERO
     deadline = time.monotonic() + timeout
+    result = "timeout"
 
     state.pending_order_id = order_id
 
@@ -471,10 +495,12 @@ async def _wait_for_fill_ws(
                 if item.order_id != order_id:
                     continue
                 filled += item.size
+                result = "filled"
                 break  # Got a fill — drain partials below
 
             # Order-bound terminal sentinel (cancelled/rejected/filled elsewhere).
             if item[0] == "terminal" and item[1] == order_id:
+                result = "terminal"
                 break
 
         # Drain any additional partial fills already queued
@@ -488,6 +514,13 @@ async def _wait_for_fill_ws(
                 break
     finally:
         state.pending_order_id = None
+        if filled > _ZERO:
+            result = "filled"
+        observe_hedged_mm_fill_wait(
+            mode="ws",
+            result=result,
+            duration_seconds=time.monotonic() - wait_started_at,
+        )
 
     return filled
 

@@ -1,0 +1,85 @@
+groups:
+  - name: terminal-backend
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backend metrics target is down
+          description: Prometheus cannot scrape backend /metrics for more than 2 minutes.
+
+      - alert: Api5xxRateHigh
+        expr: |
+          (
+            sum(rate(cent_api_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(cent_api_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated API 5xx rate
+          description: API 5xx ratio is above 5% for the last 5 minutes.
+
+      - alert: ApiP95LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(cent_api_request_duration_seconds_bucket[5m]))
+          ) > 0.75
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API latency p95 is high
+          description: p95 API request latency has been above 750ms for 10 minutes.
+
+      - alert: ExchangeHealthDown
+        expr: min_over_time(cent_exchange_health[5m]) < 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Exchange healthcheck failing
+          description: At least one exchange has reported unhealthy status for 5 minutes.
+
+      - alert: MarketDataSilent
+        expr: |
+          sum by (exchange, channel) (cent_market_data_active_topics{channel=~"orderbook|top_of_book"}) > 0
+          and on (exchange, channel)
+          sum by (exchange, channel) (increase(cent_market_data_messages_total{channel=~"orderbook|top_of_book"}[5m])) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Market-data stream is silent
+          description: Active market-data topics have not emitted messages for 5 minutes.
+
+      - alert: MarketDataStale
+        expr: |
+          max by (exchange, channel) (cent_market_data_staleness_seconds{channel=~"orderbook|top_of_book"}) > 15
+          and on (exchange, channel)
+          sum by (exchange, channel) (cent_market_data_active_topics{channel=~"orderbook|top_of_book"}) > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Market-data staleness elevated
+          description: Market data is stale (>15s) on active topics for at least 3 minutes.
+
+      - alert: OrderOperationErrorRateHigh
+        expr: |
+          (
+            sum(rate(cent_order_operations_total{result="error"}[10m]))
+            /
+            clamp_min(sum(rate(cent_order_operations_total[10m])), 0.001)
+          ) > 0.20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Order operation error rate is high
+          description: More than 20% of order operations are failing over the last 10 minutes.

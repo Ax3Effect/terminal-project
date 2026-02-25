@@ -159,11 +159,12 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
             } catch { return null; }
         })() : null
     );
-    // Clear the ref once arb exchanges are restored (so the placeholder stops showing)
-    if (savedArbIdsRef.current && arbitrageExchanges.length >= 2) {
+    // Clear the ref once we can attempt restore (or restore is already complete),
+    // so the placeholder never blocks indefinitely.
+    if (savedArbIdsRef.current && (arbitrageExchanges.length >= 2 || exchangeAccounts.length > 0)) {
         savedArbIdsRef.current = null;
     }
-    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && arbitrageExchanges.length < 2;
+    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && exchangeAccounts.length === 0;
     const [fundingMode, setFundingModeRaw] = useState(() => {
         try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
     });
@@ -222,18 +223,31 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         }
     }, [arbChartTab]);
 
-    // Restore arbitrage exchanges from localStorage after exchangeAccounts loads
+    // Restore arbitrage exchanges from localStorage after exchangeAccounts loads.
+    // Keep trying until both exchanges are available (accounts can arrive incrementally).
     useEffect(() => {
-        if (!arbitrageMode || arbitrageExchanges.length > 0 || !exchangeAccounts.length) return;
+        if (!arbitrageMode || !exchangeAccounts.length) return;
         try {
             const savedIds = JSON.parse(localStorage.getItem('cent_arb_exchange_ids') ?? '[]') as string[];
-            if (!Array.isArray(savedIds) || savedIds.length === 0) return;
+            if (!Array.isArray(savedIds) || savedIds.length === 0) {
+                setArbitrageExchanges((prev) => (prev.length === 0 ? prev : []));
+                return;
+            }
             const restored = savedIds
                 .map(id => exchangeAccounts.find(e => e.id === id))
-                .filter((e): e is ExchangeAccount => e !== undefined);
-            if (restored.length > 0) setArbitrageExchanges(restored);
+                .filter((e, index, arr): e is ExchangeAccount => e !== undefined && arr.findIndex((candidate) => candidate?.id === e.id) === index)
+                .slice(0, 2);
+            setArbitrageExchanges((prev) => {
+                if (
+                    prev.length === restored.length
+                    && prev.every((exchange, index) => exchange.id === restored[index]?.id)
+                ) {
+                    return prev;
+                }
+                return restored;
+            });
         } catch {}
-    }, [arbitrageMode, exchangeAccounts, arbitrageExchanges.length]);
+    }, [arbitrageMode, exchangeAccounts]);
 
     // --- Tab Mode ---
     const terminalTabs = useTerminalTabs({ disableCredentialsQuery: isGuest });
@@ -870,9 +884,9 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
 
                     {/* Bottom: Positions Table */}
                     <Panel id="bottom-panel" defaultSize="30%" minSize="15%" maxSize="75%">
-                        <div className="h-full">
-                            <div className="relative h-full">
-                                <div className={`h-full ${isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}`}>
+                        <div className="h-full min-h-0">
+                            <div className="relative h-full min-h-0">
+                                <div className={`h-full min-h-0 ${isGuest ? 'pointer-events-none select-none blur-[1.5px] opacity-75' : ''}`}>
                                     <TradeBottomPanel
                                         activeExchange={safeExchange}
                                         credentialId={effectiveCredId}
@@ -892,13 +906,13 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 {isGuest && (
                                     <div className="absolute inset-0 z-10 flex items-center justify-center">
                                         <div className="rounded-lg border border-border bg-card/85 backdrop-blur px-3 py-2 text-center">
-                                            <p className="text-xs font-medium text-foreground">Login to access terminal</p>
+                                            <p className="text-xs font-medium text-foreground">Log in to access terminal</p>
                                             <button
                                                 type="button"
                                                 onClick={handleExitGuestToLogin}
                                                 className="mt-2 inline-flex items-center justify-center rounded-md border border-border px-2.5 py-1.5 text-2xs font-medium text-foreground hover:bg-secondary"
                                             >
-                                                Continue with Privy
+                                                Connect Wallet
                                             </button>
                                         </div>
                                     </div>

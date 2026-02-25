@@ -73,6 +73,9 @@ interface OrderHistory {
     reduceOnly: string;
     status: string;
     time: string;
+    exchangeLogo?: string;
+    exchangeName?: string;
+    exchangeId?: string;
 }
 
 interface TradeHistory {
@@ -84,6 +87,9 @@ interface TradeHistory {
     filledPrice: string;
     fees: string;
     time: string;
+    exchangeLogo?: string;
+    exchangeName?: string;
+    exchangeId?: string;
 }
 
 interface PnL {
@@ -213,6 +219,7 @@ interface BackendOrder {
     reduceOnly?: boolean | null;
     created_at?: string | null;
     updated_at?: string | null;
+    exchange_slug?: string | null;
 }
 
 interface BackendFill {
@@ -224,6 +231,7 @@ interface BackendFill {
     fee_paid?: number | string | null;
     feePaid?: number | string | null;
     timestamp?: string | null;
+    exchange_slug?: string | null;
 }
 
 interface CloseConfirmState {
@@ -280,6 +288,12 @@ const TradeBottomPanel = ({
                 if (tradesState?.fetchStatus !== 'fetching') {
                     void queryClient.refetchQueries({ queryKey: tradesKey });
                 }
+
+                const orderHistoryKey = ['terminal', 'order-history', nextCredentialId] as const;
+                const orderHistoryState = queryClient.getQueryState(orderHistoryKey);
+                if (orderHistoryState?.fetchStatus !== 'fetching') {
+                    void queryClient.refetchQueries({ queryKey: orderHistoryKey });
+                }
             };
 
             queryClient.invalidateQueries({
@@ -290,6 +304,9 @@ const TradeBottomPanel = ({
             });
             queryClient.invalidateQueries({
                 queryKey: ['terminal', 'trade-history', nextCredentialId],
+            });
+            queryClient.invalidateQueries({
+                queryKey: ['terminal', 'order-history', nextCredentialId],
             });
 
             refetchIfIdle();
@@ -518,6 +535,17 @@ const TradeBottomPanel = ({
         refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
     });
 
+    const orderHistoryQuery = useQuery<OrdersResponse, Error>({
+        queryKey: ['terminal', 'order-history', credentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${credentialId}/orders/history?status=filled${marketParam ? `&market=${marketParam}` : ''}`,
+            ),
+        enabled: !readOnly && Boolean(credentialId),
+        staleTime: 10_000,
+        refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
+    });
+
     const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
         queryKey: ['terminal', 'strategy-summary', credentialId],
         queryFn: () =>
@@ -597,6 +625,28 @@ const TradeBottomPanel = ({
             arbSecondDataProfile.disable_trading_ws
                 ? arbSecondDataProfile.open_orders_poll_interval_ms
                 : (streamConnected ? false : arbSecondDataProfile.open_orders_poll_interval_ms),
+    });
+
+    const arbSecondTradesQuery = useQuery<TradesResponse, Error>({
+        queryKey: ['terminal', 'trade-history', arbSecondCredentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${arbSecondCredentialId}/trades${marketParam ? `?market=${marketParam}` : ''}`,
+            ),
+        enabled: !readOnly && Boolean(arbSecondCredentialId),
+        staleTime: 10_000,
+        refetchInterval: arbSecondDataProfile.trade_history_poll_interval_ms,
+    });
+
+    const arbSecondOrderHistoryQuery = useQuery<OrdersResponse, Error>({
+        queryKey: ['terminal', 'order-history', arbSecondCredentialId, marketParam],
+        queryFn: () =>
+            fetchWithAuth(
+                `/api/v1/accounts/${arbSecondCredentialId}/orders/history?status=filled${marketParam ? `&market=${marketParam}` : ''}`,
+            ),
+        enabled: !readOnly && Boolean(arbSecondCredentialId),
+        staleTime: 10_000,
+        refetchInterval: arbSecondDataProfile.trade_history_poll_interval_ms,
     });
 
     const arbSecondMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
@@ -1210,6 +1260,28 @@ const TradeBottomPanel = ({
         reverseInFlightRef.current.clear();
     }, [credentialId]);
 
+    const resolveExchangeInfo = (
+        exchangeSlug?: string | null,
+        fallback?: ExchangeAccount | null,
+    ): { id: string; name: string; logo?: string } => {
+        const slug = exchangeSlug || fallback?.id || activeExchange.id;
+        const candidates = [activeExchange, arbSecondExchange, ...arbitrageExchanges].filter(
+            (value): value is ExchangeAccount => Boolean(value),
+        );
+        const matched = candidates.find((item) => item.id === slug) || fallback || activeExchange;
+        return {
+            id: slug,
+            name: matched.name || slug,
+            logo: matched.logoFile,
+        };
+    };
+
+    const formatStatusLabel = (status: string | null | undefined): string => {
+        const raw = String(status || '').trim().toLowerCase();
+        if (!raw) return '-';
+        return raw.charAt(0).toUpperCase() + raw.slice(1);
+    };
+
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
         if (!openOrdersQuery.data?.ok) return [];
         const items = (openOrdersQuery.data.items || []).filter(
@@ -1228,6 +1300,7 @@ const TradeBottomPanel = ({
             const orderType = String(order.order_type ?? order.orderType ?? '').toUpperCase();
             const reduceOnly = Boolean(order.reduce_only ?? order.reduceOnly);
             const createdAt = formatTimestamp(order.created_at);
+            const exchange = resolveExchangeInfo(order.exchange_slug, activeExchange);
 
             return {
                 id: order.id || `${market}-${idx}`,
@@ -1250,12 +1323,12 @@ const TradeBottomPanel = ({
                 trigger: '-',
                 time: createdAt,
                 expires: '-',
-                exchangeLogo: activeExchange.logoFile,
-                exchangeName: activeExchange.name,
-                exchangeId: activeExchange.id,
+                exchangeLogo: exchange.logo,
+                exchangeName: exchange.name,
+                exchangeId: exchange.id,
             };
         });
-    }, [openOrdersQuery.data, activeExchange.logoFile, activeExchange.name, activeExchange.id]);
+    }, [openOrdersQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges]);
 
     // Second exchange open orders (arb mode)
     const arbSecondOpenOrders: OpenOrder[] = useMemo(() => {
@@ -1271,6 +1344,7 @@ const TradeBottomPanel = ({
             const symbol = parseSymbol(market);
             const side = String(order.side || '').toLowerCase();
             const isLong = side === 'buy';
+            const exchange = resolveExchangeInfo(order.exchange_slug, arbSecondExchange);
             return {
                 id: order.id || `arb-b-${market}-${idx}`,
                 market,
@@ -1284,12 +1358,12 @@ const TradeBottomPanel = ({
                 trigger: '-',
                 time: formatTimestamp(order.created_at),
                 expires: '-',
-                exchangeLogo: arbSecondExchange.logoFile,
-                exchangeName: arbSecondExchange.name,
-                exchangeId: arbSecondExchange.id,
+                exchangeLogo: exchange.logo,
+                exchangeName: exchange.name,
+                exchangeId: exchange.id,
             };
         });
-    }, [arbSecondOrdersQuery.data, arbSecondExchange]);
+    }, [arbSecondOrdersQuery.data, arbSecondExchange, activeExchange, arbitrageExchanges]);
 
     const handleCancelOrder = async (orderId: string) => {
         if (!credentialId) {
@@ -1340,9 +1414,13 @@ const TradeBottomPanel = ({
         }
     };
 
-    const tradeHistoryFromApi: TradeHistory[] = useMemo(() => {
-        if (!tradesQuery.data?.ok) return [];
-        const items = (tradesQuery.data.items || []).filter(
+    const mapTradeHistory = (
+        response: TradesResponse | undefined,
+        fallbackExchange: ExchangeAccount,
+        rowPrefix: string,
+    ): TradeHistory[] => {
+        if (!response?.ok) return [];
+        const items = (response.items || []).filter(
             (fill): fill is BackendFill => Boolean(fill && typeof fill === 'object'),
         );
         return items.map((fill, idx) => {
@@ -1355,9 +1433,13 @@ const TradeBottomPanel = ({
             const isLong = side === 'buy';
             const feePaid = toNumber(fill.fee_paid ?? fill.feePaid ?? 0);
             const timestamp = formatTimestamp(fill.timestamp);
+            const exchange = resolveExchangeInfo(fill.exchange_slug, fallbackExchange);
+            const rowId = fill.id
+                ? `${exchange.id}-${fill.id}`
+                : `${rowPrefix}-${exchange.id}-${market}-${idx}`;
 
             return {
-                id: fill.id || `${market}-${idx}`,
+                id: rowId,
                 market,
                 type: 'Trade',
                 direction: isLong ? 'Buy' : 'Sell',
@@ -1369,9 +1451,107 @@ const TradeBottomPanel = ({
                 filledPrice: formatPrice(price),
                 fees: feePaid ? `$${formatAmount(feePaid, 2)}` : '-',
                 time: timestamp,
+                exchangeLogo: exchange.logo,
+                exchangeName: exchange.name,
+                exchangeId: exchange.id,
             };
         });
-    }, [tradesQuery.data]);
+    };
+
+    const primaryTradeHistory = useMemo(
+        () => mapTradeHistory(tradesQuery.data, activeExchange, 'primary-trade'),
+        [tradesQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges],
+    );
+
+    const arbSecondTradeHistory = useMemo(
+        () =>
+            arbSecondExchange
+                ? mapTradeHistory(
+                    arbSecondTradesQuery.data,
+                    arbSecondExchange,
+                    'arb-second-trade',
+                )
+                : [],
+        [arbSecondTradesQuery.data, arbSecondExchange, activeExchange, arbitrageExchanges],
+    );
+
+    const tradeHistoryFromApi = useMemo(() => {
+        if (arbitrageMode && arbSecondExchange) {
+            return [...primaryTradeHistory, ...arbSecondTradeHistory];
+        }
+        return primaryTradeHistory;
+    }, [arbitrageMode, arbSecondExchange, primaryTradeHistory, arbSecondTradeHistory]);
+
+    const mapOrderHistory = (
+        response: OrdersResponse | undefined,
+        fallbackExchange: ExchangeAccount,
+        rowPrefix: string,
+    ): OrderHistory[] => {
+        if (!response?.ok) return [];
+        const items = (response.items || []).filter(
+            (order): order is BackendOrder => Boolean(order && typeof order === 'object'),
+        );
+        return items.map((order, idx) => {
+            const market = typeof order.market === 'string' ? order.market : '';
+            const price = toNumber(order.price ?? 0);
+            const totalSize = toNumber(order.size ?? 0);
+            const filledSize = toNumber(order.filled_size ?? order.filledSize ?? 0);
+            const symbol = parseSymbol(market);
+            const side = String(order.side || '').toLowerCase();
+            const isLong = side === 'buy';
+            const exchange = resolveExchangeInfo(order.exchange_slug, fallbackExchange);
+            const rowId = order.id
+                ? `${exchange.id}-${order.id}`
+                : `${rowPrefix}-${exchange.id}-${market}-${idx}`;
+            return {
+                id: rowId,
+                market,
+                type: String(order.order_type ?? order.orderType ?? '').toUpperCase() || 'LIMIT',
+                direction: isLong ? 'Buy' : 'Sell',
+                filled: {
+                    token: formatAmount(filledSize, 4),
+                    symbol,
+                    usd: formatAmount(price * filledSize, 2),
+                },
+                total: {
+                    token: formatAmount(totalSize, 4),
+                    symbol,
+                    usd: formatAmount(price * totalSize, 2),
+                },
+                price: formatPrice(price),
+                reduceOnly: Boolean(order.reduce_only ?? order.reduceOnly) ? 'Yes' : 'No',
+                status: formatStatusLabel(order.status),
+                time: formatTimestamp(order.updated_at ?? order.created_at),
+                exchangeLogo: exchange.logo,
+                exchangeName: exchange.name,
+                exchangeId: exchange.id,
+            };
+        });
+    };
+
+    const primaryOrderHistory = useMemo(
+        () => mapOrderHistory(orderHistoryQuery.data, activeExchange, 'primary-order-history'),
+        [orderHistoryQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges],
+    );
+
+    const arbSecondOrderHistory = useMemo(
+        () =>
+            arbSecondExchange
+                ? mapOrderHistory(
+                    arbSecondOrderHistoryQuery.data,
+                    arbSecondExchange,
+                    'arb-second-order-history',
+                )
+                : [],
+        [arbSecondOrderHistoryQuery.data, arbSecondExchange, activeExchange, arbitrageExchanges],
+    );
+
+    const orderHistoryFromApi = useMemo(() => {
+        if (arbitrageMode && arbSecondExchange) {
+            return [...primaryOrderHistory, ...arbSecondOrderHistory];
+        }
+        return primaryOrderHistory;
+    }, [arbitrageMode, arbSecondExchange, primaryOrderHistory, arbSecondOrderHistory]);
 
     const mergedOpenOrders = useMemo(() => {
         if (arbitrageMode && arbSecondExchange) {
@@ -1389,10 +1569,10 @@ const TradeBottomPanel = ({
         grids: gridStrategies,
         positions: snapshotPositions,
         openOrders: mergedOpenOrders,
-        orderHistory: [] as OrderHistory[],
+        orderHistory: orderHistoryFromApi,
         tradeHistory: tradeHistoryFromApi,
         pnl: [] as PnL[],
-    }), [nonGridStrategies, gridStrategies, snapshotPositions, mergedOpenOrders, tradeHistoryFromApi]);
+    }), [nonGridStrategies, gridStrategies, snapshotPositions, mergedOpenOrders, orderHistoryFromApi, tradeHistoryFromApi]);
 
     // 1. Select Data Source
     const currentData = snapshotData;
@@ -1462,6 +1642,35 @@ const TradeBottomPanel = ({
             </span>
         );
     };
+
+    const renderMarketCell = (row: {
+        market: string;
+        exchangeId?: string;
+        exchangeLogo?: string;
+        exchangeName?: string;
+    }) => (
+        <div className="flex items-center gap-1.5 min-w-0">
+            {arbitrageMode && row.exchangeId && (() => {
+                const isA = arbitrageExchanges[0]?.id === row.exchangeId;
+                const badgeColor = arbColors ? (isA ? arbColors.colorA : arbColors.colorB) : 'text-accent-yellow';
+                return <span className={`text-3xs font-bold shrink-0 ${badgeColor}`}>{isA ? 'A' : 'B'}</span>;
+            })()}
+            <span className="truncate">{row.market}</span>
+        </div>
+    );
+
+    const renderExchangeCell = (row: {
+        exchangeId?: string;
+        exchangeLogo?: string;
+        exchangeName?: string;
+    }) => (
+        <div className="flex items-center gap-1.5 min-w-0">
+            {row.exchangeLogo && (
+                <img src={row.exchangeLogo} alt={row.exchangeName || row.exchangeId || ''} className="w-4 h-4 rounded-full shrink-0" title={row.exchangeName || row.exchangeId || ''} />
+            )}
+            <span className="truncate text-muted-foreground">{row.exchangeName || row.exchangeId || '-'}</span>
+        </div>
+    );
 
     // Columns Configuration
     const columns = {
@@ -2093,7 +2302,17 @@ const TradeBottomPanel = ({
             }
         ],
         'order-history': [
-            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            {
+                header: 'Market',
+                accessor: 'market',
+                className: 'text-foreground font-medium',
+                render: (row: OrderHistory) => renderMarketCell(row),
+            },
+            {
+                header: 'Exchange',
+                accessor: 'exchangeName',
+                render: (row: OrderHistory) => renderExchangeCell(row),
+            },
             { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
@@ -2129,7 +2348,17 @@ const TradeBottomPanel = ({
             },
         ],
         'trade-history': [
-            { header: 'Market', accessor: 'market', className: 'text-foreground font-medium' },
+            {
+                header: 'Market',
+                accessor: 'market',
+                className: 'text-foreground font-medium',
+                render: (row: TradeHistory) => renderMarketCell(row),
+            },
+            {
+                header: 'Exchange',
+                accessor: 'exchangeName',
+                render: (row: TradeHistory) => renderExchangeCell(row),
+            },
             { header: 'Type', accessor: 'type', className: 'text-muted-foreground' },
             {
                 header: 'Direction',
@@ -2394,7 +2623,7 @@ const TradeBottomPanel = ({
                 activeTab={activePanel}
                 onTabChange={setActivePanel}
                 tableHeader={activeConfigurator ? undefined : renderTableHeader()}
-                headerExtra={['positions', 'open-orders', 'trade-history'].includes(activePanel) ? (
+                headerExtra={['positions', 'open-orders', 'order-history', 'trade-history'].includes(activePanel) ? (
                     <div className="flex items-center gap-1.5">
                         <Checkbox
                             id="all-markets"
@@ -2415,7 +2644,7 @@ const TradeBottomPanel = ({
                 {activeConfigurator ? (
                     renderConfigurator()
                 ) : activeData.length > 0 ? (
-                    <div className="text-2xs">
+                    <div className="text-2xs min-w-max">
                         {activeData.map((row: any) => (
                             <div
                                 key={row.id}
