@@ -159,11 +159,12 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
             } catch { return null; }
         })() : null
     );
-    // Clear the ref once arb exchanges are restored (so the placeholder stops showing)
-    if (savedArbIdsRef.current && arbitrageExchanges.length >= 2) {
+    // Clear the ref once we can attempt restore (or restore is already complete),
+    // so the placeholder never blocks indefinitely.
+    if (savedArbIdsRef.current && (arbitrageExchanges.length >= 2 || exchangeAccounts.length > 0)) {
         savedArbIdsRef.current = null;
     }
-    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && arbitrageExchanges.length < 2;
+    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && exchangeAccounts.length === 0;
     const [fundingMode, setFundingModeRaw] = useState(() => {
         try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
     });
@@ -222,18 +223,31 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         }
     }, [arbChartTab]);
 
-    // Restore arbitrage exchanges from localStorage after exchangeAccounts loads
+    // Restore arbitrage exchanges from localStorage after exchangeAccounts loads.
+    // Keep trying until both exchanges are available (accounts can arrive incrementally).
     useEffect(() => {
-        if (!arbitrageMode || arbitrageExchanges.length > 0 || !exchangeAccounts.length) return;
+        if (!arbitrageMode || !exchangeAccounts.length) return;
         try {
             const savedIds = JSON.parse(localStorage.getItem('cent_arb_exchange_ids') ?? '[]') as string[];
-            if (!Array.isArray(savedIds) || savedIds.length === 0) return;
+            if (!Array.isArray(savedIds) || savedIds.length === 0) {
+                setArbitrageExchanges((prev) => (prev.length === 0 ? prev : []));
+                return;
+            }
             const restored = savedIds
                 .map(id => exchangeAccounts.find(e => e.id === id))
-                .filter((e): e is ExchangeAccount => e !== undefined);
-            if (restored.length > 0) setArbitrageExchanges(restored);
+                .filter((e, index, arr): e is ExchangeAccount => e !== undefined && arr.findIndex((candidate) => candidate?.id === e.id) === index)
+                .slice(0, 2);
+            setArbitrageExchanges((prev) => {
+                if (
+                    prev.length === restored.length
+                    && prev.every((exchange, index) => exchange.id === restored[index]?.id)
+                ) {
+                    return prev;
+                }
+                return restored;
+            });
         } catch {}
-    }, [arbitrageMode, exchangeAccounts, arbitrageExchanges.length]);
+    }, [arbitrageMode, exchangeAccounts]);
 
     // --- Tab Mode ---
     const terminalTabs = useTerminalTabs({ disableCredentialsQuery: isGuest });
