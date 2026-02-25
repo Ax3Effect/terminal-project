@@ -42,7 +42,7 @@ docker compose logs -f --tail=200
 - Mailcatcher UI: http://localhost:1080
 - Traefik dashboard: http://localhost:8090
 - Prometheus: http://localhost:9090
-- Grafana: http://localhost:3000
+- Grafana: http://localhost:3300
 
 ## Configuration
 Project-level settings live in `.env`.
@@ -56,10 +56,12 @@ Key fields:
 - `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`
 
 ## Observability
-The stack includes Prometheus and Grafana, preconfigured for backend metrics.
+The stack includes Prometheus and Grafana, preconfigured for backend and
+mm-bot metrics.
 
 ### What is provisioned
-- Prometheus scrape config for backend `/metrics` and Prometheus self-scrape.
+- Prometheus scrape config for backend `/metrics`, mm-bot `/metrics`, and
+  Prometheus self-scrape.
 - Alert rules in `observability/prometheus/alerts.yml`:
   - `BackendDown`
   - `Api5xxRateHigh`

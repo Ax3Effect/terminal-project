@@ -3,11 +3,13 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST
 
 from pydantic import BaseModel
 
 from app.exchanges.types import OrderRequest
+from app.observability import render_prometheus_metrics
 from app.mm_service.accounts import get_account_snapshot
 from app.mm_service.orders import (
     cancel_all_orders,
@@ -64,6 +66,14 @@ class ClosePositionPayload(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/metrics", include_in_schema=False, tags=["observability"])
+def metrics() -> Response:
+    return Response(
+        content=render_prometheus_metrics(),
+        media_type=CONTENT_TYPE_LATEST,
+    )
 
 
 @app.post("/runs/{bot_run_id}/start")

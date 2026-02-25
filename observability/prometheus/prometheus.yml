@@ -14,3 +14,8 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["backend:8000"]
+
+  - job_name: mm-bot
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["mm-bot:9000"]
