@@ -307,7 +307,6 @@ const RangeGridConfigurator = ({
             num_levels: gridCountNum,
             post_only: true,
             cooldown_seconds: 2,
-            margin_stop_pct: 20,
             ...(tickSize ? { tick_size: String(tickSize) } : {}),
             ...(marginNum > 0 ? { margin: String(marginNum) } : {}),
             ...(slLowNum > 0 ? { stop_loss_lower: String(slLowNum) } : {}),

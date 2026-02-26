@@ -3,7 +3,17 @@ import { ChevronDown, Link, Unlink } from 'lucide-react';
 import MarketSelector from './MarketSelector';
 import type { TickerRow } from '../../data/constants';
 import type { ExchangeAccount } from '../../types/types';
-import { ARB_COLOR_PRESETS } from '../TradeDashboard';
+
+const ARB_COLOR_PRESETS: { tw: string; hex: string }[] = [
+    { tw: 'text-emerald-400', hex: '#34d399' },
+    { tw: 'text-sky-400', hex: '#38bdf8' },
+    { tw: 'text-purple-400', hex: '#a78bfa' },
+    { tw: 'text-amber-400', hex: '#fbbf24' },
+    { tw: 'text-rose-400', hex: '#fb7185' },
+    { tw: 'text-cyan-400', hex: '#22d3ee' },
+    { tw: 'text-orange-400', hex: '#fb923c' },
+    { tw: 'text-teal-400', hex: '#2dd4bf' },
+];
 
 interface ArbMarketSelectorProps {
     tickerA: TickerRow;

@@ -60,7 +60,6 @@ class RangeGridConfig:
     stop_loss_upper: Decimal | None = None
     # Safety
     margin: Decimal | None = None
-    margin_stop_pct: float = 20.0
     # Mechanics
     tick_size: Decimal = Decimal("0.1")
     min_order_size: Decimal | None = None
@@ -305,19 +304,6 @@ class RangeGridStrategy(BaseGridStrategy):
             await self._signal_queue.put(StopSignal())
             return
 
-        # Margin stop (emergency %)
-        if cfg.margin and cfg.margin > _ZERO:
-            unrealized = _ZERO
-            if self._pnl.net_position != _ZERO and mid > _ZERO:
-                unrealized = self._pnl.net_position * (mid - self._pnl.avg_entry_price)
-            total_pnl = self._pnl.realized_pnl + unrealized - self._pnl.total_fees
-            loss_limit = (
-                cfg.margin * Decimal(str(cfg.margin_stop_pct)) / Decimal("100")
-            )
-            if total_pnl < _ZERO and abs(total_pnl) > loss_limit:
-                logger.warning("[rg] MARGIN STOP: pnl=%s limit=-%s", total_pnl, loss_limit)
-                await self._signal_queue.put(StopSignal())
-                return
 
     # ------------------------------------------------------------------
     # Runtime state for UI (override)

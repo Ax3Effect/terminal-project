@@ -1043,8 +1043,6 @@ async def list_strategy_summary(
         symbol = _market_symbol(market)
         token_value = 0.0
         notional_value = 0.0
-        pnl_value = 0.0
-        realized_value = 0.0
         snapshot = (
             snapshot_by_credential.get(strategy.credential_id)
             if strategy.credential_id
@@ -1061,26 +1059,38 @@ async def list_strategy_summary(
                 total_size = 0.0
                 weighted_mark = 0.0
                 total_weight = 0.0
-                total_pnl = 0.0
                 for pos in matched:
                     size = _to_float(pos.get("size"))
-                    mark_price = _to_float(pos.get("mark_price") or pos.get("entry_price"))
+                    mark_price = _to_float(
+                        pos.get("mark_price") or pos.get("entry_price")
+                    )
                     total_size += size
                     total_weight += abs(size)
                     weighted_mark += abs(size) * mark_price
-                    total_pnl += _to_float(pos.get("unrealized_pnl"))
-                avg_mark = weighted_mark / total_weight if total_weight else 0.0
+                avg_mark = (
+                    weighted_mark / total_weight if total_weight else 0.0
+                )
                 token_value = abs(total_size)
                 notional_value = abs(total_size) * avg_mark
-                pnl_value = total_pnl
-        if strategy.credential_id:
-            realized_value = _compute_realized_pnl(
-                trades_by_credential.get(strategy.credential_id, []),
-                market,
-            )
-        total_pnl_value = pnl_value + realized_value
+
+        # Per-strategy PnL from runtime_state (tracked by the bot itself)
+        rs = run.runtime_state if run else {}
+        total_pnl_value = _to_float(
+            rs.get("total_pnl") or rs.get("session_pnl") or 0
+        )
+        margin_base = _to_float(
+            strategy.config.get("margin")
+            or strategy.config.get("margin_budget")
+            or 0
+        )
         pnl_percent = (
-            (total_pnl_value / notional_value) * 100 if notional_value else 0.0
+            (total_pnl_value / margin_base) * 100
+            if margin_base
+            else (
+                (total_pnl_value / notional_value) * 100
+                if notional_value
+                else 0.0
+            )
         )
         pnl_is_positive = total_pnl_value >= 0
         pnl_value_str = f"{'+' if pnl_is_positive else '-'}${_format_number(abs(total_pnl_value), 2)}"

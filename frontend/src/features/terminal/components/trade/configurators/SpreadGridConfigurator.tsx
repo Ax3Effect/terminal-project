@@ -118,7 +118,7 @@ const SpreadGridConfigurator = ({
         };
     }, [marketsQuery.data, marketSymbol, asset]);
 
-    const { lotSize, assetPrecision } = marketInfo;
+    const { lotSize, tickSize, assetPrecision } = marketInfo;
 
     const defaultMaxLev = marketRules?.maxLeverage ?? 20;
 
@@ -226,8 +226,17 @@ const SpreadGridConfigurator = ({
         const lines: GridPreviewLine[] = [];
 
         if (spacingMode === 'bba') {
-            if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid, label: 'BUY (BBA)', color: 'long' });
-            if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk, label: 'SELL (BBA)', color: 'short' });
+            const tick = tickSize ?? 0;
+            const spreadVal = bestAsk > 0 && bestBid > 0 ? bestAsk - bestBid : 0;
+            if (spreadVal > tick && tick > 0) {
+                // Spread > 1 tick: place behind BBO
+                if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid - tick, label: 'BUY (BBA-1)', color: 'long' });
+                if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk + tick, label: 'SELL (BBA+1)', color: 'short' });
+            } else {
+                // No spread: join queue at BBO
+                if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid, label: 'BUY (BBA)', color: 'long' });
+                if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk, label: 'SELL (BBA)', color: 'short' });
+            }
         } else if (spacingMode === 'taker') {
             if (bestAsk > 0) lines.push({ id: 'sg-buy', price: bestAsk, label: 'BUY FOK', color: 'long' });
             if (bestBid > 0) lines.push({ id: 'sg-sell', price: bestBid, label: 'SELL FOK', color: 'short' });

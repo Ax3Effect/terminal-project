@@ -235,7 +235,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
             }
             const restored = savedIds
                 .map(id => exchangeAccounts.find(e => e.id === id))
-                .filter((e, index, arr): e is ExchangeAccount => e !== undefined && arr.findIndex((candidate) => candidate?.id === e.id) === index)
+                .filter((e): e is ExchangeAccount => e !== undefined)
                 .slice(0, 2);
             setArbitrageExchanges((prev) => {
                 if (
@@ -351,7 +351,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
             colorA: arbColors?.colorA ?? defaultA,
             colorB: arbColors?.colorB ?? defaultB,
         };
-    }, [arbColors, arbitrageExchanges]);
+    }, [arbColors, arbitrageExchanges[0]?.color, arbitrageExchanges[1]?.color]);
 
     const [activeTicker, setActiveTicker] = useState<TickerRow | null>(() =>
         routePair
@@ -433,10 +433,13 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
     const handleSetActiveTickerA = useCallback((ticker: TickerRow | null | ((prev: TickerRow | null) => TickerRow | null)) => {
         handleSetActiveTicker(ticker);
         if (arbLinked) {
-            const resolved = typeof ticker === 'function' ? ticker(activeTicker) : ticker;
-            setActiveTickerB(resolved);
+            if (typeof ticker === 'function') {
+                setActiveTickerB((prev) => ticker(prev));
+            } else {
+                setActiveTickerB(ticker);
+            }
         }
-    }, [handleSetActiveTicker, arbLinked, activeTicker]);
+    }, [handleSetActiveTicker, arbLinked]);
     const handleSetActiveTickerB = useCallback((ticker: TickerRow) => {
         setActiveTickerB(ticker);
         if (arbLinked) handleSetActiveTicker(ticker);
@@ -488,7 +491,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         } else {
             setArbPairWarning(null);
         }
-    }, [arbitrageMode, arbitrageExchanges, arbTickersA, arbTickersB, activeTicker?.pair]);
+    }, [arbitrageMode, arbitrageExchanges, arbTickersA.length, arbTickersB.length, activeTicker?.pair]);
 
     // When tab switches, restore per-tab ticker
     const prevActiveTabIdRef = useRef(activeTabId);
@@ -642,12 +645,14 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
     }), []);
 
     const safeExchange = effectiveExchange ?? exchangeAccounts[0] ?? fallbackExchange;
-    const safeTicker =
+    const safeTicker = useMemo(() =>
         normalizeTicker(activeTicker) ??
         normalizeTicker(tickers[0]) ??
-        fallbackTicker;
-    const safeTickerB =
-        normalizeTicker(activeTickerB) ?? safeTicker;
+        fallbackTicker,
+    [activeTicker, tickers, fallbackTicker]);
+    const safeTickerB = useMemo(() =>
+        normalizeTicker(activeTickerB) ?? safeTicker,
+    [activeTickerB, safeTicker]);
 
     const nextRouteExchange = normalizeExchangeKey(safeExchange.id);
     const nextRoutePair = toRoutePair(safeTicker.pair);

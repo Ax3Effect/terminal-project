@@ -457,9 +457,16 @@ class SpreadGridStrategy(BaseGridStrategy):
     def _calculate_order_prices(self) -> tuple[Decimal | None, Decimal | None]:
         """Calculate buy and sell prices based on grid center and spacing."""
         if self._config.spacing_bps == Decimal("-1"):
-            # Join BBA — passive maker at BBO
-            buy_price = self._best_bid
-            sell_price = self._best_ask
+            # Join BBA — passive maker behind BBO, never enters the spread.
+            # When spread > 1 tick: place 1 tick behind BBO for safety.
+            # When spread <= 1 tick (no spread): join queue at BBO as fallback.
+            spread = self._best_ask - self._best_bid
+            if spread > self._tick_size:
+                buy_price = self._best_bid - self._tick_size
+                sell_price = self._best_ask + self._tick_size
+            else:
+                buy_price = self._best_bid
+                sell_price = self._best_ask
         elif self._is_taker:
             # Taker BBA — cross the spread with FOK
             buy_price = self._best_ask
