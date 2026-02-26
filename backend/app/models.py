@@ -674,6 +674,12 @@ class ReferralMePublic(SQLModel):
     referred_users: list[ReferralReferredUserPublic] = Field(default_factory=list)
 
 
+class PublicPlatformStats(SQLModel):
+    registered_users: int
+    total_volume: float
+    total_deployed_strategies: int
+
+
 # JSON payload containing access token
 class Token(SQLModel):
     access_token: str

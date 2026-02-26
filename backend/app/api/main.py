@@ -15,6 +15,7 @@ from app.api.routes import (
     orders,
     positions,
     private,
+    public_stats,
     referrals,
     risk,
     strategies,
@@ -47,6 +48,7 @@ api_router.include_router(accounts.router)
 api_router.include_router(strategy_templates.router)
 api_router.include_router(funding.router)
 api_router.include_router(referrals.router)
+api_router.include_router(public_stats.router)
 api_router.include_router(risk.router)
 api_router.include_router(market_data.router)
 api_router.include_router(trading_stream.router)
