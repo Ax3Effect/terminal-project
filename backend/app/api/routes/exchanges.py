@@ -87,6 +87,39 @@ def _format_money(value: float) -> str:
     return f"${value:,.2f}"
 
 
+def _compute_snapshot_unrealized(snapshot: dict[str, object]) -> float:
+    positions = snapshot.get("positions")
+    if not isinstance(positions, list):
+        return 0.0
+
+    total = 0.0
+    for item in positions:
+        if not isinstance(item, dict):
+            continue
+
+        unrealized = item.get("unrealized_pnl")
+        if unrealized is None:
+            unrealized = item.get("unrealizedPnl")
+
+        if unrealized is None:
+            entry = _to_float(item.get("entry_price") or item.get("entryPrice"))
+            mark = _to_float(item.get("mark_price") or item.get("markPrice"))
+            size = _to_float(item.get("size"))
+            if size and entry and mark:
+                side = str(item.get("side", "")).lower()
+                if "short" in side or "sell" in side:
+                    direction = -1.0
+                elif "long" in side or "buy" in side:
+                    direction = 1.0
+                else:
+                    direction = -1.0 if size < 0 else 1.0
+                unrealized = (mark - entry) * abs(size) * direction
+
+        total += _to_float(unrealized)
+
+    return total
+
+
 @router.get("", response_model=list[ExchangePublic])
 async def list_exchanges(session: SessionDep) -> list[ExchangePublic]:
     exchanges: list[ExchangePublic] = []
@@ -144,7 +177,7 @@ async def list_linked_exchanges(
                     _to_float(item.get("total")) for item in balances if isinstance(item, dict)
                 )
                 equity = total_balance
-                u_pnl = 0.0
+                u_pnl = _compute_snapshot_unrealized(snapshot)
                 r_pnl = 0.0
                 balance_display = _format_money(total_balance)
         response.append(
