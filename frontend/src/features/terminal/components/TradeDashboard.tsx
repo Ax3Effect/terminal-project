@@ -22,6 +22,7 @@ import type { ArbChartTab } from './trade/ArbChartTabBar';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
 import type { ExchangeAccount } from '../types/types';
 import { useTradingStream } from '../hooks/useTradingStream';
+import { useHyperliquidAccount } from '../hooks/useHyperliquidAccount';
 import { useTerminalTabs } from '../hooks/useTerminalTabs';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 import { clearGuestMode } from '@/hooks/useAuth';
@@ -701,7 +702,25 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         return allCredentials.find((c) => c.exchange_slug === secondExId)?.id ?? null;
     }, [isGuest, arbitrageMode, arbitrageExchanges, tabs, activeTabId, allCredentials]);
 
-    const tradingStream = useTradingStream(effectiveCredId, safeExchange.id);
+    // For Hyperliquid: skip backend trading stream — data comes from direct HL WS
+    const tradingStreamCredId = safeExchange.id === 'hyperliquid' ? null : effectiveCredId;
+    const tradingStream = useTradingStream(tradingStreamCredId, safeExchange.id);
+    const hlWalletAddress = allCredentials.find((c) => c.id === effectiveCredId)?.wallet_address;
+    // Extract HIP-3 DEX names from market list (e.g. "cash:USA500/USDT" → "cash")
+    const hlDexNames = useMemo(() => {
+        if (safeExchange.id !== 'hyperliquid') return [];
+        const dexSet = new Set<string>();
+        for (const t of tickers) {
+            const pair = t.pair || '';
+            const colonIdx = pair.indexOf(':');
+            if (colonIdx > 0) dexSet.add(pair.slice(0, colonIdx).toLowerCase());
+        }
+        return Array.from(dexSet);
+    }, [safeExchange.id, tickers]);
+    const hlAccount = useHyperliquidAccount(
+        safeExchange.id === 'hyperliquid' ? hlWalletAddress : null,
+        hlDexNames,
+    );
     const showArbitrage = !isGuest && arbitrageMode && arbitrageExchanges.length === 2;
     const handleExitGuestToLogin = useCallback(() => {
         clearGuestMode();
@@ -920,7 +939,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         arbColors={effectiveArbColors}
                                         arbSecondCredentialId={arbSecondCredentialId}
                                         readOnly={isGuest}
-                                        walletAddress={allCredentials.find((c) => c.id === effectiveCredId)?.wallet_address}
+                                        hlAccount={hlAccount}
                                     />
                                 </div>
                                 {isGuest && (

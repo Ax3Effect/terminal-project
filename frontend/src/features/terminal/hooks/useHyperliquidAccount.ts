@@ -71,6 +71,61 @@ export interface MappedOrder {
   exchange_slug: string;
 }
 
+export interface MappedPosition {
+  market: string;
+  side: string;
+  size: string;
+  entry_price: string;
+  unrealized_pnl: string;
+  leverage?: string;
+}
+
+export interface MappedBalance {
+  asset: string;
+  total: string;
+  available: string;
+}
+
+// ClearinghouseState WS types
+interface WsMarginSummary {
+  accountValue: string;
+  totalNtlPos: string;
+  totalRawUsd: string;
+  totalMarginUsed: string;
+}
+
+interface WsAssetPosition {
+  type: string;
+  position: {
+    coin: string;
+    szi: string;
+    entryPx: string;
+    leverage: { type: string; value: number };
+    unrealizedPnl: string;
+    returnOnEquity: string;
+    liquidationPx?: string | null;
+  };
+}
+
+interface WsClearinghouseState {
+  assetPositions: WsAssetPosition[];
+  marginSummary: WsMarginSummary;
+  crossMarginSummary: WsMarginSummary;
+  withdrawable: string;
+}
+
+// OpenOrders WS types
+interface WsOpenOrder {
+  coin: string;
+  side: string;
+  limitPx: string;
+  sz: string;
+  oid: number;
+  timestamp: number;
+  origSz: string;
+  cloid?: string;
+}
+
 const mapSide = (side: string): string =>
   side === 'B' ? 'buy' : side === 'A' ? 'sell' : side.toLowerCase();
 
@@ -91,7 +146,7 @@ const mapFill = (f: WsFill): MappedFill => ({
   exchange_slug: 'hyperliquid',
 });
 
-const mapOrder = (o: WsOrder): MappedOrder => ({
+const mapOrderUpdate = (o: WsOrder): MappedOrder => ({
   id: String(o.order.oid),
   market: coinToMarket(o.order.coin),
   side: mapSide(o.order.side),
@@ -106,16 +161,71 @@ const mapOrder = (o: WsOrder): MappedOrder => ({
   exchange_slug: 'hyperliquid',
 });
 
+const mapOpenOrder = (o: WsOpenOrder): MappedOrder => ({
+  id: String(o.oid),
+  market: coinToMarket(o.coin),
+  side: mapSide(o.side),
+  order_type: 'LIMIT',
+  status: 'open',
+  price: o.limitPx,
+  size: o.origSz,
+  filled_size: String(Number(o.origSz) - Number(o.sz)),
+  reduce_only: false,
+  created_at: msToIso(o.timestamp),
+  updated_at: msToIso(o.timestamp),
+  exchange_slug: 'hyperliquid',
+});
+
+const mapPosition = (p: WsAssetPosition): MappedPosition | null => {
+  const pos = p.position;
+  const size = Number(pos.szi);
+  if (size === 0) return null;
+  return {
+    market: coinToMarket(pos.coin),
+    side: size > 0 ? 'long' : 'short',
+    size: String(Math.abs(size)),
+    entry_price: pos.entryPx,
+    unrealized_pnl: pos.unrealizedPnl,
+    leverage: pos.leverage ? String(pos.leverage.value) : undefined,
+  };
+};
+
+const mapBalances = (state: WsClearinghouseState): MappedBalance[] => {
+  const margin = state.marginSummary;
+  return [{
+    asset: 'USD',
+    total: margin.accountValue,
+    available: state.withdrawable,
+  }];
+};
+
 /**
- * Direct WebSocket connection to Hyperliquid for userFills + orderUpdates.
- * Replaces REST polling of /trades and /orders/history for Hyperliquid.
- *
- * @param walletAddress - The user's HL wallet address (public, on-chain)
+ * Direct WebSocket connection to Hyperliquid for full account data.
+ * Replaces ALL REST polling to backend for Hyperliquid accounts:
+ * - userFills → trade history
+ * - orderUpdates → order history (filled/canceled)
+ * - clearinghouseState → positions + balances
+ * - openOrders → current open orders
  */
-export const useHyperliquidAccount = (walletAddress: string | null | undefined) => {
+export const useHyperliquidAccount = (
+  walletAddress: string | null | undefined,
+  dexNames: string[] = [],
+) => {
   const [fills, setFills] = useState<MappedFill[]>([]);
   const [orderUpdates, setOrderUpdates] = useState<MappedOrder[]>([]);
   const [isConnected, setIsConnected] = useState(false);
+  const [positionsReady, setPositionsReady] = useState(false);
+  const [ordersReady, setOrdersReady] = useState(false);
+
+  // Per-scope caches to merge across base perps + HIP-3 DEXes
+  const positionsByScopeRef = useRef<Map<string, MappedPosition[]>>(new Map());
+  const ordersByScopeRef = useRef<Map<string, MappedOrder[]>>(new Map());
+  const balancesByScopeRef = useRef<Map<string, MappedBalance[]>>(new Map());
+
+  // Merged views (derived from refs, updated via setState)
+  const [positions, setPositions] = useState<MappedPosition[]>([]);
+  const [openOrders, setOpenOrders] = useState<MappedOrder[]>([]);
+  const [balances, setBalances] = useState<MappedBalance[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -140,8 +250,50 @@ export const useHyperliquidAccount = (walletAddress: string | null | undefined) 
 
       if (channel === 'orderUpdates') {
         const rawOrders: WsOrder[] = Array.isArray(msg.data) ? msg.data : [msg.data];
-        const mapped = rawOrders.map(mapOrder);
+        const mapped = rawOrders.map(mapOrderUpdate);
         setOrderUpdates((prev) => [...mapped, ...prev].slice(0, MAX_ORDER_UPDATES));
+        // Also remove filled/canceled from openOrders
+        for (const o of mapped) {
+          const s = o.status.toLowerCase();
+          if (s === 'filled' || s === 'canceled' || s === 'rejected') {
+            setOpenOrders((prev) => prev.filter((oo) => oo.id !== o.id));
+          }
+        }
+      }
+
+      if (channel === 'openOrders') {
+        const data = msg.data;
+        const scope = String(data?.dex ?? msg.subscription?.dex ?? '');
+        const rawOrders: WsOpenOrder[] = data?.orders ?? (Array.isArray(data) ? data : []);
+        ordersByScopeRef.current.set(scope, rawOrders.map(mapOpenOrder));
+        // Merge all scopes
+        const merged: MappedOrder[] = [];
+        ordersByScopeRef.current.forEach((v) => merged.push(...v));
+        setOpenOrders(merged);
+        setOrdersReady(true);
+      }
+
+      if (channel === 'clearinghouseState') {
+        const raw = msg.data;
+        // HL nests the actual state under data.clearinghouseState (or data directly)
+        const data = (raw?.clearinghouseState ?? raw) as WsClearinghouseState & { dex?: string };
+        const scope = String(raw?.dex ?? msg.subscription?.dex ?? '');
+        setPositionsReady(true);
+        if (data?.assetPositions && data.assetPositions.length > 0) {
+          const mapped = data.assetPositions
+            .map(mapPosition)
+            .filter((p): p is MappedPosition => p !== null);
+          positionsByScopeRef.current.set(scope, mapped);
+          const mergedPos: MappedPosition[] = [];
+          positionsByScopeRef.current.forEach((v) => mergedPos.push(...v));
+          setPositions(mergedPos);
+        }
+        if (data?.marginSummary) {
+          balancesByScopeRef.current.set(scope, mapBalances(data));
+          const mergedBal: MappedBalance[] = [];
+          balancesByScopeRef.current.forEach((v) => mergedBal.push(...v));
+          setBalances(mergedBal);
+        }
       }
     } catch {
       // ignore parse errors
@@ -152,7 +304,15 @@ export const useHyperliquidAccount = (walletAddress: string | null | undefined) 
     if (!walletAddress) {
       setFills([]);
       setOrderUpdates([]);
+      setOpenOrders([]);
+      setPositions([]);
+      setBalances([]);
       setIsConnected(false);
+      setPositionsReady(false);
+      setOrdersReady(false);
+      positionsByScopeRef.current.clear();
+      ordersByScopeRef.current.clear();
+      balancesByScopeRef.current.clear();
       return;
     }
 
@@ -185,17 +345,20 @@ export const useHyperliquidAccount = (walletAddress: string | null | undefined) 
         reconnectAttemptsRef.current = 0;
         setIsConnected(true);
 
-        // Subscribe to userFills (snapshot + streaming)
-        ws.send(JSON.stringify({
-          method: 'subscribe',
-          subscription: { type: 'userFills', user: walletAddress },
-        }));
-
-        // Subscribe to orderUpdates (streaming)
-        ws.send(JSON.stringify({
-          method: 'subscribe',
-          subscription: { type: 'orderUpdates', user: walletAddress },
-        }));
+        // Subscribe to all account channels (base perps + each HIP-3 DEX)
+        const subs: Record<string, unknown>[] = [
+          { type: 'userFills', user: walletAddress },
+          { type: 'orderUpdates', user: walletAddress },
+          { type: 'clearinghouseState', user: walletAddress, dex: '' },
+          { type: 'openOrders', user: walletAddress, dex: '' },
+        ];
+        for (const dex of dexNames) {
+          subs.push({ type: 'clearinghouseState', user: walletAddress, dex });
+          subs.push({ type: 'openOrders', user: walletAddress, dex });
+        }
+        for (const sub of subs) {
+          ws.send(JSON.stringify({ method: 'subscribe', subscription: sub }));
+        }
 
         // Keepalive ping
         pingTimerRef.current = setInterval(() => {
@@ -220,7 +383,8 @@ export const useHyperliquidAccount = (walletAddress: string | null | undefined) 
 
     connect();
     return cleanup;
-  }, [walletAddress, handleMessage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletAddress, dexNames.join(','), handleMessage]);
 
-  return { fills, orderUpdates, isConnected };
+  return { fills, orderUpdates, openOrders, positions, balances, isConnected, positionsReady, ordersReady };
 };

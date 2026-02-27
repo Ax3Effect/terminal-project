@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator, HedgedMMConfigurator, RangeGridConfigurator, SpreadGridConfigurator } from './configurators';
-import { useHyperliquidAccount } from '../../hooks/useHyperliquidAccount';
+import type { MappedFill, MappedOrder, MappedPosition, MappedBalance } from '../../hooks/useHyperliquidAccount';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
@@ -161,7 +161,16 @@ interface TradeBottomPanelProps {
     arbColors?: { colorA: string; colorB: string };
     arbSecondCredentialId?: string | null;
     readOnly?: boolean;
-    walletAddress?: string | null;
+    hlAccount?: {
+        fills: MappedFill[];
+        orderUpdates: MappedOrder[];
+        openOrders: MappedOrder[];
+        positions: MappedPosition[];
+        balances: MappedBalance[];
+        isConnected: boolean;
+        positionsReady: boolean;
+        ordersReady: boolean;
+    };
 }
 
 interface SnapshotBalance {
@@ -264,18 +273,15 @@ const TradeBottomPanel = ({
     arbColors,
     arbSecondCredentialId: arbSecondCredentialIdProp,
     readOnly = false,
-    walletAddress,
+    hlAccount,
 }: TradeBottomPanelProps) => {
     const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const activeExchangeDataProfile = getDataProfile(activeExchange.id);
     const activeMarginModel = activeExchangeDataProfile.margin_model;
     const queryClient = useQueryClient();
 
-    // Direct HL WebSocket for fills + order history (bypasses backend REST)
-    const hlAccount = useHyperliquidAccount(
-        activeExchange.id === 'hyperliquid' ? walletAddress : null,
-    );
-    const hlWsActive = hlAccount.isConnected && activeExchange.id === 'hyperliquid';
+    // HL direct WS data (hook lives in TradeDashboard to survive child remounts)
+    const hlWsActive = Boolean(hlAccount?.isConnected && hlAccount?.positionsReady && hlAccount?.ordersReady && activeExchange.id === 'hyperliquid');
 
     const refreshAfterTrade = useCallback(
         (nextCredentialId: string) => {
@@ -524,7 +530,8 @@ const TradeBottomPanel = ({
             }
             return data;
         },
-        enabled: !readOnly && Boolean(credentialId),
+        // Hyperliquid: never REST — data comes from direct WS via useHyperliquidAccount
+        enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -543,7 +550,8 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: !readOnly && Boolean(credentialId),
+        // Hyperliquid: never REST — open orders come from direct WS
+        enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -551,13 +559,28 @@ const TradeBottomPanel = ({
                 : (streamConnected ? false : activeExchangeDataProfile.open_orders_poll_interval_ms),
     });
 
+    // For HL: override query data with direct WS data (memoized to avoid render loops)
+    const effectiveSnapshotData: AccountSnapshot | undefined = useMemo(
+        () => hlWsActive
+            ? { ok: true, exchange_slug: 'hyperliquid', positions: hlAccount?.positions as any, balances: hlAccount?.balances as any }
+            : snapshotQuery.data,
+        [hlWsActive, hlAccount?.positions, hlAccount?.balances, snapshotQuery.data],
+    );
+    const effectiveOpenOrdersData: OrdersResponse | undefined = useMemo(
+        () => hlWsActive
+            ? { ok: true, exchange_slug: 'hyperliquid', items: hlAccount?.openOrders as any }
+            : openOrdersQuery.data,
+        [hlWsActive, hlAccount?.openOrders, openOrdersQuery.data],
+    );
+
+    // Disable REST trades+orders queries when HL WS is active
     const tradesQuery = useQuery<TradesResponse, Error>({
         queryKey: ['terminal', 'trade-history', credentialId, marketParam],
         queryFn: () =>
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/trades${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: !readOnly && Boolean(credentialId) && !hlWsActive,
+        enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -571,7 +594,7 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/orders/history?status=filled${marketParam ? `&market=${marketParam}` : ''}`,
             ),
-        enabled: !readOnly && Boolean(credentialId) && !hlWsActive,
+        enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
@@ -1031,7 +1054,7 @@ const TradeBottomPanel = ({
     };
 
     const mappedSnapshotPositions: Position[] | null = useMemo(() => {
-        if (!snapshotQuery.data?.ok) return null;
+        if (!effectiveSnapshotData?.ok) return null;
         const usesDynamicMmr = activeMarginModel === 'cross_with_dynamic_mmr';
         const marketItems = marketsQuery.data?.items || [];
         const riskByMarket = new Map<string, { maxLeverage: number | null }>();
@@ -1045,8 +1068,8 @@ const TradeBottomPanel = ({
             });
         });
 
-        const snapshotPositions = snapshotQuery.data.positions || [];
-        const totalBalance = (snapshotQuery.data.balances || []).reduce(
+        const snapshotPositions = effectiveSnapshotData.positions || [];
+        const totalBalance = (effectiveSnapshotData.balances || []).reduce(
             (acc, bal) => acc + toNumber(bal.total),
             0,
         );
@@ -1163,7 +1186,7 @@ const TradeBottomPanel = ({
                 credentialId: credentialId ?? undefined,
             };
         });
-    }, [snapshotQuery.data, activeMarginModel, marketsQuery.data, activeExchange.logoFile, activeExchange.name, activeExchange.id, credentialId]);
+    }, [effectiveSnapshotData, activeMarginModel, marketsQuery.data, activeExchange.logoFile, activeExchange.name, activeExchange.id, credentialId]);
 
     // Keep last known-good positions per credential to avoid UI flicker when credentialId
     // or snapshot briefly goes unavailable (e.g. transient auth/network).
@@ -1322,8 +1345,8 @@ const TradeBottomPanel = ({
     };
 
     const openOrdersFromApi: OpenOrder[] = useMemo(() => {
-        if (!openOrdersQuery.data?.ok) return [];
-        const items = (openOrdersQuery.data.items || []).filter(
+        if (!effectiveOpenOrdersData?.ok) return [];
+        const items = (effectiveOpenOrdersData.items || []).filter(
             (order): order is BackendOrder => Boolean(order && typeof order === 'object'),
         );
         return items.map((order, idx) => {
@@ -1367,7 +1390,7 @@ const TradeBottomPanel = ({
                 exchangeId: exchange.id,
             };
         });
-    }, [openOrdersQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges]);
+    }, [effectiveOpenOrdersData, activeExchange, arbSecondExchange, arbitrageExchanges]);
 
     // Second exchange open orders (arb mode)
     const arbSecondOpenOrders: OpenOrder[] = useMemo(() => {
@@ -1499,14 +1522,14 @@ const TradeBottomPanel = ({
 
     // When HL WS is active, use fills from direct WS; otherwise use REST query
     const effectiveTradesData: TradesResponse | undefined = hlWsActive
-        ? { ok: true, items: hlAccount.fills as unknown as BackendFill[] }
+        ? { ok: true, items: hlAccount?.fills as unknown as BackendFill[] }
         : tradesQuery.data;
 
     // When HL WS is active, use order updates from direct WS; otherwise use REST query
     const effectiveOrderHistoryData: OrdersResponse | undefined = hlWsActive
         ? {
             ok: true,
-            items: hlAccount.orderUpdates
+            items: hlAccount?.orderUpdates
                 .filter((o) => {
                     const s = o.status.toLowerCase();
                     return s === 'filled' || s === 'canceled' || s === 'rejected';
