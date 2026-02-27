@@ -279,7 +279,7 @@ export const useHyperliquidAccount = (
         const data = (raw?.clearinghouseState ?? raw) as WsClearinghouseState & { dex?: string };
         const scope = String(raw?.dex ?? msg.subscription?.dex ?? '');
         setPositionsReady(true);
-        if (data?.assetPositions && data.assetPositions.length > 0) {
+        if (data?.assetPositions) {
           const mapped = data.assetPositions
             .map(mapPosition)
             .filter((p): p is MappedPosition => p !== null);
