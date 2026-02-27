@@ -101,13 +101,15 @@ def _reconcile_open_orders_snapshot(
 class _AccountCache:
     """In-memory cache of latest WS account data per credential."""
 
-    __slots__ = ("orders", "positions", "balances", "updated_at")
+    __slots__ = ("orders", "positions", "balances", "updated_at", "positions_seeded", "orders_seeded")
 
     def __init__(self) -> None:
         self.orders: list[dict[str, Any]] = []
         self.positions: list[dict[str, Any]] = []
         self.balances: list[dict[str, Any]] = []
         self.updated_at: float = 0.0
+        self.positions_seeded: bool = False
+        self.orders_seeded: bool = False
 
 
 class TradingAccountStreamer:
@@ -119,10 +121,18 @@ class TradingAccountStreamer:
         self._cache: dict[str, _AccountCache] = {}
 
     def get_cached_snapshot(self, credential_id: str) -> dict[str, Any] | None:
-        """Return cached orders+positions+balances for a credential, or None."""
+        """Return cached orders+positions+balances, or None if not seeded yet."""
+        import time as _time
+
         entry = self._cache.get(credential_id)
-        if entry is None or entry.updated_at == 0.0:
+        if entry is None or not entry.orders_seeded:
             return None
+        # positions_seeded may stay False if user has no positions
+        # (clearinghouseState WS skips empty positions). After 5s of
+        # having orders, treat empty positions as valid.
+        if not entry.positions_seeded:
+            if _time.monotonic() - entry.updated_at < 5.0:
+                return None
         return {
             "orders": entry.orders,
             "positions": entry.positions,
@@ -141,6 +151,7 @@ class TradingAccountStreamer:
 
         if update.is_snapshot and update.snapshot_kind == "orders":
             entry.orders = [_serialize(o) for o in update.orders]
+            entry.orders_seeded = True
         elif update.orders:
             # Incremental order updates
             orders_by_id = {str(o.get("id")): o for o in entry.orders}
@@ -156,6 +167,7 @@ class TradingAccountStreamer:
 
         if update.is_snapshot and update.snapshot_kind == "positions":
             entry.positions = [_serialize(p) for p in update.positions]
+            entry.positions_seeded = True
         elif update.positions:
             positions_by_market = {str(p.get("market")): p for p in entry.positions}
             for p in update.positions:
