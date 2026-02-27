@@ -29,6 +29,7 @@ interface ArbitrageOrderFormProps {
     bestAsk?: number | null;
     orderbookPrice?: { price: number; ts: number } | null;
     arbColors?: { colorA: string; colorB: string };
+    streamConnected?: boolean;
 }
 
 interface ExchangeCredential {
@@ -136,6 +137,7 @@ const ArbitrageOrderForm = ({
     bestAsk: _bestAsk,
     orderbookPrice,
     arbColors,
+    streamConnected = false,
 }: ArbitrageOrderFormProps) => {
     const queryClient = useQueryClient();
     const [, startTransition] = useTransition();
@@ -258,7 +260,7 @@ const ArbitrageOrderForm = ({
         },
         enabled: Boolean(credentialA?.id),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const snapshotQueryB = useQuery<AccountSnapshot, Error>({
@@ -270,7 +272,7 @@ const ArbitrageOrderForm = ({
         },
         enabled: Boolean(credentialB?.id),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     /* ── Market rules for both exchanges ── */

@@ -5,6 +5,7 @@ import { Panel, Group, Separator } from 'react-resizable-panels';
 import type { TickerRow } from '../data/constants';
 import { useExchangeTickers } from '../hooks/useExchangeTickers';
 import { useArbitragePrices } from '../hooks/useArbitragePrices';
+import { useHyperliquidAllMids } from '../hooks/useHyperliquidAllMids';
 import { useFundingData } from '@/features/funding/hooks/useFundingData';
 import TradeHeader from './trade/TradeHeader';
 import TradeChart from './trade/TradeChart';
@@ -307,10 +308,20 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
     const { tickers: arbTickersA } = useExchangeTickers(arbExA ?? defaultExchangeSlug);
     const { tickers: arbTickersB } = useExchangeTickers(arbExB ?? defaultExchangeSlug);
 
-    // Real arb prices — common symbols from tickers (instant), actual prices via getMidPrice (all parallel)
+    // Hyperliquid allMids WS — enabled when at least one arb exchange is HL
+    const anyArbExchangeHL = Boolean(
+        (arbExA && arbExA.toLowerCase().includes('hyperliquid')) ||
+        (arbExB && arbExB.toLowerCase().includes('hyperliquid')),
+    );
+    const { midsRef: hlMidsRef } = useHyperliquidAllMids({
+        enabled: !isGuest && arbitrageMode && arbitrageExchanges.length >= 2 && anyArbExchangeHL,
+    });
+
+    // Real arb prices — reads hlMidsRef inside queryFn (no re-renders from WS)
     const { data: arbPrices, isLoading: arbPricesLoading } = useArbitragePrices(
         arbTickersA, arbTickersB, arbExA, arbExB,
         !isGuest && arbitrageMode && arbitrageExchanges.length >= 2,
+        hlMidsRef,
     );
 
     // In arb mode, show the first arb exchange's tickers (so we see all arb-available pairs)
@@ -852,6 +863,8 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         onPriceClick={handleOrderbookPriceClick}
                                         onBestPrices={handleBestPrices}
                                         arbColors={effectiveArbColors}
+                                        credentialIdA={effectiveCredId}
+                                        credentialIdB={arbSecondCredentialId}
                                     />
                                 ) : (
                                     <TradeOrderbook
@@ -860,6 +873,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         onPriceClick={handleOrderbookPriceClick}
                                         onBestPrices={handleBestPrices}
                                         isGuest={isGuest}
+                                        credentialId={effectiveCredId}
                                     />
                                 )}
                             </div>
@@ -906,6 +920,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                         arbColors={effectiveArbColors}
                                         arbSecondCredentialId={arbSecondCredentialId}
                                         readOnly={isGuest}
+                                        walletAddress={allCredentials.find((c) => c.id === effectiveCredId)?.wallet_address}
                                     />
                                 </div>
                                 {isGuest && (
@@ -946,6 +961,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 bestAsk={bestPrices.ask}
                                 orderbookPrice={orderbookPrice}
                                 arbColors={effectiveArbColors}
+                                streamConnected={tradingStream.isConnected}
                             />
                         ) : (
                             <TradeOrderForm
@@ -958,6 +974,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 onScaledPreviewLines={handleScaledPreviewLines}
                                 scaledLineMoveRef={scaledLineMoveRef}
                                 getVisiblePriceRangeRef={getVisiblePriceRangeRef}
+                                streamConnected={tradingStream.isConnected}
                             />
                         )}
                     </div>
@@ -971,6 +988,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
                                 exchangeA={arbitrageExchanges[0]}
                                 exchangeB={arbitrageExchanges[1]}
                                 arbColors={effectiveArbColors}
+                                streamConnected={tradingStream.isConnected}
                             />
                         ) : (
                             <TradeBalance

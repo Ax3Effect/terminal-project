@@ -19,6 +19,8 @@ interface SpreadGridConfiguratorProps {
     activeExchange?: ExchangeAccount;
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
+    initialConfig?: Record<string, unknown> | null;
+    streamConnected?: boolean;
 }
 
 interface SnapshotBalance {
@@ -50,6 +52,8 @@ const SpreadGridConfigurator = ({
     activeExchange,
     onClose,
     onPreviewLines,
+    initialConfig,
+    streamConnected = false,
 }: SpreadGridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -145,7 +149,7 @@ const SpreadGridConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {
@@ -176,8 +180,30 @@ const SpreadGridConfigurator = ({
     const [isDeploying, setIsDeploying] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // ── Apply repeat config ──────────────────────────────────────────
+    const repeatAppliedRef = useRef(false);
+    useEffect(() => {
+        if (repeatAppliedRef.current || !initialConfig) return;
+        repeatAppliedRef.current = true;
+        const cfg = initialConfig;
+        const spacingBps = Number(cfg.spacing_bps ?? 0);
+        if (spacingBps === -1) setSpacingMode('bba');
+        else if (spacingBps === -2) setSpacingMode('taker');
+        else { setSpacingMode('fixed'); if (spacingBps > 0) setSpacingBpsStr(String(spacingBps)); }
+        if (cfg.margin_budget != null) setMarginStr(String(cfg.margin_budget));
+        if (cfg.leverage != null) setLeverageStr(String(cfg.leverage));
+        if (cfg.session_stop_loss_usd != null) setStopLossStr(String(cfg.session_stop_loss_usd));
+        if (cfg.reset_threshold_bps != null) setResetThresholdStr(String(cfg.reset_threshold_bps));
+        if (cfg.chase_on_fill != null) setChaseOnFill(Boolean(cfg.chase_on_fill));
+        if (cfg.max_resets_per_minute != null) setMaxResetsStr(String(cfg.max_resets_per_minute));
+        if (cfg.min_spread_ticks != null) setMinSpreadTicksStr(String(cfg.min_spread_ticks));
+        if (cfg.exit_offset_ticks != null) setExitOffsetTicksStr(String(cfg.exit_offset_ticks));
+        if (cfg.close_on_stop != null) setCloseOnStop(Boolean(cfg.close_on_stop));
+        if (cfg.unwind_mode != null) setUnwindMode(cfg.unwind_mode as 'MARKET' | 'AGGRESSIVE_LIMIT');
+    }, [initialConfig]);
+
     // ── Init defaults ──────────────────────────────────────────────────
-    const leverageInitRef = useRef(false);
+    const leverageInitRef = useRef(!!(initialConfig?.leverage));
     useEffect(() => {
         if (leverageInitRef.current) return;
         if (defaultMaxLev > 0) {

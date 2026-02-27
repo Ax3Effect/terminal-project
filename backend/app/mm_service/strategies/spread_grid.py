@@ -328,10 +328,11 @@ class SpreadGridStrategy(BaseGridStrategy):
     # ------------------------------------------------------------------
 
     async def _on_risk_check(self) -> None:
-        # Reconcile open orders
-        exchange_orders = await self._connector.get_open_orders(
-            market=self._config.market
-        )
+        # Reconcile open orders (from WS cache)
+        exchange_orders = [
+            o for o in self._ws_open_orders
+            if o.market == self._config.market
+        ]
         exchange_ids = {o.id for o in exchange_orders}
         tracked_ids = self._tracker.get_all_active_ids()
 

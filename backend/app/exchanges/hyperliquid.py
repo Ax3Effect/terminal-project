@@ -390,6 +390,10 @@ class HyperliquidExchangeConnector(ExchangeConnector):
     async def _post_info(self, payload: dict, *, _max_retries: int = 3) -> Any:
         if self._http is None:
             raise RuntimeError("Connector not connected.")
+        # DEBUG: trace all /info callers (remove after debugging)
+        import traceback
+        caller = "".join(traceback.format_stack(limit=10)[:-1])
+        logger.warning("_post_info type=%s caller:\n%s", payload.get("type"), caller)
         last_exc: Exception | None = None
         for attempt in range(_max_retries):
             try:

@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Settings } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
 import { fetchWithAuth } from '../../utils/requestWithAuth';
@@ -38,12 +39,22 @@ const saveObPrefs = (prefs: ObPrefs) => {
     localStorage.setItem(OB_PREFS_KEY, JSON.stringify(prefs));
 };
 
+interface OpenOrderRaw {
+    id: string;
+    market: string;
+    side?: string;
+    price?: number | string | null;
+    size?: number | string | null;
+}
+interface OpenOrdersResponse { ok: boolean; items?: OpenOrderRaw[] }
+
 interface TradeOrderbookProps {
     activeExchange: ExchangeAccount;
     activeTicker: { pair?: string | null };
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
     isGuest?: boolean;
+    credentialId?: string | null;
 }
 
 interface OrderbookLevel {
@@ -58,7 +69,7 @@ interface TradeItem {
     time: string;
 }
 
-const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices, isGuest = false }: TradeOrderbookProps) => {
+const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPrices, isGuest = false, credentialId }: TradeOrderbookProps) => {
     const [prefs] = useState(loadObPrefs);
     const [activeTab, setActiveTab] = useState<'book' | 'trades'>(prefs.activeTab);
     const [viewMode, setViewMode] = useState<'split' | 'bids' | 'asks'>(prefs.viewMode);
@@ -100,6 +111,14 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
             ? activeTicker.pair
             : 'BTC-USD';
     const symbol = activePair.replace('/', '-').replace('-PERP', '');
+
+    /* ── Open orders query (shared cache with TradeBottomPanel) ── */
+    const openOrdersQuery = useQuery<OpenOrdersResponse>({
+        queryKey: ['terminal', 'open-orders', credentialId, symbol],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialId}/orders/open?market=${symbol}`),
+        enabled: Boolean(credentialId),
+        staleTime: 10_000,
+    });
 
     // Derive tick size from orderbook prices by detecting max decimal places
     const precisionOptions = useMemo(() => {
@@ -202,55 +221,8 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
         };
     }, [activeExchange.id, symbol, isGuest]);
 
-    useEffect(() => {
-        let active = true;
-        let intervalId: ReturnType<typeof setInterval> | null = null;
-        const exchange = activeExchange.id;
-
-        const loadOrderbook = async () => {
-            try {
-                const path = `/api/v1/exchanges/${exchange}/markets/${symbol}/orderbook?depth=50&_t=${Date.now()}`;
-                const payload = await fetchWithAuth<{
-                    bids?: Array<{ price?: number | string; size?: number | string }>;
-                    asks?: Array<{ price?: number | string; size?: number | string }>;
-                }>(path, { cache: 'no-store' });
-
-                if (!active) return;
-                const bids = (payload.bids || [])
-                    .map((bid) => ({
-                        price: Number(bid.price ?? 0),
-                        size: Number(bid.size ?? 0),
-                    }))
-                    .filter((level) => Number.isFinite(level.price) && Number.isFinite(level.size));
-                const asks = (payload.asks || [])
-                    .map((ask) => ({
-                        price: Number(ask.price ?? 0),
-                        size: Number(ask.size ?? 0),
-                    }))
-                    .filter((level) => Number.isFinite(level.price) && Number.isFinite(level.size));
-                if (!bids.length && !asks.length) return;
-                setOrderbookData({ bids, asks });
-            } catch {
-                // Keep last book snapshot.
-            }
-        };
-
-        const shouldFallback = () =>
-            Date.now() - lastRealtimeUpdateRef.current > 3_000;
-
-        const tick = () => {
-            if (!shouldFallback()) return;
-            void loadOrderbook();
-        };
-
-        void loadOrderbook();
-        intervalId = setInterval(tick, 1_250);
-
-        return () => {
-            active = false;
-            if (intervalId) clearInterval(intervalId);
-        };
-    }, [activeExchange.id, symbol, isGuest]);
+    // Orderbook data comes entirely from the WS subscription above.
+    // No REST fallback polling — the WS stream handles all updates.
 
     useEffect(() => {
         // Only poll trades when TRADES tab is active
@@ -432,6 +404,32 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
 
     const tickerName = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'TICKER';
 
+    /* ── Open order price map ── */
+    const orderPriceMap = useMemo(() => {
+        const map = new Map<number, { side: string; size: number }[]>();
+        const items = openOrdersQuery.data?.ok ? openOrdersQuery.data.items : undefined;
+        if (!items) return map;
+        const step = parseFloat(precision ?? '1');
+        for (const o of items) {
+            const p = Number(o.price);
+            if (!Number.isFinite(p) || p <= 0) continue;
+            const side = String(o.side || '').toLowerCase();
+            const isBid = side === 'buy';
+            let snapped: number;
+            if (step >= 1) {
+                snapped = isBid ? Math.floor(p / step) * step : Math.ceil(p / step) * step;
+            } else {
+                const inv = 1 / step;
+                snapped = isBid ? Math.floor(p * inv) / inv : Math.ceil(p * inv) / inv;
+            }
+            snapped = Number(snapped.toFixed(8));
+            const arr = map.get(snapped) || [];
+            arr.push({ side, size: Number(o.size || 0) });
+            map.set(snapped, arr);
+        }
+        return map;
+    }, [openOrdersQuery.data, precision]);
+
     const midPrice = asks.length > 0 && bids.length > 0
         ? (asks[asks.length - 1].price + bids[0].price) / 2
         : null;
@@ -544,7 +542,7 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                     className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-muted-foreground'}`}
                                     onClick={() => setDenomination('BTC')}
                                 >
-                                    BTC
+                                    {tickerName}
                                 </span>
                                 <span className="text-white/10">|</span>
                                 <span
@@ -669,10 +667,12 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                 {asks.map((ask, i) => {
                                     const isInHoveredRange = hoveredSide === 'ask' && hoveredIndex !== null && i >= hoveredIndex && i <= asks.length - 1;
                                     const isHoveredRow = hoveredSide === 'ask' && hoveredIndex === i;
+                                    const myOrders = orderPriceMap.get(Number(ask.price.toFixed(8)));
+                                    const hasMyOrder = myOrders && myOrders.length > 0;
                                     return (
                                         <div
                                             key={`ask-${i}`}
-                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''}`}
+                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-t border-short/60' : ''} ${hasMyOrder ? 'bg-accent/10' : ''}`}
                                             onClick={() => onPriceClick?.(ask.price)}
                                             onMouseEnter={() => handleRowEnter('ask', i)}
                                             onMouseLeave={handleRowLeave}
@@ -687,6 +687,12 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                                 <div
                                                     className="absolute right-0 top-0 bottom-0 bg-short z-0 rounded-l-sm transition-all duration-300"
                                                     style={{ width: `${(ask.size / maxSize) * 100}%`, opacity: 0.1 + (ask.size / maxSize) * 0.4 }}
+                                                />
+                                            )}
+                                            {hasMyOrder && (
+                                                <span
+                                                    className={`absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full z-20 ${myOrders[0].side === 'buy' ? 'bg-long' : 'bg-short'}`}
+                                                    title={`My order: ${myOrders[0].side} ${myOrders.reduce((s, o) => s + o.size, 0).toFixed(4)}`}
                                                 />
                                             )}
                                             <span className="text-short text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(ask.price)}</span>
@@ -724,10 +730,12 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                 {bids.map((bid, i) => {
                                     const isInHoveredRange = hoveredSide === 'bid' && hoveredIndex !== null && i >= 0 && i <= hoveredIndex;
                                     const isHoveredRow = hoveredSide === 'bid' && hoveredIndex === i;
+                                    const myOrders = orderPriceMap.get(Number(bid.price.toFixed(8)));
+                                    const hasMyOrder = myOrders && myOrders.length > 0;
                                     return (
                                         <div
                                             key={`bid-${i}`}
-                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''}`}
+                                            className={`grid grid-cols-3 min-w-0 px-4 py-px cursor-pointer hover:bg-secondary relative group ${isInHoveredRange ? 'bg-white/5' : ''} ${isHoveredRow ? 'border-b border-long/60' : ''} ${hasMyOrder ? 'bg-accent/10' : ''}`}
                                             onClick={() => onPriceClick?.(bid.price)}
                                             onMouseEnter={() => handleRowEnter('bid', i)}
                                             onMouseLeave={handleRowLeave}
@@ -742,6 +750,12 @@ const TradeOrderbook = ({ activeExchange, activeTicker, onPriceClick, onBestPric
                                                 <div
                                                     className="absolute right-0 top-0 bottom-0 bg-long z-0 rounded-l-sm transition-all duration-300"
                                                     style={{ width: `${(bid.size / maxSize) * 100}%`, opacity: 0.1 + (bid.size / maxSize) * 0.4 }}
+                                                />
+                                            )}
+                                            {hasMyOrder && (
+                                                <span
+                                                    className={`absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full z-20 ${myOrders[0].side === 'buy' ? 'bg-long' : 'bg-short'}`}
+                                                    title={`My order: ${myOrders[0].side} ${myOrders.reduce((s, o) => s + o.size, 0).toFixed(4)}`}
                                                 />
                                             )}
                                             <span className="text-long text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap">{formatPrice(bid.price)}</span>

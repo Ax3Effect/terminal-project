@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, ChevronUp, Inbox, Loader2, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Inbox, Loader2, Trash2, Repeat2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { Orderbook } from '../../datafeed/types';
 import TablePanel, { TabConfig, StrategyButtonConfig } from '../common/TablePanel';
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { GridConfigurator, MMConfigurator, DNConfigurator, FundingConfigurator, AvellanedaConfigurator, HedgedMMConfigurator, RangeGridConfigurator, SpreadGridConfigurator } from './configurators';
+import { useHyperliquidAccount } from '../../hooks/useHyperliquidAccount';
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
@@ -160,6 +161,7 @@ interface TradeBottomPanelProps {
     arbColors?: { colorA: string; colorB: string };
     arbSecondCredentialId?: string | null;
     readOnly?: boolean;
+    walletAddress?: string | null;
 }
 
 interface SnapshotBalance {
@@ -262,11 +264,18 @@ const TradeBottomPanel = ({
     arbColors,
     arbSecondCredentialId: arbSecondCredentialIdProp,
     readOnly = false,
+    walletAddress,
 }: TradeBottomPanelProps) => {
     const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const activeExchangeDataProfile = getDataProfile(activeExchange.id);
     const activeMarginModel = activeExchangeDataProfile.margin_model;
     const queryClient = useQueryClient();
+
+    // Direct HL WebSocket for fills + order history (bypasses backend REST)
+    const hlAccount = useHyperliquidAccount(
+        activeExchange.id === 'hyperliquid' ? walletAddress : null,
+    );
+    const hlWsActive = hlAccount.isConnected && activeExchange.id === 'hyperliquid';
 
     const refreshAfterTrade = useCallback(
         (nextCredentialId: string) => {
@@ -317,6 +326,7 @@ const TradeBottomPanel = ({
     );
     const [activePanel, setActivePanel] = useState('positions');
     const [activeConfigurator, setActiveConfigurator] = useState<'grid' | 'range_grid' | 'spread_grid' | 'mm' | 'dn' | 'funding' | 'avellaneda' | 'hedged_mm' | null>(null);
+    const [repeatConfig, setRepeatConfig] = useState<Record<string, unknown> | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [allMarkets, setAllMarkets] = useState(() => {
         const stored = localStorage.getItem('trade-all-markets');
@@ -334,18 +344,35 @@ const TradeBottomPanel = ({
         { id: 'funding', label: 'Funding' },
     ];
 
+    const handleRepeat = (row: Strategy) => {
+        const typeMap: Record<string, 'grid' | 'range_grid' | 'spread_grid'> = {
+            range_grid: 'range_grid',
+            spread_grid: 'spread_grid',
+            grid: 'grid',
+            grid_v2: 'grid',
+        };
+        const configurator = typeMap[row.strategyType || ''];
+        if (!configurator) return;
+        if (onSelectMarket && row.market) {
+            onSelectMarket(row.market);
+        }
+        setRepeatConfig(row.config || {});
+        setActiveConfigurator(configurator);
+    };
+
     const renderConfigurator = () => {
         const commonProps = {
             credentialId,
             activeTicker,
             activeExchange,
-            onClose: () => setActiveConfigurator(null),
+            onClose: () => { setActiveConfigurator(null); setRepeatConfig(null); },
             getVisiblePriceRangeRef,
+            streamConnected,
         };
 
         switch (activeConfigurator) {
             case 'grid':
-                return <GridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} />;
+                return <GridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} initialConfig={repeatConfig} />;
             case 'mm':
                 return <MMConfigurator {...commonProps} />;
             case 'dn':
@@ -357,9 +384,9 @@ const TradeBottomPanel = ({
             case 'hedged_mm':
                 return <HedgedMMConfigurator {...commonProps} />;
             case 'range_grid':
-                return <RangeGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} />;
+                return <RangeGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} gridLineMoveRef={gridLineMoveRef} initialConfig={repeatConfig} />;
             case 'spread_grid':
-                return <SpreadGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} />;
+                return <SpreadGridConfigurator {...commonProps} onPreviewLines={onGridPreviewLines} initialConfig={repeatConfig} />;
             default:
                 return null;
         }
@@ -530,9 +557,12 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/trades${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        enabled: !readOnly && Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId) && !hlWsActive,
         staleTime: 10_000,
-        refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
+        refetchInterval:
+            activeExchangeDataProfile.disable_trading_ws
+                ? activeExchangeDataProfile.trade_history_poll_interval_ms
+                : (streamConnected ? false : activeExchangeDataProfile.trade_history_poll_interval_ms),
     });
 
     const orderHistoryQuery = useQuery<OrdersResponse, Error>({
@@ -541,9 +571,12 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/orders/history?status=filled${marketParam ? `&market=${marketParam}` : ''}`,
             ),
-        enabled: !readOnly && Boolean(credentialId),
+        enabled: !readOnly && Boolean(credentialId) && !hlWsActive,
         staleTime: 10_000,
-        refetchInterval: activeExchangeDataProfile.trade_history_poll_interval_ms,
+        refetchInterval:
+            activeExchangeDataProfile.disable_trading_ws
+                ? activeExchangeDataProfile.trade_history_poll_interval_ms
+                : (streamConnected ? false : activeExchangeDataProfile.trade_history_poll_interval_ms),
     });
 
     const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
@@ -635,7 +668,10 @@ const TradeBottomPanel = ({
             ),
         enabled: !readOnly && Boolean(arbSecondCredentialId),
         staleTime: 10_000,
-        refetchInterval: arbSecondDataProfile.trade_history_poll_interval_ms,
+        refetchInterval:
+            arbSecondDataProfile.disable_trading_ws
+                ? arbSecondDataProfile.trade_history_poll_interval_ms
+                : (streamConnected ? false : arbSecondDataProfile.trade_history_poll_interval_ms),
     });
 
     const arbSecondOrderHistoryQuery = useQuery<OrdersResponse, Error>({
@@ -646,7 +682,10 @@ const TradeBottomPanel = ({
             ),
         enabled: !readOnly && Boolean(arbSecondCredentialId),
         staleTime: 10_000,
-        refetchInterval: arbSecondDataProfile.trade_history_poll_interval_ms,
+        refetchInterval:
+            arbSecondDataProfile.disable_trading_ws
+                ? arbSecondDataProfile.trade_history_poll_interval_ms
+                : (streamConnected ? false : arbSecondDataProfile.trade_history_poll_interval_ms),
     });
 
     const arbSecondMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({
@@ -1458,9 +1497,26 @@ const TradeBottomPanel = ({
         });
     };
 
+    // When HL WS is active, use fills from direct WS; otherwise use REST query
+    const effectiveTradesData: TradesResponse | undefined = hlWsActive
+        ? { ok: true, items: hlAccount.fills as unknown as BackendFill[] }
+        : tradesQuery.data;
+
+    // When HL WS is active, use order updates from direct WS; otherwise use REST query
+    const effectiveOrderHistoryData: OrdersResponse | undefined = hlWsActive
+        ? {
+            ok: true,
+            items: hlAccount.orderUpdates
+                .filter((o) => {
+                    const s = o.status.toLowerCase();
+                    return s === 'filled' || s === 'canceled' || s === 'rejected';
+                }) as unknown as BackendOrder[],
+        }
+        : orderHistoryQuery.data;
+
     const primaryTradeHistory = useMemo(
-        () => mapTradeHistory(tradesQuery.data, activeExchange, 'primary-trade'),
-        [tradesQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges],
+        () => mapTradeHistory(effectiveTradesData, activeExchange, 'primary-trade'),
+        [effectiveTradesData, activeExchange, arbSecondExchange, arbitrageExchanges],
     );
 
     const arbSecondTradeHistory = useMemo(
@@ -1530,8 +1586,8 @@ const TradeBottomPanel = ({
     };
 
     const primaryOrderHistory = useMemo(
-        () => mapOrderHistory(orderHistoryQuery.data, activeExchange, 'primary-order-history'),
-        [orderHistoryQuery.data, activeExchange, arbSecondExchange, arbitrageExchanges],
+        () => mapOrderHistory(effectiveOrderHistoryData, activeExchange, 'primary-order-history'),
+        [effectiveOrderHistoryData, activeExchange, arbSecondExchange, arbitrageExchanges],
     );
 
     const arbSecondOrderHistory = useMemo(
@@ -2040,9 +2096,18 @@ const TradeBottomPanel = ({
             {
                 header: 'Actions',
                 accessor: 'actions',
-                width: 'minmax(80px, 0.7fr)',
+                width: 'minmax(110px, 0.8fr)',
                 render: (row: Strategy) => (
                     <div className="flex items-center gap-2">
+                        <Button
+                            onClick={() => handleRepeat(row)}
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            title="Repeat"
+                        >
+                            <Repeat2 className="w-3.5 h-3.5" />
+                        </Button>
                         {row.status === 'Running' ? (
                             <Button
                                 onClick={() => handleStrategyStop(row)}

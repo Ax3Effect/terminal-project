@@ -21,10 +21,13 @@ from typing import Any, Callable
 
 from app.exchanges.base import ExchangeConnector
 from app.exchanges.types import (
+    Order,
     OrderFill,
     OrderRequest,
     OrderSide,
+    OrderStatus,
     OrderType,
+    Position,
     TimeInForce,
 )
 
@@ -418,16 +421,52 @@ class BaseGridStrategy:
         # Checked by run() loops to break + re-raise to runner.py
         self._fatal_error: str | None = None
 
+        # WS caches — populated by _account_loop / _orderbook_loop
+        self._ws_open_orders_by_scope: dict[str, list[Order]] = {}
+        self._ws_open_orders_at: float = 0.0
+        self._ws_positions_by_scope: dict[str, list[Position]] = {}
+        self._ws_positions_at: float = 0.0
+
+        # Startup readiness events (set once when first WS snapshot arrives)
+        self._ws_book_ready = asyncio.Event()
+        self._ws_positions_ready = asyncio.Event()
+        self._ws_orders_ready = asyncio.Event()
+
+    # ------------------------------------------------------------------
+    # WS cache properties
+    # ------------------------------------------------------------------
+
+    @property
+    def _ws_open_orders(self) -> list[Order]:
+        """Merged open orders across all DEX scopes."""
+        result: list[Order] = []
+        for orders in self._ws_open_orders_by_scope.values():
+            result.extend(orders)
+        return result
+
+    @property
+    def _ws_positions(self) -> list[Position]:
+        """Merged positions across all DEX scopes."""
+        result: list[Position] = []
+        for positions in self._ws_positions_by_scope.values():
+            result.extend(positions)
+        return result
+
     # ------------------------------------------------------------------
     # Market initialization
     # ------------------------------------------------------------------
 
     async def _initialize_market(self) -> None:
-        """Fetch market info, fees, and seed position from exchange."""
+        """Fetch market metadata, fees, and seed position from WS caches.
+
+        WS caches (_mid_price, _ws_positions, _ws_open_orders) are already
+        populated by ``_wait_for_ws_caches()`` which runs before this method.
+        Only ``list_markets`` and ``get_fees`` still use REST (one-time metadata).
+        """
         tag = self._strategy_tag
         logger.warning("[%s:%s] Initializing: market=%s", tag, self._prefix, self._config.market)
 
-        # Fetch market info
+        # Fetch market info (REST — one-time static metadata)
         markets = await self._connector.list_markets()
         market_info = next(
             (m for m in markets if m.symbol == self._config.market), None,
@@ -442,32 +481,28 @@ class BaseGridStrategy:
         if market_info.min_order_size:
             self._min_order_size = market_info.min_order_size
 
-        # Fetch fee schedule
+        # Fetch fee schedule (REST — one-time)
         try:
             fees = await self._connector.get_fees(self._config.market)
             self._maker_fee_bps = fees.maker_fee_bps
         except Exception as exc:
             logger.warning("[%s] Could not fetch fees: %s", tag, exc)
 
-        # Load existing position
+        # Seed position from WS cache (already populated by _wait_for_ws_caches)
         try:
-            positions = await self._connector.get_positions()
-            net_pos = _signed_position(positions, self._config.market)
+            net_pos = _signed_position(self._ws_positions, self._config.market)
             if net_pos != _ZERO:
-                ticker = await self._connector.get_ticker(self._config.market)
-                est_price = ticker.last_price
+                est_price = self._mid_price
+                for p in self._ws_positions:
+                    if p.market == self._config.market and p.entry_price:
+                        est_price = p.entry_price
+                        break
                 self._pnl.set_initial_position(net_pos, est_price)
                 logger.warning("[%s] Initial position: %s @ ~%s", tag, net_pos, est_price)
         except Exception as exc:
-            logger.warning("[%s] Could not load position: %s", tag, exc)
+            logger.warning("[%s] Could not seed position from WS cache: %s", tag, exc)
 
-        # Get initial mid price
-        ticker = await self._connector.get_ticker(self._config.market)
-        bid = ticker.bid or ticker.last_price
-        ask = ticker.ask or ticker.last_price
-        self._best_bid = bid
-        self._best_ask = ask
-        self._mid_price = (bid + ask) / _TWO
+        # _best_bid, _best_ask, _mid_price already set by _orderbook_loop
 
     # ------------------------------------------------------------------
     # Order placement
@@ -619,13 +654,20 @@ class BaseGridStrategy:
         Returns the number of orders cancelled.
         """
         tag = self._strategy_tag
-        try:
-            exchange_orders = await self._connector.get_open_orders(
-                market=self._config.market,
-            )
-        except Exception as exc:
-            logger.warning("[%s:%s] get_open_orders failed: %s", tag, self._prefix, exc)
-            return 0
+        # Use WS cache if available, otherwise fall back to REST
+        if self._ws_open_orders_at > 0:
+            exchange_orders = [
+                o for o in self._ws_open_orders
+                if o.market == self._config.market
+            ]
+        else:
+            try:
+                exchange_orders = await self._connector.get_open_orders(
+                    market=self._config.market,
+                )
+            except Exception as exc:
+                logger.warning("[%s:%s] get_open_orders failed: %s", tag, self._prefix, exc)
+                return 0
 
         if not exchange_orders:
             return 0
@@ -1002,11 +1044,19 @@ class BaseGridStrategy:
         """Main entry point — 5 async tasks driven by WS."""
         tag = self._strategy_tag
         try:
+            # Start WS loops first so caches are populated before init
+            ob_task = asyncio.create_task(self._orderbook_loop(), name=f"{tag}-orderbook")
+            acct_task = asyncio.create_task(self._account_loop(), name=f"{tag}-account")
+
+            # Wait for WS caches (with REST fallback on timeout)
+            await self._wait_for_ws_caches(timeout=15.0)
+
+            # Strategy-specific init (reads from WS caches, no REST)
             await self._initialize()
 
             tasks = [
-                asyncio.create_task(self._orderbook_loop(), name=f"{tag}-orderbook"),
-                asyncio.create_task(self._account_loop(), name=f"{tag}-account"),
+                ob_task,
+                acct_task,
                 asyncio.create_task(self._strategy_loop(), name=f"{tag}-strategy"),
                 asyncio.create_task(self._risk_monitor_loop(), name=f"{tag}-risk"),
                 asyncio.create_task(self._state_reporter_loop(), name=f"{tag}-reporter"),
@@ -1049,6 +1099,70 @@ class BaseGridStrategy:
         """
         await self._initialize_market()
 
+    async def _wait_for_ws_caches(self, timeout: float = 15.0) -> None:
+        """Wait for WS orderbook + account snapshots with REST fallback."""
+        tag = self._strategy_tag
+
+        # --- Orderbook (bid/ask/mid) ---
+        try:
+            await asyncio.wait_for(self._ws_book_ready.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            logger.warning("[%s] WS orderbook timeout (%.0fs), falling back to REST", tag, timeout)
+            ticker = await self._connector.get_ticker(self._config.market)
+            bid = ticker.bid or ticker.last_price
+            ask = ticker.ask or ticker.last_price
+            self._best_bid = bid
+            self._best_ask = ask
+            self._mid_price = (bid + ask) / _TWO
+            self._ws_book_ready.set()
+
+        # --- Account data (positions + orders) ---
+        if self._connector.get_capabilities().supports_ws_account:
+            try:
+                await asyncio.wait_for(self._ws_positions_ready.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                logger.warning("[%s] WS positions timeout (%.0fs), falling back to REST", tag, timeout)
+                try:
+                    positions = await self._connector.get_positions()
+                    self._ws_positions_by_scope[""] = positions
+                    self._ws_positions_at = time.monotonic()
+                except Exception as exc:
+                    logger.warning("[%s] REST get_positions fallback failed: %s", tag, exc)
+                self._ws_positions_ready.set()
+
+            try:
+                await asyncio.wait_for(self._ws_orders_ready.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                logger.warning("[%s] WS orders timeout (%.0fs), falling back to REST", tag, timeout)
+                try:
+                    orders = await self._connector.get_open_orders()
+                    self._ws_open_orders_by_scope[""] = orders
+                    self._ws_open_orders_at = time.monotonic()
+                except Exception as exc:
+                    logger.warning("[%s] REST get_open_orders fallback failed: %s", tag, exc)
+                self._ws_orders_ready.set()
+        else:
+            # No WS account support — seed caches from REST
+            try:
+                positions = await self._connector.get_positions()
+                self._ws_positions_by_scope[""] = positions
+                self._ws_positions_at = time.monotonic()
+            except Exception as exc:
+                logger.warning("[%s] Could not load positions: %s", tag, exc)
+            try:
+                orders = await self._connector.get_open_orders()
+                self._ws_open_orders_by_scope[""] = orders
+                self._ws_open_orders_at = time.monotonic()
+            except Exception as exc:
+                logger.warning("[%s] Could not load open orders: %s", tag, exc)
+            self._ws_positions_ready.set()
+            self._ws_orders_ready.set()
+
+        logger.warning(
+            "[%s] WS caches ready: mid=%s positions=%d orders=%d",
+            tag, self._mid_price, len(self._ws_positions), len(self._ws_open_orders),
+        )
+
     # ------------------------------------------------------------------
     # Orderbook loop — WS best bid/ask
     # ------------------------------------------------------------------
@@ -1074,6 +1188,9 @@ class BaseGridStrategy:
                         self._mid_price = (self._best_bid + self._best_ask) / _TWO
 
                     self._last_book_at = time.monotonic()
+
+                    if not self._ws_book_ready.is_set():
+                        self._ws_book_ready.set()
 
                     # Resume if paused by stale guard
                     if self._sm.state == BotState.PAUSED:
@@ -1173,6 +1290,66 @@ class BaseGridStrategy:
                     # Process order cancellations
                     await self._on_account_orders(update)
 
+                    # --- Update WS caches ---
+
+                    # openOrders snapshot (per-DEX full replacement)
+                    if update.is_snapshot and update.snapshot_kind == "orders":
+                        scope = update.snapshot_scope or ""
+                        self._ws_open_orders_by_scope[scope] = list(update.orders)
+                        self._ws_open_orders_at = time.monotonic()
+                        if not self._ws_orders_ready.is_set():
+                            self._ws_orders_ready.set()
+
+                    # clearinghouseState snapshot (per-DEX full replacement)
+                    if update.is_snapshot and update.snapshot_kind == "positions":
+                        scope = update.snapshot_scope or ""
+                        self._ws_positions_by_scope[scope] = list(update.positions)
+                        self._ws_positions_at = time.monotonic()
+                        if not self._ws_positions_ready.is_set():
+                            self._ws_positions_ready.set()
+
+                    # Non-snapshot position updates (Extended/x10 connector)
+                    if not update.is_snapshot and update.positions:
+                        for pos in update.positions:
+                            scope_list = self._ws_positions_by_scope.setdefault("", [])
+                            replaced = False
+                            for i, existing in enumerate(scope_list):
+                                if existing.market == pos.market:
+                                    scope_list[i] = pos
+                                    replaced = True
+                                    break
+                            if not replaced:
+                                scope_list.append(pos)
+                        self._ws_positions_at = time.monotonic()
+                        if not self._ws_positions_ready.is_set():
+                            self._ws_positions_ready.set()
+
+                    # Incremental orderUpdates: sync open orders cache
+                    if not update.is_snapshot and update.orders:
+                        for order in update.orders:
+                            if order.status in (
+                                OrderStatus.CANCELED,
+                                OrderStatus.REJECTED,
+                                OrderStatus.FILLED,
+                            ):
+                                for scope in self._ws_open_orders_by_scope:
+                                    self._ws_open_orders_by_scope[scope] = [
+                                        o for o in self._ws_open_orders_by_scope[scope]
+                                        if o.id != order.id
+                                    ]
+                            elif order.status in (OrderStatus.OPEN, OrderStatus.PARTIAL):
+                                found = False
+                                for scope, ol in self._ws_open_orders_by_scope.items():
+                                    for i, existing in enumerate(ol):
+                                        if existing.id == order.id:
+                                            ol[i] = order
+                                            found = True
+                                            break
+                                    if found:
+                                        break
+                                if not found:
+                                    self._ws_open_orders_by_scope.setdefault("", []).append(order)
+
                     backoff = 1.0
                     ws_retries = 0
 
@@ -1269,9 +1446,8 @@ class BaseGridStrategy:
                 return
 
             try:
-                # Reconcile position
-                positions = await self._connector.get_positions()
-                real_pos = _signed_position(positions, self._config.market)
+                # Reconcile position (from WS cache)
+                real_pos = _signed_position(self._ws_positions, self._config.market)
                 tracked_pos = self._pnl.net_position
 
                 if real_pos != tracked_pos:

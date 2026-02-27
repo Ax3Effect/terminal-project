@@ -39,6 +39,7 @@ interface TradeOrderFormProps {
     onScaledPreviewLines?: (lines: ScaledPreviewLine[]) => void;
     scaledLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
     getVisiblePriceRangeRef?: React.MutableRefObject<(() => { min: number; max: number } | null) | null>;
+    streamConnected?: boolean;
 }
 
 interface SnapshotBalance {
@@ -85,6 +86,7 @@ const TradeOrderForm = ({
     onScaledPreviewLines,
     scaledLineMoveRef,
     getVisiblePriceRangeRef,
+    streamConnected = false,
 }: TradeOrderFormProps) => {
     const { getDataProfile, getTradeConfig } = useExchangeConfigs();
     const queryClient = useQueryClient();
@@ -232,7 +234,10 @@ const TradeOrderForm = ({
         },
         enabled: Boolean(selectedCredentialId),
         staleTime: 10_000,
-        refetchInterval: exchangeDataProfile.snapshot_poll_interval_ms,
+        refetchInterval:
+            exchangeDataProfile.disable_trading_ws
+                ? exchangeDataProfile.snapshot_poll_interval_ms
+                : (streamConnected ? false : exchangeDataProfile.snapshot_poll_interval_ms),
     });
 
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({

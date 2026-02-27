@@ -19,6 +19,7 @@ interface GridV2ConfiguratorProps {
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    streamConnected?: boolean;
 }
 
 type Mode = 'bps' | 'spread' | 'range';
@@ -53,6 +54,7 @@ const GridV2Configurator = ({
     onClose,
     onPreviewLines,
     gridLineMoveRef,
+    streamConnected = false,
 }: GridV2ConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -128,7 +130,7 @@ const GridV2Configurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {

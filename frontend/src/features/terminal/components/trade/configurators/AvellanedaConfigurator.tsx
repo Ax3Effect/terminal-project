@@ -24,6 +24,7 @@ interface AvellanedaConfiguratorProps {
     activeTicker?: { pair: string };
     activeExchange?: ExchangeAccount;
     onClose: () => void;
+    streamConnected?: boolean;
 }
 
 const ORDERS_PER_SIDE = 5;
@@ -42,6 +43,7 @@ const AvellanedaConfigurator = ({
     activeTicker,
     activeExchange,
     onClose,
+    streamConnected = false,
 }: AvellanedaConfiguratorProps) => {
     const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
@@ -77,7 +79,7 @@ const AvellanedaConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {
