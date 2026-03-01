@@ -4,6 +4,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import socket
 import uuid
 from datetime import date, datetime, time, timezone
@@ -27,6 +28,8 @@ _SENSITIVE_FIELD_HINTS = (
     "authorization",
     "cookie",
 )
+_QUERY_TOKEN_RE = re.compile(r"([?&][^=\s]*token=)[^&\s]+", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(r"(bearer\s+)\S+", re.IGNORECASE)
 
 
 def push_request_id(
@@ -61,6 +64,11 @@ def _is_sensitive_key(key: str) -> bool:
     return any(hint in lowered for hint in _SENSITIVE_FIELD_HINTS)
 
 
+def _sanitize_string(value: str) -> str:
+    sanitized = _BEARER_TOKEN_RE.sub(r"\1[redacted]", value)
+    return _QUERY_TOKEN_RE.sub(r"\1[redacted]", sanitized)
+
+
 def _sanitize(value: Any, *, key: str | None = None) -> Any:
     if key and _is_sensitive_key(key):
         return "[redacted]"
@@ -81,7 +89,7 @@ def _sanitize(value: Any, *, key: str | None = None) -> Any:
         lowered = value.lower()
         if lowered.startswith("bearer "):
             return "Bearer [redacted]"
-        return value
+        return _sanitize_string(value)
     return value
 
 
@@ -120,13 +128,28 @@ class _ContextFilter(logging.Filter):
         return True
 
 
+class _UvicornNoiseFilter(logging.Filter):
+    _DROP_MESSAGES = frozenset({"connection open", "connection closed"})
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name not in {"uvicorn.error", "uvicorn.access"}:
+            return True
+
+        message = record.getMessage()
+        if message in self._DROP_MESSAGES:
+            return False
+        if '"WebSocket ' in message and ' [accepted]' in message:
+            return False
+        return True
+
+
 class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname.lower(),
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _sanitize(record.getMessage(), key="message"),
         }
 
         for key in (
@@ -177,6 +200,7 @@ def configure_logging(*, service_name: str) -> None:
         region=os.getenv("AWS_REGION") or os.getenv("REGION"),
         instance_id=os.getenv("HOSTNAME") or socket.gethostname(),
     )
+    uvicorn_noise_filter = _UvicornNoiseFilter()
 
     if not root_logger.handlers:
         root_logger.addHandler(logging.StreamHandler())
@@ -186,9 +210,10 @@ def configure_logging(*, service_name: str) -> None:
         handler.filters = [
             existing
             for existing in handler.filters
-            if not isinstance(existing, _ContextFilter)
+            if not isinstance(existing, (_ContextFilter, _UvicornNoiseFilter))
         ]
         handler.addFilter(context_filter)
+        handler.addFilter(uvicorn_noise_filter)
 
     # Uvicorn defaults to its own handlers; route all logs through root so we keep
     # one schema and one formatter.

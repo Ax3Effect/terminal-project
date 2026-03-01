@@ -31,10 +31,12 @@ def _extract_token(websocket: WebSocket) -> str | None:
     return None
 
 
-async def _authenticate_user(token: str) -> None:
+async def _authenticate_user(token: str, *, referral_code: str | None = None) -> None:
     def _sync_auth() -> None:
         with Session(engine) as session:
-            deps.get_current_user(session, token)
+            deps.resolve_user_from_token(
+                session, token, referral_code=referral_code
+            )
 
     await run_in_threadpool(_sync_auth)
 
@@ -137,7 +139,10 @@ async def market_data_ws(websocket: WebSocket) -> None:
         return
     if not _is_guest_market_data_token(token):
         try:
-            await _authenticate_user(token)
+            await _authenticate_user(
+                token,
+                referral_code=websocket.headers.get("x-referral-code"),
+            )
         except Exception:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return

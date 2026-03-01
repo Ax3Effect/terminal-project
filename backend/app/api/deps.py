@@ -37,8 +37,9 @@ SessionDep = Annotated[Session, Depends(get_db)]
 TokenDep = Annotated[str, Depends(reusable_oauth2)]
 
 
-def get_current_user(session: SessionDep, token: TokenDep, request: Request) -> User:
-    referral_code = _extract_referral_code_from_request(request)
+def resolve_user_from_token(
+    session: Session, token: str, *, referral_code: str | None = None
+) -> User:
     privy_user = _try_get_privy_user(session, token, referral_code)
     if privy_user:
         if not privy_user.is_active:
@@ -60,6 +61,11 @@ def get_current_user(session: SessionDep, token: TokenDep, request: Request) -> 
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return user
+
+
+def get_current_user(session: SessionDep, token: TokenDep, request: Request) -> User:
+    referral_code = _extract_referral_code_from_request(request)
+    return resolve_user_from_token(session, token, referral_code=referral_code)
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
