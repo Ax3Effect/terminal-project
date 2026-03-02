@@ -457,12 +457,7 @@ class BaseGridStrategy:
     # ------------------------------------------------------------------
 
     async def _initialize_market(self) -> None:
-        """Fetch market metadata, fees, and seed position from WS caches.
-
-        WS caches (_mid_price, _ws_positions, _ws_open_orders) are already
-        populated by ``_wait_for_ws_caches()`` which runs before this method.
-        Only ``list_markets`` and ``get_fees`` still use REST (one-time metadata).
-        """
+        """Fetch market metadata and seed any missing startup state."""
         tag = self._strategy_tag
         logger.warning("[%s:%s] Initializing: market=%s", tag, self._prefix, self._config.market)
 
@@ -488,7 +483,19 @@ class BaseGridStrategy:
         except Exception as exc:
             logger.warning("[%s] Could not fetch fees: %s", tag, exc)
 
-        # Seed position from WS cache (already populated by _wait_for_ws_caches)
+        if self._mid_price <= _ZERO:
+            try:
+                await self._seed_orderbook_from_rest()
+            except Exception as exc:
+                logger.warning("[%s] Could not seed mid price from REST: %s", tag, exc)
+
+        if self._ws_positions_at <= 0.0:
+            await self._seed_account_caches_from_rest(
+                load_positions=True,
+                load_orders=False,
+            )
+
+        # Seed position from startup caches.
         try:
             net_pos = _signed_position(self._ws_positions, self._config.market)
             if net_pos != _ZERO:
@@ -500,9 +507,7 @@ class BaseGridStrategy:
                 self._pnl.set_initial_position(net_pos, est_price)
                 logger.warning("[%s] Initial position: %s @ ~%s", tag, net_pos, est_price)
         except Exception as exc:
-            logger.warning("[%s] Could not seed position from WS cache: %s", tag, exc)
-
-        # _best_bid, _best_ask, _mid_price already set by _orderbook_loop
+            logger.warning("[%s] Could not seed position from startup caches: %s", tag, exc)
 
     # ------------------------------------------------------------------
     # Order placement
@@ -871,17 +876,23 @@ class BaseGridStrategy:
         """Close open position via market or aggressive limit order."""
         tag = self._strategy_tag
 
-        # Always fetch real position from exchange
+        tracked_pos = position
         try:
             positions = await self._connector.get_positions()
             real_pos = _signed_position(positions, self._config.market)
-            if real_pos != position:
+            if real_pos == _ZERO and tracked_pos != _ZERO:
                 logger.warning(
-                    "[%s] UNWIND_DRIFT: tracker=%s real=%s — using real",
-                    tag, position, real_pos,
+                    "[%s] UNWIND_DRIFT: tracker=%s real=%s — keeping tracker until confirmed",
+                    tag, tracked_pos, real_pos,
                 )
-            position = real_pos
-            self._pnl.net_position = real_pos
+            else:
+                if real_pos != tracked_pos:
+                    logger.warning(
+                        "[%s] UNWIND_DRIFT: tracker=%s real=%s — using real",
+                        tag, tracked_pos, real_pos,
+                    )
+                position = real_pos
+                self._pnl.net_position = real_pos
         except Exception as exc:
             logger.warning("[%s] UNWIND: could not fetch real position: %s — using tracker", tag, exc)
 
@@ -1050,6 +1061,8 @@ class BaseGridStrategy:
 
             # Wait for WS caches (with REST fallback on timeout)
             await self._wait_for_ws_caches(timeout=15.0)
+            if self._stop_event.is_set():
+                return
 
             # Strategy-specific init (reads from WS caches, no REST)
             await self._initialize()
@@ -1099,64 +1112,88 @@ class BaseGridStrategy:
         """
         await self._initialize_market()
 
+    async def _wait_for_event_or_stop(
+        self, event: asyncio.Event, timeout: float,
+    ) -> bool:
+        event_task = asyncio.create_task(event.wait())
+        stop_task = asyncio.create_task(self._stop_event.wait())
+        try:
+            done, pending = await asyncio.wait(
+                {event_task, stop_task},
+                timeout=timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if event_task in done and event.is_set():
+                return True
+            for task in pending:
+                task.cancel()
+            for task in pending:
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            return False
+        finally:
+            for task in (event_task, stop_task):
+                if not task.done():
+                    task.cancel()
+
+    async def _seed_orderbook_from_rest(self) -> None:
+        ticker = await self._connector.get_ticker(self._config.market)
+        bid = ticker.bid or ticker.last_price
+        ask = ticker.ask or ticker.last_price
+        self._best_bid = bid
+        self._best_ask = ask
+        self._mid_price = (bid + ask) / _TWO
+        self._ws_book_ready.set()
+
+    async def _seed_account_caches_from_rest(
+        self, *, load_positions: bool = True, load_orders: bool = True,
+    ) -> None:
+        tag = self._strategy_tag
+        requests: list[tuple[str, Any]] = []
+        if load_positions:
+            requests.append(("positions", self._connector.get_positions()))
+        if load_orders:
+            requests.append(("orders", self._connector.get_open_orders()))
+        if not requests:
+            return
+
+        results = await asyncio.gather(
+            *(request for _, request in requests),
+            return_exceptions=True,
+        )
+        for (kind, _), result in zip(requests, results):
+            if isinstance(result, Exception):
+                logger.warning("[%s] REST %s seed failed: %s", tag, kind, result)
+                continue
+            if kind == "positions":
+                self._ws_positions_by_scope[""] = result
+                self._ws_positions_at = time.monotonic()
+                self._ws_positions_ready.set()
+            else:
+                self._ws_open_orders_by_scope[""] = result
+                self._ws_open_orders_at = time.monotonic()
+                self._ws_orders_ready.set()
+
     async def _wait_for_ws_caches(self, timeout: float = 15.0) -> None:
-        """Wait for WS orderbook + account snapshots with REST fallback."""
+        """Wait for initial book state and seed account caches if WS is quiet."""
         tag = self._strategy_tag
 
-        # --- Orderbook (bid/ask/mid) ---
-        try:
-            await asyncio.wait_for(self._ws_book_ready.wait(), timeout=timeout)
-        except asyncio.TimeoutError:
+        book_ready = await self._wait_for_event_or_stop(
+            self._ws_book_ready,
+            timeout,
+        )
+        if self._stop_event.is_set():
+            return
+        if not book_ready:
             logger.warning("[%s] WS orderbook timeout (%.0fs), falling back to REST", tag, timeout)
-            ticker = await self._connector.get_ticker(self._config.market)
-            bid = ticker.bid or ticker.last_price
-            ask = ticker.ask or ticker.last_price
-            self._best_bid = bid
-            self._best_ask = ask
-            self._mid_price = (bid + ask) / _TWO
-            self._ws_book_ready.set()
+            await self._seed_orderbook_from_rest()
 
-        # --- Account data (positions + orders) ---
-        if self._connector.get_capabilities().supports_ws_account:
-            try:
-                await asyncio.wait_for(self._ws_positions_ready.wait(), timeout=timeout)
-            except asyncio.TimeoutError:
-                logger.warning("[%s] WS positions timeout (%.0fs), falling back to REST", tag, timeout)
-                try:
-                    positions = await self._connector.get_positions()
-                    self._ws_positions_by_scope[""] = positions
-                    self._ws_positions_at = time.monotonic()
-                except Exception as exc:
-                    logger.warning("[%s] REST get_positions fallback failed: %s", tag, exc)
-                self._ws_positions_ready.set()
-
-            try:
-                await asyncio.wait_for(self._ws_orders_ready.wait(), timeout=timeout)
-            except asyncio.TimeoutError:
-                logger.warning("[%s] WS orders timeout (%.0fs), falling back to REST", tag, timeout)
-                try:
-                    orders = await self._connector.get_open_orders()
-                    self._ws_open_orders_by_scope[""] = orders
-                    self._ws_open_orders_at = time.monotonic()
-                except Exception as exc:
-                    logger.warning("[%s] REST get_open_orders fallback failed: %s", tag, exc)
-                self._ws_orders_ready.set()
-        else:
-            # No WS account support — seed caches from REST
-            try:
-                positions = await self._connector.get_positions()
-                self._ws_positions_by_scope[""] = positions
-                self._ws_positions_at = time.monotonic()
-            except Exception as exc:
-                logger.warning("[%s] Could not load positions: %s", tag, exc)
-            try:
-                orders = await self._connector.get_open_orders()
-                self._ws_open_orders_by_scope[""] = orders
-                self._ws_open_orders_at = time.monotonic()
-            except Exception as exc:
-                logger.warning("[%s] Could not load open orders: %s", tag, exc)
-            self._ws_positions_ready.set()
-            self._ws_orders_ready.set()
+        await self._seed_account_caches_from_rest(
+            load_positions=self._ws_positions_at <= 0.0,
+            load_orders=self._ws_open_orders_at <= 0.0,
+        )
 
         logger.warning(
             "[%s] WS caches ready: mid=%s positions=%d orders=%d",

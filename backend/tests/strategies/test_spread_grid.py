@@ -722,8 +722,19 @@ class TestPriceCalculation:
     def test_join_bba_prices(self):
         strat = _make_strategy(config=_make_config(spacing_bps=Decimal("-1")))
         buy, sell = strat._calculate_order_prices()
-        assert buy == Decimal("2499")
-        assert sell == Decimal("2501")
+        assert buy == Decimal("2498.9")
+        assert sell == Decimal("2501.1")
+
+    def test_join_bba_falls_back_to_bbo_when_spread_is_one_tick(self):
+        strat = _make_strategy(config=_make_config(
+            spacing_bps=Decimal("-1"),
+            min_spread_ticks=1,
+        ))
+        strat._best_bid = Decimal("2500.0")
+        strat._best_ask = Decimal("2500.1")
+        buy, sell = strat._calculate_order_prices()
+        assert buy == Decimal("2500.0")
+        assert sell == Decimal("2500.1")
 
     def test_stp_long_only_sell(self):
         strat = _make_strategy(config=_make_config(
