@@ -22,6 +22,13 @@ import {
     getMarketRules,
     normalizeSymbolKey,
 } from '../../utils/marketMeta';
+import {
+    buildTerminalToastTitle,
+    formatStrategyToastDescription,
+    formatTradeToastDescription,
+    showTerminalError,
+    showTerminalSuccess,
+} from '../../utils/terminalToast';
 
 // Inline Type Definitions
 interface Position {
@@ -510,10 +517,29 @@ const TradeBottomPanel = ({
                 });
             }
             refreshAfterTrade(cred);
+            const tpSlParts = [
+                formatTradeToastDescription({
+                    market: position.market,
+                    side,
+                    size,
+                    orderType:
+                        positionTradeConfig.bracket_order_mode === 'stop_market_reduce_only'
+                            ? 'market'
+                            : 'limit',
+                    reduceOnly: true,
+                }),
+                tp !== null ? `TP @ ${tp}` : null,
+                sl !== null ? `SL @ ${sl}` : null,
+            ].filter(Boolean);
+            showTerminalSuccess(
+                buildTerminalToastTitle('TP/SL updated', position.exchangeName || activeExchange.name),
+                tpSlParts.join(' | '),
+            );
             closeTpSlModal();
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to save TP/SL';
             setTpSlError(message);
+            showTerminalError('Failed to save TP/SL', message);
         }
     };
 
@@ -802,10 +828,21 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Close order submitted', row.exchangeName || activeExchange.name),
+                formatTradeToastDescription({
+                    market: row.market,
+                    side: getCloseSide(row),
+                    size,
+                    orderType: 'market',
+                    reduceOnly: true,
+                }),
+            );
             refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to close position';
             setCancelError(message);
+            showTerminalError('Failed to close position', message);
             setMarketClosePendingKeys((prev) => {
                 const next = new Set(prev);
                 next.delete(pendingKey);
@@ -854,10 +891,22 @@ const TradeBottomPanel = ({
                     reduce_only: true,
                 },
             });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Close limit submitted', row.exchangeName || activeExchange.name),
+                formatTradeToastDescription({
+                    market: row.market,
+                    side: getCloseSide(row),
+                    size,
+                    price,
+                    orderType: 'limit',
+                    reduceOnly: true,
+                }),
+            );
             refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to place close limit';
             setCancelError(message);
+            showTerminalError('Failed to place close limit', message);
         } finally {
             limitInFlightRef.current.delete(pendingKey);
             setLimitPendingKeys((prev) => {
@@ -899,10 +948,20 @@ const TradeBottomPanel = ({
                     reduce_only: false,
                 },
             });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Reverse order submitted', row.exchangeName || activeExchange.name),
+                formatTradeToastDescription({
+                    market: row.market,
+                    side: getCloseSide(row),
+                    size: size * 2,
+                    orderType: 'market',
+                }),
+            );
             refreshAfterTrade(cred);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to reverse position';
             setCancelError(message);
+            showTerminalError('Failed to reverse position', message);
             setReversePendingKeys((prev) => {
                 const next = new Set(prev);
                 next.delete(pendingKey);
@@ -920,9 +979,18 @@ const TradeBottomPanel = ({
         try {
             await requestWithAuth(`/api/v1/strategies/${row.id}/stop`, { method: 'POST' });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy stopped', activeExchange.name),
+                formatStrategyToastDescription({
+                    name: row.name,
+                    market: row.market,
+                    strategyType: row.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to stop strategy';
             setStrategyError(message);
+            showTerminalError('Failed to stop strategy', message);
         } finally {
             setStrategyActionId(null);
         }
@@ -934,9 +1002,18 @@ const TradeBottomPanel = ({
         try {
             await requestWithAuth(`/api/v1/strategies/${row.id}/start`, { method: 'POST' });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy started', activeExchange.name),
+                formatStrategyToastDescription({
+                    name: row.name,
+                    market: row.market,
+                    strategyType: row.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to start strategy';
             setStrategyError(message);
+            showTerminalError('Failed to start strategy', message);
         } finally {
             setStrategyActionId(null);
         }
@@ -964,9 +1041,14 @@ const TradeBottomPanel = ({
                 } catch { /* continue */ }
             }
             queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            showTerminalSuccess(
+                buildTerminalToastTitle('All strategies deleted', activeExchange.name),
+                `${(strategiesQuery.data ?? []).length} strategies removed`,
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to delete all strategies';
             setStrategyError(message);
+            showTerminalError('Failed to delete all strategies', message);
         } finally {
             setDeleteAllLoading(false);
         }
@@ -982,9 +1064,18 @@ const TradeBottomPanel = ({
             }
             await requestWithAuth(`/api/v1/strategies/${row.id}`, { method: 'DELETE' });
             queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy deleted', activeExchange.name),
+                formatStrategyToastDescription({
+                    name: row.name,
+                    market: row.market,
+                    strategyType: row.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to delete strategy';
             setStrategyError(message);
+            showTerminalError('Failed to delete strategy', message);
         } finally {
             setStrategyActionId(null);
         }
@@ -1427,7 +1518,8 @@ const TradeBottomPanel = ({
         });
     }, [arbSecondOrdersQuery.data, arbSecondExchange, activeExchange, arbitrageExchanges]);
 
-    const handleCancelOrder = async (orderId: string) => {
+    const handleCancelOrder = async (row: OpenOrder) => {
+        const orderId = row.id;
         if (!credentialId) {
             setCancelError('Connect an API key to cancel orders.');
             return;
@@ -1440,12 +1532,27 @@ const TradeBottomPanel = ({
                 { method: 'POST' },
             );
             if (!response.ok) {
-                setCancelError(response.reason || 'Failed to cancel order.');
+                const message = response.reason || 'Failed to cancel order.';
+                setCancelError(message);
+                showTerminalError('Failed to cancel order', message);
             } else {
+                showTerminalSuccess(
+                    buildTerminalToastTitle('Order canceled', row.exchangeName),
+                    formatTradeToastDescription({
+                        market: row.market,
+                        side: row.directionType === 'long' ? 'buy' : 'sell',
+                        size: row.total.token,
+                        price: row.price,
+                        orderType: row.type,
+                        reduceOnly: row.reduceOnly === 'Yes',
+                    }),
+                );
                 refreshAfterTrade(credentialId);
             }
         } catch (error) {
-            setCancelError(error instanceof Error ? error.message : 'Failed to cancel order.');
+            const message = error instanceof Error ? error.message : 'Failed to cancel order.';
+            setCancelError(message);
+            showTerminalError('Failed to cancel order', message);
         } finally {
             setCancelingOrderId(null);
         }
@@ -1465,12 +1572,27 @@ const TradeBottomPanel = ({
                 { method: 'POST' },
             );
             if (!response.ok) {
-                setCancelError(response.reason || 'Failed to cancel orders.');
+                const message = response.reason || 'Failed to cancel orders.';
+                setCancelError(message);
+                showTerminalError('Failed to cancel all orders', message);
             } else {
+                const scope = marketParam
+                    ? `${currentData.openOrders.length} open orders for ${marketParam}`
+                    : `${currentData.openOrders.length} open orders across all markets`;
+                const exchangeScope =
+                    arbitrageMode && arbSecondExchange
+                        ? `${activeExchange.name} + ${arbSecondExchange.name}`
+                        : activeExchange.name;
+                showTerminalSuccess(
+                    buildTerminalToastTitle('All open orders canceled', exchangeScope),
+                    scope,
+                );
                 refreshAfterTrade(credentialId);
             }
         } catch (error) {
-            setCancelError(error instanceof Error ? error.message : 'Failed to cancel orders.');
+            const message = error instanceof Error ? error.message : 'Failed to cancel orders.';
+            setCancelError(message);
+            showTerminalError('Failed to cancel all orders', message);
         } finally {
             setCancelAllLoading(false);
         }
@@ -2378,7 +2500,7 @@ const TradeBottomPanel = ({
                 accessor: 'action',
                 render: (row: OpenOrder) => (
                     <Button
-                        onClick={() => handleCancelOrder(row.id)}
+                        onClick={() => handleCancelOrder(row)}
                         disabled={cancelingOrderId === row.id}
                         variant="ghost"
                         size="sm"

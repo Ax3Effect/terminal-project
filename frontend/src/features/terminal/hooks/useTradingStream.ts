@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { OpenAPI } from '@/client';
 import { useExchangeConfigs } from './useExchangeConfigs';
+import { showLiveFillToast } from '../utils/terminalToast';
 
 type TradingStreamStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'unauthorized';
 const RESYNC_IDLE_TIMEOUT_MS = 15000;
@@ -35,8 +36,15 @@ export const useTradingStream = (
   credentialId?: string | null,
   exchangeId?: string | null,
 ) => {
-  const { getDataProfile } = useExchangeConfigs();
+  const { aliasToSlug, configs, getDataProfile } = useExchangeConfigs();
   const exchangeDataProfile = getDataProfile(exchangeId);
+  const exchangeNameBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    configs.forEach((config) => {
+      map.set(config.slug, config.name);
+    });
+    return map;
+  }, [configs]);
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<TradingStreamStatus>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -46,9 +54,19 @@ export const useTradingStream = (
   const lastEventAtRef = useRef<number>(Date.now());
   const idleCheckRef = useRef<number | null>(null);
   const emptySnapshotStreakRef = useRef(0);
+  const toastedFillIdsRef = useRef<string[]>([]);
   const shouldDebugStream = () =>
     typeof window !== 'undefined' &&
     window.localStorage.getItem('cent_debug_trading_stream') === '1';
+
+  const rememberFilledToast = (toastId: string) => {
+    if (toastedFillIdsRef.current.includes(toastId)) return false;
+    toastedFillIdsRef.current.push(toastId);
+    if (toastedFillIdsRef.current.length > 200) {
+      toastedFillIdsRef.current.shift();
+    }
+    return true;
+  };
 
   const setOpenOrders = useMemo(
     () => (orders: unknown[]) => {
@@ -213,6 +231,7 @@ export const useTradingStream = (
       }
       if (eventType === 'order.upsert' && event.order) {
         const order = event.order;
+        const orderId = String((order as Record<string, unknown>).id ?? '');
         const orderStatus = String(
           (order as Record<string, unknown>).status ?? '',
         ).toLowerCase();
@@ -220,6 +239,21 @@ export const useTradingStream = (
           orderStatus === 'filled' ||
           orderStatus === 'canceled' ||
           orderStatus === 'rejected';
+        if (orderStatus === 'filled' && orderId) {
+          const toastId = `${credentialId}:${orderId}:filled`;
+          if (rememberFilledToast(toastId)) {
+            const exchangeSlug = String(
+              (order as Record<string, unknown>).exchange_slug ?? exchangeId ?? '',
+            );
+            const normalizedExchangeSlug =
+              aliasToSlug.get(exchangeSlug.toLowerCase()) ??
+              aliasToSlug.get((exchangeId ?? '').toLowerCase()) ??
+              exchangeSlug;
+            const exchangeName =
+              exchangeNameBySlug.get(normalizedExchangeSlug) ?? normalizedExchangeSlug;
+            showLiveFillToast(order, { exchangeName, toastId });
+          }
+        }
         const cache = queryClient.getQueryCache().findAll({
           predicate: (query) => {
             const key = query.queryKey as unknown[];
@@ -241,7 +275,6 @@ export const useTradingStream = (
             const items = Array.isArray(base.items)
               ? [...base.items]
               : [];
-            const orderId = String((order as Record<string, unknown>).id ?? '');
             const orderMarket = (order as Record<string, unknown>).market;
             const matchesMarket = !market || orderMarket === market;
             const nextItems = items.filter(
@@ -407,6 +440,8 @@ export const useTradingStream = (
     exchangeDataProfile.disable_trading_ws,
     exchangeDataProfile.empty_snapshot_threshold,
     exchangeId,
+    aliasToSlug,
+    exchangeNameBySlug,
     queryClient,
     setOpenOrders,
     setPositions,

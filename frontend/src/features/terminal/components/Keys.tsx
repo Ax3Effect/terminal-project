@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 import { fetchWithAuth } from '../utils/requestWithAuth';
+import { showTerminalError, showTerminalSuccess } from '../utils/terminalToast';
 
 // Types for API Keys
 interface ExchangeCredential {
@@ -226,6 +227,7 @@ const Keys = () => {
             setCredentials(prev => [...prev, created]);
             resetForm();
             setSuccessMessage(`API key for ${selectedExchange.name} added successfully!`);
+            showTerminalSuccess('API key added', `${selectedExchange.name} credential saved.`);
 
             setTimeout(() => {
                 setActiveTab('list');
@@ -234,6 +236,7 @@ const Keys = () => {
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to add credential. Please try again.';
             setError(message);
+            showTerminalError('Failed to add API key', message);
         } finally {
             setIsSubmitting(false);
         }
@@ -258,13 +261,17 @@ const Keys = () => {
             if (!result.ok) {
                 const missing = result.missing?.length ? `Missing: ${result.missing.join(', ')}` : null;
                 const reason = result.credential?.validation_error || result.validation?.reason || result.validation?.error;
-                setError(reason || missing || 'Validation failed');
+                const message = reason || missing || 'Validation failed';
+                setError(message);
+                showTerminalError('Credential validation failed', message);
             } else {
                 setError(null);
+                showTerminalSuccess('Credential validated');
             }
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Validation failed';
             setError(message);
+            showTerminalError('Credential validation failed', message);
         } finally {
             setValidatingId(null);
         }
@@ -277,9 +284,11 @@ const Keys = () => {
         try {
             await fetchWithAuth(`/api/v1/keys/${id}`, { method: 'DELETE' });
             setCredentials(prev => prev.filter(c => c.id !== id));
+            showTerminalSuccess('API key deleted');
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Delete failed';
             setError(message);
+            showTerminalError('Failed to delete API key', message);
         } finally {
             setDeletingId(null);
         }
@@ -299,8 +308,10 @@ const Keys = () => {
             setCredentials(prev => prev.map(c => (c.id === id ? { ...c, ...updated } : c)));
             setEditingId(null);
             setEditingLabel('');
-        } catch (_err) {
-            console.error('Failed to update label');
+            showTerminalSuccess('Credential label updated');
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to update label';
+            showTerminalError('Failed to update label', message);
         }
     };
 

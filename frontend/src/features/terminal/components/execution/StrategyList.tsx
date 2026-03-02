@@ -2,6 +2,12 @@ import React, { useEffect, useCallback, useState } from 'react';
 import { Play, Pause, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fetchWithAuth } from '../../utils/requestWithAuth';
+import {
+    buildTerminalToastTitle,
+    formatStrategyToastDescription,
+    showTerminalError,
+    showTerminalSuccess,
+} from '../../utils/terminalToast';
 
 interface StrategySummary {
     id: string;
@@ -187,9 +193,20 @@ const StrategyList = () => {
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}/start`, { method: 'POST' });
             await loadStrategies();
+            const strategy = strategies.find((item) => item.id === strategyId);
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy started', strategy?.exchangeName),
+                formatStrategyToastDescription({
+                    name: strategy?.name,
+                    market: strategy?.market,
+                    exchangeName: strategy?.exchangeName,
+                    strategyType: strategy?.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to start strategy';
             setError(message);
+            showTerminalError('Failed to start strategy', message);
         } finally {
             setActionId(null);
         }
@@ -201,9 +218,20 @@ const StrategyList = () => {
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}/stop`, { method: 'POST' });
             await loadStrategies();
+            const strategy = strategies.find((item) => item.id === strategyId);
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy stopped', strategy?.exchangeName),
+                formatStrategyToastDescription({
+                    name: strategy?.name,
+                    market: strategy?.market,
+                    exchangeName: strategy?.exchangeName,
+                    strategyType: strategy?.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to stop strategy';
             setError(message);
+            showTerminalError('Failed to stop strategy', message);
         } finally {
             setActionId(null);
         }
@@ -219,9 +247,20 @@ const StrategyList = () => {
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}`, { method: 'DELETE' });
             await loadStrategies();
+            const strategy = strategies.find((item) => item.id === strategyId);
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy deleted', strategy?.exchangeName),
+                formatStrategyToastDescription({
+                    name: strategyName,
+                    market: strategy?.market,
+                    exchangeName: strategy?.exchangeName,
+                    strategyType: strategy?.strategyType,
+                }),
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to delete strategy';
             setError(message);
+            showTerminalError('Failed to delete strategy', message);
         } finally {
             setActionId(null);
         }

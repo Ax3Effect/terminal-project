@@ -17,6 +17,13 @@ import {
     normalizeSymbolKey,
     parseNumberSafe,
 } from '../../utils/marketMeta';
+import {
+    buildTerminalToastTitle,
+    formatStrategyToastDescription,
+    formatTradeToastDescription,
+    showTerminalError,
+    showTerminalSuccess,
+} from '../../utils/terminalToast';
 
 /* ── Types ── */
 
@@ -507,7 +514,9 @@ const ArbitrageOrderForm = ({
                 },
             });
             if (!strategy.id) {
-                setSubmitError((strategy as any).detail || 'Failed to create strategy.');
+                const message = (strategy as any).detail || 'Failed to create strategy.';
+                setSubmitError(message);
+                showTerminalError('Failed to start delta-neutral strategy', message);
                 return;
             }
 
@@ -540,17 +549,33 @@ const ArbitrageOrderForm = ({
                 method: 'POST',
             });
             if (!startRes.id) {
-                setSubmitError((startRes as any).detail || 'Failed to start strategy.');
+                const message = (startRes as any).detail || 'Failed to start strategy.';
+                setSubmitError(message);
+                showTerminalError('Failed to start delta-neutral strategy', message);
                 return;
             }
 
             setStrategyResult({ ok: true, msg: `DN strategy started` });
+            showTerminalSuccess(
+                buildTerminalToastTitle(
+                    'Delta-neutral strategy started',
+                    `${longExchange.name} + ${shortExchange.name}`,
+                ),
+                formatStrategyToastDescription({
+                    name: `DN ${marketSymbol} ${longMode}/${shortMode}`,
+                    market: `${longMarket} / ${shortMarket}`,
+                    exchangeName: `${longExchange.name} + ${shortExchange.name}`,
+                    strategyType: 'delta-neutral',
+                }),
+            );
             window.dispatchEvent(new CustomEvent('strategy-deployed'));
 
             setAmount('');
             setSliderVal(0);
         } catch (err) {
-            setSubmitError(err instanceof Error ? err.message : 'Strategy submission failed.');
+            const message = err instanceof Error ? err.message : 'Strategy submission failed.';
+            setSubmitError(message);
+            showTerminalError('Failed to start delta-neutral strategy', message);
         } finally {
             setIsSubmitting(false);
         }
@@ -625,7 +650,16 @@ const ArbitrageOrderForm = ({
             if (resA.status === 'fulfilled') {
                 const r = resA.value;
                 if (r.ok) {
-                    setResultA({ ok: true, msg: r.order?.id ? `#${r.order.id}` : 'Filled' });
+                    setResultA({
+                        ok: true,
+                        msg: formatTradeToastDescription({
+                            market: marketSymbol,
+                            side: directionA,
+                            size: r.order?.size ?? normA.size,
+                            price: orderTypeA === 'limit' ? payloadA.price as number : null,
+                            orderType: orderTypeA,
+                        }) || 'Submitted',
+                    });
                 } else {
                     setResultA({ ok: false, msg: r.detail || r.reason || 'Failed' });
                 }
@@ -637,7 +671,16 @@ const ArbitrageOrderForm = ({
             if (resB.status === 'fulfilled') {
                 const r = resB.value;
                 if (r.ok) {
-                    setResultB({ ok: true, msg: r.order?.id ? `#${r.order.id}` : 'Filled' });
+                    setResultB({
+                        ok: true,
+                        msg: formatTradeToastDescription({
+                            market: marketSymbolB,
+                            side: directionB,
+                            size: r.order?.size ?? normB.size,
+                            price: orderTypeB === 'limit' ? payloadB.price as number : null,
+                            orderType: orderTypeB,
+                        }) || 'Submitted',
+                    });
                 } else {
                     setResultB({ ok: false, msg: r.detail || r.reason || 'Failed' });
                 }
@@ -655,9 +698,36 @@ const ArbitrageOrderForm = ({
             if (aOk && bOk) {
                 setAmount('');
                 setSliderVal(0);
+                const legA = formatTradeToastDescription({
+                    market: marketSymbol,
+                    side: directionA,
+                    size: normA.size,
+                    price: orderTypeA === 'limit' ? payloadA.price as number : null,
+                    orderType: orderTypeA,
+                    exchangeName: exchangeA.name,
+                });
+                const legB = formatTradeToastDescription({
+                    market: marketSymbolB,
+                    side: directionB,
+                    size: normB.size,
+                    price: orderTypeB === 'limit' ? payloadB.price as number : null,
+                    orderType: orderTypeB,
+                    exchangeName: exchangeB.name,
+                });
+                showTerminalSuccess(
+                    buildTerminalToastTitle(
+                        'Arbitrage orders submitted',
+                        `${exchangeA.name} + ${exchangeB.name}`,
+                    ),
+                    `${legA} | ${legB}`,
+                );
+            } else {
+                showTerminalError('Arbitrage submission incomplete', 'One or both exchanges rejected the order.');
             }
         } catch (err) {
-            setSubmitError(err instanceof Error ? err.message : 'Submission failed.');
+            const message = err instanceof Error ? err.message : 'Submission failed.';
+            setSubmitError(message);
+            showTerminalError('Arbitrage submission failed', message);
         } finally {
             setIsSubmitting(false);
         }
@@ -715,8 +785,24 @@ const ArbitrageOrderForm = ({
 
             refreshAfterTrade(credentialA.id);
             refreshAfterTrade(credentialB.id);
+            if (
+                resA.status === 'fulfilled' && resA.value?.ok &&
+                resB.status === 'fulfilled' && resB.value?.ok
+            ) {
+                showTerminalSuccess(
+                    buildTerminalToastTitle(
+                        'Arbitrage positions closed',
+                        `${exchangeA.name} + ${exchangeB.name}`,
+                    ),
+                    `${exchangeA.name} ${marketSymbol} | ${exchangeB.name} ${marketSymbolB}`,
+                );
+            } else {
+                showTerminalError('Arbitrage close incomplete', 'One or both exchanges did not close cleanly.');
+            }
         } catch (err) {
-            setSubmitError(err instanceof Error ? err.message : 'Close failed.');
+            const message = err instanceof Error ? err.message : 'Close failed.';
+            setSubmitError(message);
+            showTerminalError('Arbitrage close failed', message);
         } finally {
             setIsSubmitting(false);
         }

@@ -41,6 +41,12 @@ import { Strategy, ExchangeAccount } from '../types/types';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 import { fetchWithAuth } from '../utils/requestWithAuth';
 import { isGuestMode } from '@/hooks/useAuth';
+import {
+    buildTerminalToastTitle,
+    formatStrategyToastDescription,
+    showTerminalError,
+    showTerminalSuccess,
+} from '../utils/terminalToast';
 
 interface ExchangeCredential {
     id: string;
@@ -250,6 +256,8 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
 
         setWizardSubmitting(true);
         try {
+            const exchangeName =
+                exchangeConfigs.find((config) => config.slug === wizardExchange)?.name ?? wizardExchange;
             await fetchWithAuth('/api/v1/strategies/quick-start', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -267,6 +275,15 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                 }),
             });
             setWizardSuccess('Strategy deployed and running.');
+            showTerminalSuccess(
+                buildTerminalToastTitle('Strategy deployed', exchangeName),
+                formatStrategyToastDescription({
+                    name: `${showWizard.title} ${wizardMarket}`,
+                    market: wizardMarket,
+                    exchangeName,
+                    strategyType: showWizard.id,
+                }),
+            );
             setTimeout(() => {
                 setShowWizard(null);
                 setWizardSuccess(null);
@@ -274,6 +291,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Deployment failed';
             setWizardError(message);
+            showTerminalError('Strategy deployment failed', message);
         } finally {
             setWizardSubmitting(false);
         }

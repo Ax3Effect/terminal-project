@@ -19,6 +19,13 @@ import {
     normalizeSymbolKey,
     parseNumberSafe,
 } from '../../utils/marketMeta';
+import {
+    buildTerminalToastTitle,
+    formatStrategyToastDescription,
+    formatTradeToastDescription,
+    showTerminalError,
+    showTerminalSuccess,
+} from '../../utils/terminalToast';
 
 interface ScaledPreviewLine {
     id: string;
@@ -532,7 +539,9 @@ const TradeOrderForm = ({
                 },
             });
             if (!createRes.id) {
-                setSubmitError((createRes as any).detail || 'Failed to create strategy.');
+                const message = (createRes as any).detail || 'Failed to create strategy.';
+                setSubmitError(message);
+                showTerminalError('Failed to submit PRO order', message);
                 return;
             }
 
@@ -541,14 +550,27 @@ const TradeOrderForm = ({
                 method: 'POST',
             });
             if (!startRes.id) {
-                setSubmitError((startRes as any).detail || 'Failed to start strategy.');
+                const message = (startRes as any).detail || 'Failed to start strategy.';
+                setSubmitError(message);
+                showTerminalError('Failed to submit PRO order', message);
                 return;
             }
 
             setSubmitSuccess(`${strategyType.toUpperCase()} order started`);
+            showTerminalSuccess(
+                buildTerminalToastTitle('PRO strategy started', activeExchange?.name),
+                formatStrategyToastDescription({
+                    name: `${strategyType.toUpperCase()} ${market} ${side}`,
+                    market,
+                    exchangeName: activeExchange?.name,
+                    strategyType,
+                }),
+            );
             refreshAfterTrade(selectedCredentialId);
         } catch (err: any) {
-            setSubmitError(err?.message || 'Failed to submit PRO order.');
+            const message = err?.message || 'Failed to submit PRO order.';
+            setSubmitError(message);
+            showTerminalError('Failed to submit PRO order', message);
         } finally {
             setIsSubmitting(false);
         }
@@ -716,7 +738,9 @@ const TradeOrderForm = ({
                 body: entryPayload,
             });
             if (!response.ok) {
-                setSubmitError(response.detail || response.reason || 'Order placement failed.');
+                const message = response.detail || response.reason || 'Order placement failed.';
+                setSubmitError(message);
+                showTerminalError('Order placement failed', message);
             } else {
                 const parsedPlacedSize =
                     response.order?.size !== undefined && response.order?.size !== null
@@ -806,21 +830,47 @@ const TradeOrderForm = ({
                         }
                     }
                 }
-                const baseSuccess =
-                    response.order?.id ? `Order submitted (#${response.order.id}).` : 'Order submitted.';
+                const entryDescription = formatTradeToastDescription({
+                    market,
+                    side,
+                    size: bracketSize,
+                    price: orderTypeValue === 'market' ? null : priceValue,
+                    orderType: orderTypeValue,
+                    reduceOnly: exchangeTradeConfig.supports_reduce_only ? reduceOnly : false,
+                });
+                const toastDescription = entryDescription || market;
+                const baseSuccess = entryDescription
+                    ? `Order submitted: ${entryDescription}.`
+                    : 'Order submitted.';
                 if (tpSlEnabled && exchangeTradeConfig.tp_sl_mode === 'inline') {
                     setSubmitSuccess(`${baseSuccess} TP/SL submitted.`);
+                    showTerminalSuccess(
+                        buildTerminalToastTitle('Order submitted', activeExchange?.name),
+                        `${toastDescription}. TP/SL submitted.`,
+                    );
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
+                    showTerminalSuccess(
+                        buildTerminalToastTitle('Order submitted', activeExchange?.name),
+                        `${toastDescription}. TP/SL orders submitted.`,
+                    );
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {
                     setSubmitSuccess(`${baseSuccess} TP/SL partially submitted.`);
+                    showTerminalSuccess(
+                        buildTerminalToastTitle('Order submitted', activeExchange?.name),
+                        `${toastDescription}. TP/SL partially submitted.`,
+                    );
                 } else {
                     setSubmitSuccess(baseSuccess);
+                    showTerminalSuccess(
+                        buildTerminalToastTitle('Order submitted', activeExchange?.name),
+                        toastDescription,
+                    );
                 }
                 if (bracketErrors.length > 0) {
-                    setSubmitError(
-                        `Entry order submitted, but TP/SL placement failed: ${bracketErrors.join(' | ')}`,
-                    );
+                    const message = `Entry order submitted, but TP/SL placement failed: ${bracketErrors.join(' | ')}`;
+                    setSubmitError(message);
+                    showTerminalError('TP/SL placement issue', message);
                 }
                 setAmount('');
                 setSliderVal(0);
@@ -830,7 +880,9 @@ const TradeOrderForm = ({
                 refreshAfterTrade(selectedCredentialId);
             }
         } catch (error) {
-            setSubmitError(error instanceof Error ? error.message : 'Order placement failed.');
+            const message = error instanceof Error ? error.message : 'Order placement failed.';
+            setSubmitError(message);
+            showTerminalError('Order placement failed', message);
         } finally {
             setIsSubmitting(false);
         }
