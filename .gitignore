@@ -23,3 +23,8 @@ frontend/public/static/charting_library/
 /specs/*
 .claude/
 .claude/settings.local.json
+SPREAD_GRID.md
+RANGE_GRID.md
+HEDGED_MM.md
+TAB_MODE.md
+ARBITRAGE_MODE.md

@@ -20,6 +20,8 @@ interface RangeGridConfiguratorProps {
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
     getVisiblePriceRangeRef?: React.MutableRefObject<(() => { min: number; max: number } | null) | null>;
+    initialConfig?: Record<string, unknown> | null;
+    streamConnected?: boolean;
 }
 
 interface SnapshotBalance {
@@ -55,6 +57,8 @@ const RangeGridConfigurator = ({
     onPreviewLines,
     gridLineMoveRef,
     getVisiblePriceRangeRef,
+    initialConfig,
+    streamConnected = false,
 }: RangeGridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -132,7 +136,7 @@ const RangeGridConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {
@@ -155,8 +159,24 @@ const RangeGridConfigurator = ({
     const [isDeploying, setIsDeploying] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // ── Apply repeat config ──────────────────────────────────────────
+    const repeatAppliedRef = useRef(false);
+    useEffect(() => {
+        if (repeatAppliedRef.current || !initialConfig) return;
+        repeatAppliedRef.current = true;
+        const cfg = initialConfig;
+        if (cfg.direction) setRangeMode(String(cfg.direction).toLowerCase() as RangeMode);
+        if (cfg.margin != null) setMarginStr(String(cfg.margin));
+        if (cfg.lower_price != null) setPriceLow(String(cfg.lower_price));
+        if (cfg.upper_price != null) setPriceHigh(String(cfg.upper_price));
+        if (cfg.stop_loss_lower != null) setSlLow(String(cfg.stop_loss_lower));
+        if (cfg.stop_loss_upper != null) setSlHigh(String(cfg.stop_loss_upper));
+        if (cfg.num_levels != null) setGridCount(String(cfg.num_levels));
+        if (cfg.leverage != null) setLeverageStr(String(cfg.leverage));
+    }, [initialConfig]);
+
     // ── Init defaults ──────────────────────────────────────────────────
-    const initializedRef = useRef(false);
+    const initializedRef = useRef(!!initialConfig);
     const lastPairRef = useRef(activePair);
     useEffect(() => {
         if (lastPairRef.current !== activePair) {
@@ -184,7 +204,7 @@ const RangeGridConfigurator = ({
         }
     }, [currentPrice]);
 
-    const leverageInitRef = useRef(false);
+    const leverageInitRef = useRef(!!(initialConfig?.leverage));
     useEffect(() => {
         if (leverageInitRef.current) return;
         if (defaultMaxLev > 0) {
@@ -307,7 +327,6 @@ const RangeGridConfigurator = ({
             num_levels: gridCountNum,
             post_only: true,
             cooldown_seconds: 2,
-            margin_stop_pct: 20,
             ...(tickSize ? { tick_size: String(tickSize) } : {}),
             ...(marginNum > 0 ? { margin: String(marginNum) } : {}),
             ...(slLowNum > 0 ? { stop_loss_lower: String(slLowNum) } : {}),

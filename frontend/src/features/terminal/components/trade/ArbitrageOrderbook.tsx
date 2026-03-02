@@ -1,7 +1,9 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, Settings } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../types/types';
+import { fetchWithAuth } from '../../utils/requestWithAuth';
 import {
     groupOrders,
     derivePrecisionOptions,
@@ -97,6 +99,46 @@ function BpsInput({ value, onChange, presets }: { value: number; onChange: (v: n
     );
 }
 
+/* ── Open orders types ── */
+interface OpenOrderRaw {
+    id: string;
+    market: string;
+    side?: string;
+    price?: number | string | null;
+    size?: number | string | null;
+    exchange_slug?: string | null;
+}
+interface OpenOrdersResponse { ok: boolean; items?: OpenOrderRaw[] }
+
+/** Snap an order price to the same grid as the orderbook level */
+function snapPrice(price: number, isBid: boolean, step: number): number {
+    if (step >= 1) {
+        return isBid ? Math.floor(price / step) * step : Math.ceil(price / step) * step;
+    }
+    const inv = 1 / step;
+    return isBid ? Math.floor(price * inv) / inv : Math.ceil(price * inv) / inv;
+}
+
+/** Build a Set of snapped prices from raw open orders */
+function buildOrderPriceSet(
+    items: OpenOrderRaw[] | undefined,
+    step: number,
+): Map<number, { side: string; size: number }[]> {
+    const map = new Map<number, { side: string; size: number }[]>();
+    if (!items) return map;
+    for (const o of items) {
+        const p = Number(o.price);
+        if (!Number.isFinite(p) || p <= 0) continue;
+        const side = String(o.side || '').toLowerCase();
+        const isBid = side === 'buy';
+        const snapped = Number(snapPrice(p, isBid, step).toFixed(8));
+        const arr = map.get(snapped) || [];
+        arr.push({ side, size: Number(o.size || 0) });
+        map.set(snapped, arr);
+    }
+    return map;
+}
+
 /* ── Types ── */
 interface RawBook {
     bids: { price: number; size: number }[];
@@ -125,6 +167,8 @@ interface ArbitrageOrderbookProps {
     onPriceClick?: (price: number) => void;
     onBestPrices?: (bestBid: number | null, bestAsk: number | null) => void;
     arbColors?: { colorA: string; colorB: string };
+    credentialIdA?: string | null;
+    credentialIdB?: string | null;
 }
 
 /* ── Helper: process one side of a single book ── */
@@ -154,6 +198,8 @@ const ArbitrageOrderbook = ({
     onPriceClick,
     onBestPrices,
     arbColors,
+    credentialIdA,
+    credentialIdB,
 }: ArbitrageOrderbookProps) => {
     const colorA = arbColors?.colorA ?? exchangeA.color;
     const colorB = arbColors?.colorB ?? exchangeB.color;
@@ -189,6 +235,21 @@ const ArbitrageOrderbook = ({
             : activePairA;
     const symbolA = activePairA.replace('/', '-').replace('-PERP', '');
     const symbolB = activePairB.replace('/', '-').replace('-PERP', '');
+    const tickerName = (activePairA.includes('/') ? activePairA.split('/')[0] : activePairA.split('-')[0]) || 'BTC';
+
+    /* ── Open orders queries (read from shared React Query cache) ── */
+    const openOrdersA = useQuery<OpenOrdersResponse>({
+        queryKey: ['terminal', 'open-orders', credentialIdA, symbolA],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialIdA}/orders/open?market=${symbolA}`),
+        enabled: Boolean(credentialIdA),
+        staleTime: 10_000,
+    });
+    const openOrdersB = useQuery<OpenOrdersResponse>({
+        queryKey: ['terminal', 'open-orders', credentialIdB, symbolB],
+        queryFn: () => fetchWithAuth(`/api/v1/accounts/${credentialIdB}/orders/open?market=${symbolB}`),
+        enabled: Boolean(credentialIdB),
+        staleTime: 10_000,
+    });
 
     const [bookA, setBookA] = useState<RawBook | null>(null);
     const [bookB, setBookB] = useState<RawBook | null>(null);
@@ -368,6 +429,16 @@ const ArbitrageOrderbook = ({
 
     const loading = !bookA && !bookB;
 
+    /* ── Open order price maps ── */
+    const orderMapA = useMemo(
+        () => buildOrderPriceSet(openOrdersA.data?.ok ? openOrdersA.data.items : undefined, step),
+        [openOrdersA.data, step],
+    );
+    const orderMapB = useMemo(
+        () => buildOrderPriceSet(openOrdersB.data?.ok ? openOrdersB.data.items : undefined, step),
+        [openOrdersB.data, step],
+    );
+
     /* ═══════════════════════════════════════════════════════════
        RENDER
     ═══════════════════════════════════════════════════════════ */
@@ -398,7 +469,7 @@ const ArbitrageOrderbook = ({
                         </div>
                         {/* Denomination */}
                         <div className="flex items-center gap-2 text-2xs font-bold cursor-pointer select-none">
-                            <span className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-muted-foreground'}`} onClick={() => setDenomination('BTC')}>BTC</span>
+                            <span className={`transition-colors ${denomination === 'BTC' ? 'text-white' : 'text-muted-foreground'}`} onClick={() => setDenomination('BTC')}>{tickerName}</span>
                             <span className="text-white/10">|</span>
                             <span className={`transition-colors ${denomination === 'USD' ? 'text-white' : 'text-muted-foreground'}`} onClick={() => setDenomination('USD')}>USD</span>
                         </div>
@@ -490,6 +561,8 @@ const ArbitrageOrderbook = ({
                     formatValue={formatValue}
                     onPriceClick={onPriceClick}
                     loading={loading}
+                    orderMapA={orderMapA}
+                    orderMapB={orderMapB}
                 />
             </div>
 
@@ -552,6 +625,8 @@ function SplitView({
     formatValue,
     onPriceClick,
     loading,
+    orderMapA,
+    orderMapB,
 }: {
     bookDataA: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
     bookDataB: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
@@ -568,6 +643,8 @@ function SplitView({
     formatValue: (v: number) => string;
     onPriceClick?: (price: number) => void;
     loading: boolean;
+    orderMapA: Map<number, { side: string; size: number }[]>;
+    orderMapB: Map<number, { side: string; size: number }[]>;
 }) {
     // A→B: buy A ask (pay feeA), sell B bid (pay feeB)
     const hasArbAtoB = showArbHighlight && bookDataA?.bestAsk != null && bookDataB?.bestBid != null
@@ -594,6 +671,7 @@ function SplitView({
                 otherBestBid={bookDataB?.bestBid ?? null}
                 otherBestAsk={bookDataB?.bestAsk ?? null}
                 otherExchangeName={exchangeB.name}
+                orderMap={orderMapA}
             />
             {/* Arb direction connector */}
             <div className="w-5 shrink-0 flex flex-col items-center">
@@ -621,6 +699,7 @@ function SplitView({
                 otherBestBid={bookDataA?.bestBid ?? null}
                 otherBestAsk={bookDataA?.bestAsk ?? null}
                 otherExchangeName={exchangeA.name}
+                orderMap={orderMapB}
             />
         </div>
     );
@@ -642,6 +721,7 @@ function SplitBookColumn({
     otherBestBid,
     otherBestAsk,
     otherExchangeName,
+    orderMap,
 }: {
     data: { asks: ProcessedSide; bids: ProcessedSide; bestBid: number | null; bestAsk: number | null } | null;
     exchange: ExchangeAccount;
@@ -658,6 +738,7 @@ function SplitBookColumn({
     otherBestBid: number | null;
     otherBestAsk: number | null;
     otherExchangeName: string;
+    orderMap: Map<number, { side: string; size: number }[]>;
 }) {
     const midPrice = data?.bestBid != null && data?.bestAsk != null
         ? (data.bestBid + data.bestAsk) / 2 : null;
@@ -686,10 +767,13 @@ function SplitBookColumn({
                 : `Bid ${formatPrice(level.price)} > ${otherExchangeName} ask ${formatPrice(otherBestAsk!)}`
             : undefined;
 
+        const myOrders = orderMap.get(Number(level.price.toFixed(8)));
+        const hasMyOrder = myOrders && myOrders.length > 0;
+
         return (
             <div
                 key={`${side}-${idx}`}
-                className={`grid grid-cols-[1fr_1fr] px-2 py-px cursor-pointer hover:bg-white/[0.04] relative transition-colors ${isArb ? 'bg-yellow-500/10 border-l-2 border-yellow-400' : ''}`}
+                className={`grid grid-cols-[1fr_1fr] px-2 py-px cursor-pointer hover:bg-white/[0.04] relative transition-colors ${isArb ? 'bg-yellow-500/10 border-l-2 border-yellow-400' : ''} ${hasMyOrder ? 'bg-accent/10' : ''}`}
                 onClick={() => onPriceClick?.(level.price)}
                 title={arbTitle}
             >
@@ -703,6 +787,12 @@ function SplitBookColumn({
                     <div
                         className={`absolute right-0 top-0 bottom-0 ${barBg} z-0 rounded-l-sm transition-all duration-300`}
                         style={{ width: `${(level.size / maxSize) * 100}%`, opacity: 0.1 + (level.size / maxSize) * 0.4 }}
+                    />
+                )}
+                {hasMyOrder && (
+                    <span
+                        className={`absolute left-0.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full z-20 ${myOrders[0].side === 'buy' ? 'bg-long' : 'bg-short'}`}
+                        title={`My order: ${myOrders[0].side} ${myOrders.reduce((s, o) => s + o.size, 0).toFixed(4)}`}
                     />
                 )}
                 <span className={`${priceColor} text-2xs relative z-10 overflow-hidden text-ellipsis whitespace-nowrap`}>

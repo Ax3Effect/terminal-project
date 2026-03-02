@@ -21,6 +21,7 @@ interface HedgedMMConfiguratorProps {
     activeTicker?: { pair: string };
     activeExchange?: ExchangeAccount;
     onClose: () => void;
+    streamConnected?: boolean;
 }
 
 interface ExchangeCredential {
@@ -119,6 +120,7 @@ const HedgedMMConfigurator = ({
     activeTicker,
     activeExchange,
     onClose,
+    streamConnected = false,
 }: HedgedMMConfiguratorProps) => {
     const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
@@ -198,7 +200,7 @@ const HedgedMMConfigurator = ({
         },
         enabled: Boolean(makerCredentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     // Snapshot balance for taker credential
@@ -211,7 +213,7 @@ const HedgedMMConfigurator = ({
         },
         enabled: Boolean(takerCredentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const makerBalance = useMemo(() => {

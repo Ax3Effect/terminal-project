@@ -98,12 +98,86 @@ def _reconcile_open_orders_snapshot(
     return canceled_order_ids
 
 
+class _AccountCache:
+    """In-memory cache of latest WS account data per credential."""
+
+    __slots__ = ("orders", "positions", "balances", "updated_at", "positions_seeded", "orders_seeded")
+
+    def __init__(self) -> None:
+        self.orders: list[dict[str, Any]] = []
+        self.positions: list[dict[str, Any]] = []
+        self.balances: list[dict[str, Any]] = []
+        self.updated_at: float = 0.0
+        self.positions_seeded: bool = False
+        self.orders_seeded: bool = False
+
+
 class TradingAccountStreamer:
     """Manages per-credential WS streaming tasks for Hyperliquid accounts."""
 
     def __init__(self) -> None:
         self._tasks: dict[str, asyncio.Task] = {}
         self._stop_events: dict[str, asyncio.Event] = {}
+        self._cache: dict[str, _AccountCache] = {}
+
+    def get_cached_snapshot(self, credential_id: str) -> dict[str, Any] | None:
+        """Return cached orders+positions+balances, or None if not seeded yet."""
+        import time as _time
+
+        entry = self._cache.get(credential_id)
+        if entry is None or not entry.orders_seeded:
+            return None
+        # positions_seeded may stay False if user has no positions
+        # (clearinghouseState WS skips empty positions). After 5s of
+        # having orders, treat empty positions as valid.
+        if not entry.positions_seeded:
+            if _time.monotonic() - entry.updated_at < 5.0:
+                return None
+        return {
+            "orders": entry.orders,
+            "positions": entry.positions,
+            "balances": entry.balances,
+            "updated_at": entry.updated_at,
+        }
+
+    def _update_cache(self, cred_id: str, update: AccountStreamUpdate) -> None:
+        """Update in-memory cache from a WS AccountStreamUpdate."""
+        import time as _time
+
+        entry = self._cache.get(cred_id)
+        if entry is None:
+            entry = _AccountCache()
+            self._cache[cred_id] = entry
+
+        if update.is_snapshot and update.snapshot_kind == "orders":
+            entry.orders = [_serialize(o) for o in update.orders]
+            entry.orders_seeded = True
+        elif update.orders:
+            # Incremental order updates
+            orders_by_id = {str(o.get("id")): o for o in entry.orders}
+            for o in update.orders:
+                serialized = _serialize(o)
+                oid = str(serialized.get("id", ""))
+                status = str(serialized.get("status", "")).lower()
+                if status in ("filled", "canceled", "rejected"):
+                    orders_by_id.pop(oid, None)
+                elif oid:
+                    orders_by_id[oid] = serialized
+            entry.orders = list(orders_by_id.values())
+
+        if update.is_snapshot and update.snapshot_kind == "positions":
+            entry.positions = [_serialize(p) for p in update.positions]
+            entry.positions_seeded = True
+        elif update.positions:
+            positions_by_market = {str(p.get("market")): p for p in entry.positions}
+            for p in update.positions:
+                serialized = _serialize(p)
+                market = str(serialized.get("market", ""))
+                if market:
+                    positions_by_market[market] = serialized
+            entry.positions = list(positions_by_market.values())
+
+        entry.updated_at = _time.monotonic()
 
     async def stop(self) -> None:
         for ev in self._stop_events.values():
@@ -153,6 +227,7 @@ class TradingAccountStreamer:
                     async for update in connector.subscribe_account():
                         if stop.is_set():
                             return
+                        self._update_cache(cred_id, update)
                         await _process_update(cred_id, update, target)
             except Exception as exc:
                 if stop.is_set():

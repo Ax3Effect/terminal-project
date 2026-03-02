@@ -218,6 +218,33 @@ async def get_open_orders(
                 payload={"ok": False, "reason": "exchange_not_found"},
             )
 
+    # Try WS cache for Hyperliquid (zero REST calls)
+    if exchange.slug == "hyperliquid":
+        try:
+            from app.mm_service.main import trading_account_streamer
+            ws_cache = trading_account_streamer.get_cached_snapshot(str(credential_id))
+        except Exception:
+            ws_cache = None
+        if ws_cache is not None:
+            cached_orders = ws_cache["orders"]
+            if market:
+                market_norm = market.strip()
+                cached_orders = [
+                    o for o in cached_orders
+                    if str(o.get("market", "")).strip() == market_norm
+                ]
+            return _order_success(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=exchange.slug,
+                payload={
+                    "ok": True,
+                    "exchange_slug": exchange.slug,
+                    "items": cached_orders,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+
     service = ExchangeService()
     try:
         async with service.connector_for_credential(exchange.slug, credential) as connector:

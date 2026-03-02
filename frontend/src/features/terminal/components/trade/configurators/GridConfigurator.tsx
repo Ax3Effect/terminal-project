@@ -23,6 +23,8 @@ interface GridConfiguratorProps {
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
     gridLineMoveRef?: React.MutableRefObject<((id: string, price: number) => void) | null>;
+    initialConfig?: Record<string, unknown> | null;
+    streamConnected?: boolean;
 }
 
 type GridMode = 'bps' | 'range';
@@ -46,7 +48,7 @@ const inputClass =
 
 const pctButtons = [1, 3, 5, 10] as const;
 
-const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef }: GridConfiguratorProps) => {
+const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef, initialConfig, streamConnected = false }: GridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
             ? activeTicker.pair
@@ -100,8 +102,27 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
     const [priceHigh, setPriceHigh] = useState('');
     const [gridCount, setGridCount] = useState('10');
 
+    // ── Apply repeat config ──────────────────────────────────────────
+    const repeatAppliedRef = useRef(false);
+    useEffect(() => {
+        if (repeatAppliedRef.current || !initialConfig) return;
+        repeatAppliedRef.current = true;
+        const cfg = initialConfig;
+        if (cfg.mode) setMode(String(cfg.mode) as GridMode);
+        if (cfg.direction) setGridDirection(String(cfg.direction).toLowerCase() as GridDirection);
+        if (cfg.margin != null) setTotalAmount(String(cfg.margin));
+        if (cfg.leverage != null) setLeverage(String(cfg.leverage));
+        if (cfg.spacing_bps != null) setBpsStep(String(cfg.spacing_bps));
+        if (cfg.levels_per_side != null) setBpsStep(String(Number(cfg.spacing_bps ?? 5)));
+        if (cfg.lower_price != null) setPriceLow(String(cfg.lower_price));
+        if (cfg.upper_price != null) setPriceHigh(String(cfg.upper_price));
+        if (cfg.num_levels != null) setGridCount(String(cfg.num_levels));
+        if (cfg.stop_loss_lower != null) setSlLong(String(cfg.stop_loss_lower));
+        if (cfg.stop_loss_upper != null) setSlShort(String(cfg.stop_loss_upper));
+    }, [initialConfig]);
+
     // Re-initialize when ticker changes
-    const initializedRef = useRef(false);
+    const initializedRef = useRef(!!initialConfig);
     const lastPairRef = useRef(activePair);
     useEffect(() => {
         if (lastPairRef.current !== activePair) {
@@ -165,7 +186,7 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {

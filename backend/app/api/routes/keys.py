@@ -24,6 +24,17 @@ from app.models import (
 
 router = APIRouter(prefix="/keys", tags=["keys"])
 
+
+def _resolve_wallet_address(
+    credential: ExchangeCredential, exchange: Exchange
+) -> str | None:
+    """Return public wallet address for Hyperliquid (on-chain public, safe to expose)."""
+    if exchange.slug != "hyperliquid":
+        return None
+    return decrypt_secret(credential.public_key_encrypted) or decrypt_secret(
+        credential.api_key_encrypted
+    )
+
 _KEY_HYDRATION_CACHE_TTL = timedelta(seconds=60)
 _KEY_HYDRATION_CACHE: dict[
     uuid.UUID,
@@ -154,6 +165,10 @@ async def list_credentials(
         hydrated = await _hydrate_credential_state(session, credential)
 
         decrypted_key = decrypt_secret(credential.api_key_encrypted)
+        # For Hyperliquid: expose wallet address (public on-chain, needed for WS)
+        wallet_addr: str | None = None
+        if exchange.slug == "hyperliquid":
+            wallet_addr = decrypt_secret(credential.public_key_encrypted) or decrypted_key
         response.append(
             ExchangeCredentialPublic(
                 id=credential.id,
@@ -161,6 +176,7 @@ async def list_credentials(
                 exchange_slug=exchange.slug,
                 label=credential.label,
                 api_key_hint=_mask_secret(decrypted_key),
+                wallet_address=wallet_addr,
                 balance=hydrated["balance"],
                 last_validated_at=hydrated["last_validated_at"],
                 validation_status=hydrated["validation_status"],
@@ -209,6 +225,7 @@ def create_credential(
         exchange_slug=exchange.slug,
         label=credential.label,
         api_key_hint=_mask_secret(credential_in.api_key),
+        wallet_address=_resolve_wallet_address(credential, exchange),
         last_validated_at=credential.last_validated_at,
         validation_status=credential.validation_status,
         validation_error=credential.validation_error,
@@ -278,6 +295,7 @@ async def validate_credential(
                 exchange_slug=exchange.slug,
                 label=credential.label,
                 api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+                wallet_address=_resolve_wallet_address(credential, exchange),
                 last_validated_at=credential.last_validated_at,
                 validation_status=credential.validation_status,
                 validation_error=credential.validation_error,
@@ -316,6 +334,7 @@ async def validate_credential(
             exchange_slug=exchange.slug,
             label=credential.label,
             api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+            wallet_address=_resolve_wallet_address(credential, exchange),
             last_validated_at=credential.last_validated_at,
             validation_status=credential.validation_status,
             validation_error=credential.validation_error,
@@ -350,6 +369,7 @@ def update_credential(
         exchange_slug=exchange.slug,
         label=credential.label,
         api_key_hint=_mask_secret(decrypt_secret(credential.api_key_encrypted)),
+        wallet_address=_resolve_wallet_address(credential, exchange),
         last_validated_at=credential.last_validated_at,
         validation_status=credential.validation_status,
         validation_error=credential.validation_error,

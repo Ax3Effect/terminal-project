@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type MutableRefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { TickerRow } from '../data/constants';
 import { ExtendedDatafeed } from '../datafeed/Datafeed';
@@ -12,13 +12,21 @@ export type ArbitragePrice = {
   volumeB: number;
 };
 
+const isHLExchange = (id: string | undefined): boolean =>
+  Boolean(id && id.toLowerCase().includes('hyperliquid'));
+
 export const useArbitragePrices = (
   tickersA: TickerRow[],
   tickersB: TickerRow[],
   exchangeA: string | undefined,
   exchangeB: string | undefined,
   enabled: boolean,
+  hlMidsRef?: MutableRefObject<Map<string, number>>,
 ) => {
+  const isAHL = isHLExchange(exchangeA);
+  const isBHL = isHLExchange(exchangeB);
+  const bothHL = isAHL && isBHL;
+
   // Memoize common symbols so queryKey stays stable across renders
   const commonSymbols = useMemo(() => {
     if (!enabled || !tickersA.length || !tickersB.length) return [];
@@ -37,23 +45,16 @@ export const useArbitragePrices = (
     enabled: enabled && Boolean(exchangeA) && Boolean(exchangeB) && commonSymbols.length > 0,
     queryFn: async () => {
       const map = new Map<string, ArbitragePrice>();
+      const mids = hlMidsRef?.current;
 
-      // All symbols in parallel — no batching
       const results = await Promise.allSettled(
         commonSymbols.map(async (symbol) => {
-          const [tA, tB] = await Promise.allSettled([
-            ExtendedDatafeed.getTicker(exchangeA!, symbol),
-            ExtendedDatafeed.getTicker(exchangeB!, symbol),
-          ]);
-          const tickerA = tA.status === 'fulfilled' ? tA.value : null;
-          const tickerB = tB.status === 'fulfilled' ? tB.value : null;
-          return {
-            symbol,
-            priceA: tickerA?.midPrice ?? tickerA?.lastPrice ?? 0,
-            priceB: tickerB?.midPrice ?? tickerB?.lastPrice ?? 0,
-            volumeA: tickerA?.volume24h ?? 0,
-            volumeB: tickerB?.volume24h ?? 0,
-          };
+          const coin = symbol.split('-')[0];
+
+          const [priceA, volA] = await resolvePrice(exchangeA!, symbol, coin, isAHL, mids);
+          const [priceB, volB] = await resolvePrice(exchangeB!, symbol, coin, isBHL, mids);
+
+          return { symbol, priceA, priceB, volumeA: volA, volumeB: volB };
         }),
       );
 
@@ -74,7 +75,6 @@ export const useArbitragePrices = (
         }
       }
 
-      // Attach metadata for UI consumption
       (map as any)._meta = {
         total: commonSymbols.length,
         resolved: map.size,
@@ -83,7 +83,32 @@ export const useArbitragePrices = (
 
       return map;
     },
-    refetchInterval: 15_000,
-    staleTime: 10_000,
+    // Both HL: queryFn is instant (ref read), poll every 3s for fresh display
+    // Mixed: queryFn does HTTP for non-HL side, poll every 15s
+    refetchInterval: bothHL ? 3_000 : 15_000,
+    staleTime: bothHL ? 2_000 : 10_000,
   });
 };
+
+/** Resolve price for one side: hlMids ref lookup (sync) for HL, HTTP for others. */
+async function resolvePrice(
+  exchange: string,
+  symbol: string,
+  coin: string,
+  isHL: boolean,
+  mids?: Map<string, number>,
+): Promise<[price: number, volume: number]> {
+  if (isHL && mids && mids.size > 0) {
+    const mid = mids.get(coin);
+    return [mid && mid > 0 ? mid : 0, 0];
+  }
+  try {
+    const ticker = await ExtendedDatafeed.getTicker(exchange, symbol);
+    return [
+      ticker?.midPrice ?? ticker?.lastPrice ?? 0,
+      ticker?.volume24h ?? 0,
+    ];
+  } catch {
+    return [0, 0];
+  }
+}

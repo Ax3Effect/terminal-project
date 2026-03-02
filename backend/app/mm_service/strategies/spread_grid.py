@@ -328,10 +328,11 @@ class SpreadGridStrategy(BaseGridStrategy):
     # ------------------------------------------------------------------
 
     async def _on_risk_check(self) -> None:
-        # Reconcile open orders
-        exchange_orders = await self._connector.get_open_orders(
-            market=self._config.market
-        )
+        # Reconcile open orders (from WS cache)
+        exchange_orders = [
+            o for o in self._ws_open_orders
+            if o.market == self._config.market
+        ]
         exchange_ids = {o.id for o in exchange_orders}
         tracked_ids = self._tracker.get_all_active_ids()
 
@@ -457,9 +458,16 @@ class SpreadGridStrategy(BaseGridStrategy):
     def _calculate_order_prices(self) -> tuple[Decimal | None, Decimal | None]:
         """Calculate buy and sell prices based on grid center and spacing."""
         if self._config.spacing_bps == Decimal("-1"):
-            # Join BBA — passive maker at BBO
-            buy_price = self._best_bid
-            sell_price = self._best_ask
+            # Join BBA — passive maker behind BBO, never enters the spread.
+            # When spread > 1 tick: place 1 tick behind BBO for safety.
+            # When spread <= 1 tick (no spread): join queue at BBO as fallback.
+            spread = self._best_ask - self._best_bid
+            if spread > self._tick_size:
+                buy_price = self._best_bid - self._tick_size
+                sell_price = self._best_ask + self._tick_size
+            else:
+                buy_price = self._best_bid
+                sell_price = self._best_ask
         elif self._is_taker:
             # Taker BBA — cross the spread with FOK
             buy_price = self._best_ask

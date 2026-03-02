@@ -19,6 +19,8 @@ interface SpreadGridConfiguratorProps {
     activeExchange?: ExchangeAccount;
     onClose: () => void;
     onPreviewLines?: (lines: GridPreviewLine[]) => void;
+    initialConfig?: Record<string, unknown> | null;
+    streamConnected?: boolean;
 }
 
 interface SnapshotBalance {
@@ -50,6 +52,8 @@ const SpreadGridConfigurator = ({
     activeExchange,
     onClose,
     onPreviewLines,
+    initialConfig,
+    streamConnected = false,
 }: SpreadGridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -118,7 +122,7 @@ const SpreadGridConfigurator = ({
         };
     }, [marketsQuery.data, marketSymbol, asset]);
 
-    const { lotSize, assetPrecision } = marketInfo;
+    const { lotSize, tickSize, assetPrecision } = marketInfo;
 
     const defaultMaxLev = marketRules?.maxLeverage ?? 20;
 
@@ -145,7 +149,7 @@ const SpreadGridConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: 15_000,
+        refetchInterval: streamConnected ? false : 15_000,
     });
 
     const availableBalance = useMemo(() => {
@@ -176,8 +180,30 @@ const SpreadGridConfigurator = ({
     const [isDeploying, setIsDeploying] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // ── Apply repeat config ──────────────────────────────────────────
+    const repeatAppliedRef = useRef(false);
+    useEffect(() => {
+        if (repeatAppliedRef.current || !initialConfig) return;
+        repeatAppliedRef.current = true;
+        const cfg = initialConfig;
+        const spacingBps = Number(cfg.spacing_bps ?? 0);
+        if (spacingBps === -1) setSpacingMode('bba');
+        else if (spacingBps === -2) setSpacingMode('taker');
+        else { setSpacingMode('fixed'); if (spacingBps > 0) setSpacingBpsStr(String(spacingBps)); }
+        if (cfg.margin_budget != null) setMarginStr(String(cfg.margin_budget));
+        if (cfg.leverage != null) setLeverageStr(String(cfg.leverage));
+        if (cfg.session_stop_loss_usd != null) setStopLossStr(String(cfg.session_stop_loss_usd));
+        if (cfg.reset_threshold_bps != null) setResetThresholdStr(String(cfg.reset_threshold_bps));
+        if (cfg.chase_on_fill != null) setChaseOnFill(Boolean(cfg.chase_on_fill));
+        if (cfg.max_resets_per_minute != null) setMaxResetsStr(String(cfg.max_resets_per_minute));
+        if (cfg.min_spread_ticks != null) setMinSpreadTicksStr(String(cfg.min_spread_ticks));
+        if (cfg.exit_offset_ticks != null) setExitOffsetTicksStr(String(cfg.exit_offset_ticks));
+        if (cfg.close_on_stop != null) setCloseOnStop(Boolean(cfg.close_on_stop));
+        if (cfg.unwind_mode != null) setUnwindMode(cfg.unwind_mode as 'MARKET' | 'AGGRESSIVE_LIMIT');
+    }, [initialConfig]);
+
     // ── Init defaults ──────────────────────────────────────────────────
-    const leverageInitRef = useRef(false);
+    const leverageInitRef = useRef(!!(initialConfig?.leverage));
     useEffect(() => {
         if (leverageInitRef.current) return;
         if (defaultMaxLev > 0) {
@@ -226,8 +252,17 @@ const SpreadGridConfigurator = ({
         const lines: GridPreviewLine[] = [];
 
         if (spacingMode === 'bba') {
-            if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid, label: 'BUY (BBA)', color: 'long' });
-            if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk, label: 'SELL (BBA)', color: 'short' });
+            const tick = tickSize ?? 0;
+            const spreadVal = bestAsk > 0 && bestBid > 0 ? bestAsk - bestBid : 0;
+            if (spreadVal > tick && tick > 0) {
+                // Spread > 1 tick: place behind BBO
+                if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid - tick, label: 'BUY (BBA-1)', color: 'long' });
+                if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk + tick, label: 'SELL (BBA+1)', color: 'short' });
+            } else {
+                // No spread: join queue at BBO
+                if (bestBid > 0) lines.push({ id: 'sg-buy', price: bestBid, label: 'BUY (BBA)', color: 'long' });
+                if (bestAsk > 0) lines.push({ id: 'sg-sell', price: bestAsk, label: 'SELL (BBA)', color: 'short' });
+            }
         } else if (spacingMode === 'taker') {
             if (bestAsk > 0) lines.push({ id: 'sg-buy', price: bestAsk, label: 'BUY FOK', color: 'long' });
             if (bestBid > 0) lines.push({ id: 'sg-sell', price: bestBid, label: 'SELL FOK', color: 'short' });

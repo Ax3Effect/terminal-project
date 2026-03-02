@@ -79,4 +79,5 @@ export interface ExchangeCredential {
   exchange_slug: string;
   label: string | null;
   api_key_hint: string | null;
+  wallet_address?: string | null;
 }
