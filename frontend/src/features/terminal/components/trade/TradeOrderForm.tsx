@@ -201,7 +201,6 @@ const TradeOrderForm = ({
     const [autoMid, setAutoMid] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
-    const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
     useEffect(() => {
         if (!exchangeTradeConfig.supports_reduce_only && reduceOnly) {
@@ -480,7 +479,6 @@ const TradeOrderForm = ({
 
         setIsSubmitting(true);
         setSubmitError(null);
-        setSubmitSuccess(null);
 
         try {
             let strategyType: string;
@@ -556,7 +554,6 @@ const TradeOrderForm = ({
                 return;
             }
 
-            setSubmitSuccess(`${strategyType.toUpperCase()} order started`);
             showTerminalSuccess(
                 buildTerminalToastTitle('PRO strategy started', activeExchange?.name),
                 formatStrategyToastDescription({
@@ -578,7 +575,6 @@ const TradeOrderForm = ({
 
     const handleSubmitOrder = async (side: 'buy' | 'sell') => {
         setSubmitError(null);
-        setSubmitSuccess(null);
 
         if (!selectedCredentialId) {
             setSubmitError('Connect an API key to place orders.');
@@ -839,29 +835,22 @@ const TradeOrderForm = ({
                     reduceOnly: exchangeTradeConfig.supports_reduce_only ? reduceOnly : false,
                 });
                 const toastDescription = entryDescription || market;
-                const baseSuccess = entryDescription
-                    ? `Order submitted: ${entryDescription}.`
-                    : 'Order submitted.';
                 if (tpSlEnabled && exchangeTradeConfig.tp_sl_mode === 'inline') {
-                    setSubmitSuccess(`${baseSuccess} TP/SL submitted.`);
                     showTerminalSuccess(
                         buildTerminalToastTitle('Order submitted', activeExchange?.name),
                         `${toastDescription}. TP/SL submitted.`,
                     );
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length === 0) {
-                    setSubmitSuccess(`${baseSuccess} TP/SL orders submitted.`);
                     showTerminalSuccess(
                         buildTerminalToastTitle('Order submitted', activeExchange?.name),
                         `${toastDescription}. TP/SL orders submitted.`,
                     );
                 } else if (tpSlEnabled && bracketPlacedCount > 0 && bracketErrors.length > 0) {
-                    setSubmitSuccess(`${baseSuccess} TP/SL partially submitted.`);
                     showTerminalSuccess(
                         buildTerminalToastTitle('Order submitted', activeExchange?.name),
                         `${toastDescription}. TP/SL partially submitted.`,
                     );
                 } else {
-                    setSubmitSuccess(baseSuccess);
                     showTerminalSuccess(
                         buildTerminalToastTitle('Order submitted', activeExchange?.name),
                         toastDescription,
@@ -1940,12 +1929,6 @@ const TradeOrderForm = ({
                                 <span className="text-2xs text-short font-medium">{submitError}</span>
                             </div>
                         )}
-                        {submitSuccess && (
-                            <div className="flex items-center gap-2 px-3 py-2 bg-long/10 border border-long/30 rounded-xl animate-in fade-in duration-200">
-                                <span className="text-2xs text-long font-medium">{submitSuccess}</span>
-                            </div>
-                        )}
-
                         {/* Summary Stats */}
                         <div className={`bg-secondary rounded-xl p-3 space-y-2 border transition-colors ${isOverBalance && orderValue > 0 ? 'border-short/50' : 'border-border'}`}>
                             <div className="flex justify-between text-2xs">
