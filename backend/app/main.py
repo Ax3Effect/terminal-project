@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.db import engine
 from app.core.logging_setup import configure_logging, pop_request_id, push_request_id
 from app.exchanges.catalog import SUPPORTED_EXCHANGES
+from app.exchanges.service import close_cached_connectors
 from app.models import BotRun, BotStatus, Exchange
 from app.observability import (
     API_EXCEPTIONS_TOTAL,
@@ -166,3 +167,4 @@ async def startup_event() -> None:
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     await terminal_trading_stream.stop()
+    await close_cached_connectors()

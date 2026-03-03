@@ -12,6 +12,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from pydantic import BaseModel
 
 from app.core.logging_setup import configure_logging, pop_request_id, push_request_id
+from app.exchanges.service import close_cached_connectors
 from app.exchanges.types import OrderRequest
 from app.observability import (
     API_EXCEPTIONS_TOTAL,
@@ -131,6 +132,7 @@ async def _shutdown_streaming() -> None:
     await trading_snapshot_poller.stop()
     await trading_account_streamer.stop()
     await trading_stream_client.stop()
+    await close_cached_connectors()
 
 
 class CancelOrderPayload(BaseModel):

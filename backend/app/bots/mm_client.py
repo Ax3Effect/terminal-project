@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import httpx
+import logging
+import time
 
 from app.core.config import settings
+from app.core.logging_setup import get_request_id
+
+logger = logging.getLogger(__name__)
 
 
 class MmBotError(RuntimeError):
@@ -19,10 +24,14 @@ class MmBotError(RuntimeError):
 
 
 def _auth_headers() -> dict[str, str]:
+    headers: dict[str, str] = {}
     token = settings.MM_BOT_TOKEN
-    if not token:
-        return {}
-    return {"Authorization": f"Bearer {token}"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request_id = get_request_id()
+    if request_id:
+        headers["x-request-id"] = request_id
+    return headers
 
 
 async def _request(method: str, path: str, *, json: dict | None = None) -> dict:
@@ -32,13 +41,24 @@ async def _request(method: str, path: str, *, json: dict | None = None) -> dict:
         timeout_seconds = 30.0
     elif "/orders" in path or "/trades" in path:
         timeout_seconds = 20.0
+    started_at = time.perf_counter()
+    status_code: int | None = None
+    outcome = "error"
+    error_type: str | None = None
     try:
         async with httpx.AsyncClient(base_url=base_url, timeout=timeout_seconds) as client:
             response = await client.request(method, path, headers=_auth_headers(), json=json)
+            status_code = response.status_code
             response.raise_for_status()
+            outcome = "success"
     except httpx.TimeoutException as exc:
+        outcome = "timeout"
+        error_type = exc.__class__.__name__.lower()
         raise MmBotError("MM bot timeout") from exc
     except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        outcome = "client_error" if exc.response.status_code < 500 else "error"
+        error_type = exc.__class__.__name__.lower()
         detail = None
         try:
             detail = exc.response.text
@@ -50,7 +70,24 @@ async def _request(method: str, path: str, *, json: dict | None = None) -> dict:
             detail=detail,
         ) from exc
     except httpx.RequestError as exc:
+        error_type = exc.__class__.__name__.lower()
         raise MmBotError("MM bot unavailable") from exc
+    finally:
+        logger.log(
+            logging.ERROR if outcome in {"error", "timeout"} else logging.INFO,
+            "mm_bot.request",
+            extra={
+                "event_name": "mm_bot_request",
+                "method": method,
+                "path": path,
+                "base_url": base_url,
+                "timeout_seconds": timeout_seconds,
+                "status_code": status_code,
+                "outcome": outcome,
+                "duration_ms": round((time.perf_counter() - started_at) * 1000, 3),
+                "error_type": error_type,
+            },
+        )
 
     if not response.content:
         return {}

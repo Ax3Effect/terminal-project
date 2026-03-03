@@ -5,6 +5,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import logging
+import time
 from typing import Any, Literal
 
 from app.core.config import settings
@@ -1064,174 +1065,240 @@ class ExtendedExchangeConnector(ExchangeConnector):
                 order.price,
             )
 
-        order_price: Decimal
-        if order.order_type == OrderType.MARKET:
-            # Extended requires IOC for market orders.
-            time_in_force = TimeInForce.IOC
-            order_price = Decimal("0")
-        else:
-            if order.price is None:
-                raise ValueError("Order price is required.")
-            time_in_force = order.time_in_force
-            order_price = Decimal(order.price)
-
-        if time_in_force == TimeInForce.FOK:
-            raise ValueError("FOK is not supported on Extended.")
-
-        time_in_force_map = {
-            TimeInForce.GTC: X10TimeInForce.GTT,
-            TimeInForce.IOC: X10TimeInForce.IOC,
-        }
-        x10_time_in_force = time_in_force_map.get(time_in_force, X10TimeInForce.GTT)
-
-        side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
-        post_only = order.post_only or order.order_type == OrderType.POST_ONLY
-        external_id = order.client_order_id
-        tp_sl_type = self._resolve_tpsl_type(order)
-        take_profit = self._build_tpsl_trigger(order.take_profit)
-        stop_loss = self._build_tpsl_trigger(order.stop_loss)
-        normalized_size = Decimal(order.size)
-        market_info: Market | None = None
         try:
-            # Use O(1) dict lookup from pre-built cache. Falls back to
-            # _load_markets() only on cold start (cache empty). Avoids a
-            # REST call + linear scan on every order in the hot path.
-            market_info = self._market_info_by_symbol.get(order.market)
-            if market_info is None:
-                markets = await self._load_markets()
+            started_at = time.perf_counter()
+            phase_timings: dict[str, float | int] = {}
+            outcome = "error"
+            reason: str | None = None
+            error_type: str | None = None
+
+            order_price: Decimal
+            if order.order_type == OrderType.MARKET:
+                time_in_force = TimeInForce.IOC
+                order_price = Decimal("0")
+            else:
+                if order.price is None:
+                    raise ValueError("Order price is required.")
+                time_in_force = order.time_in_force
+                order_price = Decimal(order.price)
+
+            if time_in_force == TimeInForce.FOK:
+                raise ValueError("FOK is not supported on Extended.")
+
+            time_in_force_map = {
+                TimeInForce.GTC: X10TimeInForce.GTT,
+                TimeInForce.IOC: X10TimeInForce.IOC,
+            }
+            x10_time_in_force = time_in_force_map.get(time_in_force, X10TimeInForce.GTT)
+
+            side = X10OrderSide.BUY if order.side == OrderSide.BUY else X10OrderSide.SELL
+            post_only = order.post_only or order.order_type == OrderType.POST_ONLY
+            external_id = order.client_order_id
+            tp_sl_type = self._resolve_tpsl_type(order)
+            take_profit = self._build_tpsl_trigger(order.take_profit)
+            stop_loss = self._build_tpsl_trigger(order.stop_loss)
+            normalized_size = Decimal(order.size)
+            market_info: Market | None = None
+
+            market_lookup_started_at = time.perf_counter()
+            try:
                 market_info = self._market_info_by_symbol.get(order.market)
                 if market_info is None:
-                    # Defensive fallback for mocked/custom _load_markets()
-                    # implementations that return markets but don't populate
-                    # the symbol map cache.
-                    market_info = next(
-                        (item for item in markets if item.symbol == order.market),
-                        None,
-                    )
-                    if market_info is not None:
-                        self._market_info_by_symbol[order.market] = market_info
-            if market_info:
-                min_size = market_info.min_order_size
-                step = market_info.order_size_step or market_info.lot_size
-                precision = market_info.asset_precision
-
-                if min_size is None or step is None or precision is None:
-                    raw = market_info.raw or {}
-                    trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
-                    if min_size is None:
-                        min_size = self._as_decimal(
-                            trading.get("min_order_size") or trading.get("minOrderSize")
+                    markets = await self._load_markets()
+                    market_info = self._market_info_by_symbol.get(order.market)
+                    if market_info is None:
+                        market_info = next(
+                            (item for item in markets if item.symbol == order.market),
+                            None,
                         )
-                    if step is None:
-                        step = self._as_decimal(
-                            trading.get("min_order_size_change")
-                            or trading.get("minOrderSizeChange")
-                        )
-                    if precision is None:
-                        precision_val = raw.get("asset_precision", raw.get("assetPrecision"))
-                        precision = int(precision_val) if precision_val is not None else None
-                normalized_size = self._apply_size_rules(
-                    size=Decimal(order.size),
-                    min_size=min_size,
-                    step=step,
-                    precision=precision,
-                )
-        except ValueError:
-            raise
-        except Exception:
-            if settings.MM_BOT_DEBUG:
-                logger.exception("x10.place_order size normalization failed")
-        tick_size = market_info.tick_size if market_info else None
-        if order.order_type != OrderType.MARKET:
-            order_price = self._apply_price_rules(
-                price=order_price,
-                tick_size=tick_size,
-                side=order.side,
-            )
-        try:
-            amount = normalized_size
-            if order.order_type == OrderType.MARKET:
-                placed_order = None
-                last_error: Exception | None = None
-                for slippage_bps in self.MARKET_IOC_SLIPPAGE_BPS_LADDER:
-                    order_price = await self._resolve_market_ioc_price(
-                        order=order,
-                        slippage_bps=slippage_bps,
-                        tick_size=tick_size,
-                    )
-                    try:
-                        placed_order = await self._client.place_order(
-                            market_name=order.market,
-                            amount_of_synthetic=amount,
-                            price=order_price,
-                            side=side,
-                            post_only=False,
-                            reduce_only=order.reduce_only,
-                            external_id=external_id,
-                            time_in_force=x10_time_in_force,
-                            tp_sl_type=tp_sl_type,
-                            take_profit=take_profit,
-                            stop_loss=stop_loss,
-                        )
-                        break
-                    except Exception as exc:
-                        last_error = exc
-                        if (
-                            not self._is_retryable_market_reject(exc)
-                            or slippage_bps == self.MARKET_IOC_SLIPPAGE_BPS_LADDER[-1]
-                        ):
-                            raise
-                        if settings.MM_BOT_DEBUG:
-                            logger.warning(
-                                "x10.market_ioc retry market=%s side=%s slippage_bps=%s reason=%s",
-                                order.market,
-                                order.side,
-                                slippage_bps,
-                                exc,
+                        if market_info is not None:
+                            self._market_info_by_symbol[order.market] = market_info
+                if market_info:
+                    min_size = market_info.min_order_size
+                    step = market_info.order_size_step or market_info.lot_size
+                    precision = market_info.asset_precision
+                    if min_size is None or step is None or precision is None:
+                        raw = market_info.raw or {}
+                        trading = raw.get("trading_config") or raw.get("tradingConfig") or {}
+                        if min_size is None:
+                            min_size = self._as_decimal(
+                                trading.get("min_order_size") or trading.get("minOrderSize")
                             )
-                if placed_order is None:
-                    if last_error is not None:
-                        raise last_error
-                    raise ExchangeError("Extended market order placement failed.")
-            else:
-                price = Decimal(order_price)
-                placed_order = await self._client.place_order(
-                    market_name=order.market,
-                    amount_of_synthetic=amount,
-                    price=price,
-                    side=side,
-                    post_only=post_only,
-                    reduce_only=order.reduce_only,
-                    time_in_force=x10_time_in_force,
-                    external_id=external_id,
-                    tp_sl_type=tp_sl_type,
-                    take_profit=take_profit,
-                    stop_loss=stop_loss,
+                        if step is None:
+                            step = self._as_decimal(
+                                trading.get("min_order_size_change")
+                                or trading.get("minOrderSizeChange")
+                            )
+                        if precision is None:
+                            precision_val = raw.get(
+                                "asset_precision", raw.get("assetPrecision")
+                            )
+                            precision = (
+                                int(precision_val) if precision_val is not None else None
+                            )
+                    normalized_size = self._apply_size_rules(
+                        size=Decimal(order.size),
+                        min_size=min_size,
+                        step=step,
+                        precision=precision,
+                    )
+            except ValueError:
+                reason = "validation_error"
+                error_type = "valueerror"
+                raise
+            except Exception:
+                reason = "size_normalization_error"
+                error_type = "exception"
+                if settings.MM_BOT_DEBUG:
+                    logger.exception("x10.place_order size normalization failed")
+            finally:
+                phase_timings["market_lookup_ms"] = round(
+                    (time.perf_counter() - market_lookup_started_at) * 1000, 3
                 )
-        except Exception:
-            if settings.MM_BOT_DEBUG:
-                logger.exception(
-                    "x10.place_order failed market=%s side=%s type=%s",
-                    order.market,
-                    order.side,
-                    order.order_type,
+
+            tick_size = market_info.tick_size if market_info else None
+            price_rules_started_at = time.perf_counter()
+            try:
+                if order.order_type != OrderType.MARKET:
+                    order_price = self._apply_price_rules(
+                        price=order_price,
+                        tick_size=tick_size,
+                        side=order.side,
+                    )
+            except ValueError:
+                reason = "validation_error"
+                error_type = "valueerror"
+                raise
+            finally:
+                phase_timings["price_rules_ms"] = round(
+                    (time.perf_counter() - price_rules_started_at) * 1000, 3
                 )
-            raise
-        placed_data = placed_order.data if hasattr(placed_order, "data") else None
-        if placed_data is None:
-            raise ExchangeError("Extended order placement returned no data.")
-        return Order(
-            id=str(placed_data.id),
-            client_order_id=external_id,
-            market=order.market,
-            side=order.side,
-            order_type=order.order_type,
-            status=OrderStatus.SUBMITTED,
-            price=order_price,
-            size=normalized_size,
-            time_in_force=time_in_force,
-            raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
-        )
+
+            amount = normalized_size
+            exchange_submit_started_at = time.perf_counter()
+            try:
+                if order.order_type == OrderType.MARKET:
+                    placed_order = None
+                    last_error: Exception | None = None
+                    retry_count = 0
+                    price_discovery_ms = 0.0
+                    for slippage_bps in self.MARKET_IOC_SLIPPAGE_BPS_LADDER:
+                        ioc_price_started_at = time.perf_counter()
+                        order_price = await self._resolve_market_ioc_price(
+                            order=order,
+                            slippage_bps=slippage_bps,
+                            tick_size=tick_size,
+                        )
+                        price_discovery_ms += (
+                            time.perf_counter() - ioc_price_started_at
+                        ) * 1000
+                        try:
+                            placed_order = await self._client.place_order(
+                                market_name=order.market,
+                                amount_of_synthetic=amount,
+                                price=order_price,
+                                side=side,
+                                post_only=False,
+                                reduce_only=order.reduce_only,
+                                external_id=external_id,
+                                time_in_force=x10_time_in_force,
+                                tp_sl_type=tp_sl_type,
+                                take_profit=take_profit,
+                                stop_loss=stop_loss,
+                            )
+                            break
+                        except Exception as exc:
+                            retry_count += 1
+                            last_error = exc
+                            if (
+                                not self._is_retryable_market_reject(exc)
+                                or slippage_bps
+                                == self.MARKET_IOC_SLIPPAGE_BPS_LADDER[-1]
+                            ):
+                                raise
+                            if settings.MM_BOT_DEBUG:
+                                logger.warning(
+                                    "x10.market_ioc retry market=%s side=%s slippage_bps=%s reason=%s",
+                                    order.market,
+                                    order.side,
+                                    slippage_bps,
+                                    exc,
+                                )
+                    phase_timings["market_ioc_price_ms"] = round(price_discovery_ms, 3)
+                    phase_timings["retry_count"] = retry_count
+                    if placed_order is None:
+                        if last_error is not None:
+                            raise last_error
+                        raise ExchangeError("Extended market order placement failed.")
+                else:
+                    placed_order = await self._client.place_order(
+                        market_name=order.market,
+                        amount_of_synthetic=amount,
+                        price=Decimal(order_price),
+                        side=side,
+                        post_only=post_only,
+                        reduce_only=order.reduce_only,
+                        time_in_force=x10_time_in_force,
+                        external_id=external_id,
+                        tp_sl_type=tp_sl_type,
+                        take_profit=take_profit,
+                        stop_loss=stop_loss,
+                    )
+                    phase_timings["retry_count"] = 0
+            except Exception:
+                reason = "exchange_submit_error"
+                error_type = "exception"
+                if settings.MM_BOT_DEBUG:
+                    logger.exception(
+                        "x10.place_order failed market=%s side=%s type=%s",
+                        order.market,
+                        order.side,
+                        order.order_type,
+                    )
+                raise
+            finally:
+                phase_timings["exchange_submit_ms"] = round(
+                    (time.perf_counter() - exchange_submit_started_at) * 1000, 3
+                )
+
+            placed_data = placed_order.data if hasattr(placed_order, "data") else None
+            if placed_data is None:
+                reason = "missing_order_data"
+                raise ExchangeError("Extended order placement returned no data.")
+
+            outcome = "success"
+            reason = "ok"
+            return Order(
+                id=str(placed_data.id),
+                client_order_id=external_id,
+                market=order.market,
+                side=order.side,
+                order_type=order.order_type,
+                status=OrderStatus.SUBMITTED,
+                price=order_price,
+                size=normalized_size,
+                time_in_force=time_in_force,
+                raw=placed_order.model_dump() if hasattr(placed_order, "model_dump") else {},
+            )
+        finally:
+            logger.log(
+                logging.ERROR if outcome == "error" else logging.INFO,
+                "exchange.place_order",
+                extra={
+                    "event_name": "exchange_place_order",
+                    "exchange_slug": self.name,
+                    "market": order.market,
+                    "side": order.side,
+                    "order_type": order.order_type,
+                    "reduce_only": order.reduce_only,
+                    "post_only": order.post_only,
+                    "outcome": outcome,
+                    "reason": reason,
+                    "error_type": error_type,
+                    "duration_ms": round((time.perf_counter() - started_at) * 1000, 3),
+                    **phase_timings,
+                },
+            )
 
     async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         if self._client is None:

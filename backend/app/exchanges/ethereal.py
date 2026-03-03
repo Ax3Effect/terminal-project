@@ -4,6 +4,8 @@ import asyncio
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
+import logging
+import time
 from typing import Any, Literal
 import re
 
@@ -18,7 +20,6 @@ from app.exchanges.exceptions import (
     NetworkError,
     OrderRejected,
 )
-import logging
 
 import socketio
 
@@ -1001,106 +1002,192 @@ class EtherealExchangeConnector(ExchangeConnector):
             raise RuntimeError("Connector not connected.")
         if order.size is None:
             raise ValueError("Order size is required.")
-        self.assert_signing_ready()
-        product = await self._resolve_product(order.market)
-        size = self._as_decimal(order.size) or Decimal("0")
-        size = self._apply_size_rules(
-            size=size,
-            min_size=self._as_decimal(product.min_quantity),
-            step=self._as_decimal(product.lot_size),
-        )
-        order_type = "MARKET" if order.order_type == OrderType.MARKET else "LIMIT"
-        post_only = bool(order.post_only or order.order_type == OrderType.POST_ONLY)
-        price_value: Decimal | None = None
-        stop_price_value: Decimal | None = None
-        stop_type_value: int | None = None
-        time_in_force: str | None = None
+        started_at = time.perf_counter()
+        phase_timings: dict[str, float] = {}
+        outcome = "error"
+        reason: str | None = None
+        error_type: str | None = None
+        try:
+            self.assert_signing_ready()
 
-        if order.stop_price is not None or order.stop_type is not None:
-            if order.stop_price is None or order.stop_type is None:
-                raise ValueError(
-                    "Both stop_price and stop_type are required for Ethereal stop orders."
-                )
-            stop_price_value = self._as_decimal(order.stop_price) or Decimal("0")
-            stop_price_value = self._apply_price_rules(
-                price=stop_price_value,
-                tick_size=self._as_decimal(product.tick_size),
-                min_price=self._as_decimal(product.min_price),
-                max_price=self._as_decimal(product.max_price),
+            product_lookup_started_at = time.perf_counter()
+            product = await self._resolve_product(order.market)
+            phase_timings["product_lookup_ms"] = round(
+                (time.perf_counter() - product_lookup_started_at) * 1000, 3
             )
-            stop_type_value = int(order.stop_type.value)
-        elif order.take_profit is not None or order.stop_loss is not None:
-            if order.take_profit is not None and order.stop_loss is not None:
-                raise ValueError(
-                    "Ethereal supports one stop trigger per order; submit TP and SL as separate orders."
-                )
-            trigger = order.take_profit or order.stop_loss
-            if trigger is not None:
-                stop_price_value = self._as_decimal(trigger.trigger_price) or Decimal("0")
+
+            size_rules_started_at = time.perf_counter()
+            size = self._as_decimal(order.size) or Decimal("0")
+            size = self._apply_size_rules(
+                size=size,
+                min_size=self._as_decimal(product.min_quantity),
+                step=self._as_decimal(product.lot_size),
+            )
+            phase_timings["size_rules_ms"] = round(
+                (time.perf_counter() - size_rules_started_at) * 1000, 3
+            )
+
+            order_type = "MARKET" if order.order_type == OrderType.MARKET else "LIMIT"
+            post_only = bool(order.post_only or order.order_type == OrderType.POST_ONLY)
+            price_value: Decimal | None = None
+            stop_price_value: Decimal | None = None
+            stop_type_value: int | None = None
+            time_in_force: str | None = None
+
+            stop_rules_started_at = time.perf_counter()
+            if order.stop_price is not None or order.stop_type is not None:
+                if order.stop_price is None or order.stop_type is None:
+                    raise ValueError(
+                        "Both stop_price and stop_type are required for Ethereal stop orders."
+                    )
+                stop_price_value = self._as_decimal(order.stop_price) or Decimal("0")
                 stop_price_value = self._apply_price_rules(
                     price=stop_price_value,
                     tick_size=self._as_decimal(product.tick_size),
                     min_price=self._as_decimal(product.min_price),
                     max_price=self._as_decimal(product.max_price),
                 )
-                stop_type_value = (
-                    int(StopType.TAKE_PROFIT.value)
-                    if order.take_profit is not None
-                    else int(StopType.STOP_LOSS.value)
-                )
+                stop_type_value = int(order.stop_type.value)
+            elif order.take_profit is not None or order.stop_loss is not None:
+                if order.take_profit is not None and order.stop_loss is not None:
+                    raise ValueError(
+                        "Ethereal supports one stop trigger per order; submit TP and SL as separate orders."
+                    )
+                trigger = order.take_profit or order.stop_loss
+                if trigger is not None:
+                    stop_price_value = self._as_decimal(trigger.trigger_price) or Decimal(
+                        "0"
+                    )
+                    stop_price_value = self._apply_price_rules(
+                        price=stop_price_value,
+                        tick_size=self._as_decimal(product.tick_size),
+                        min_price=self._as_decimal(product.min_price),
+                        max_price=self._as_decimal(product.max_price),
+                    )
+                    stop_type_value = (
+                        int(StopType.TAKE_PROFIT.value)
+                        if order.take_profit is not None
+                        else int(StopType.STOP_LOSS.value)
+                    )
+            phase_timings["stop_rules_ms"] = round(
+                (time.perf_counter() - stop_rules_started_at) * 1000, 3
+            )
 
-        if order_type == "LIMIT":
-            if order.price is None:
-                raise ValueError("Order price is required.")
-            price_value = self._as_decimal(order.price) or Decimal("0")
-            price_value = self._apply_price_rules(
-                price=price_value,
-                tick_size=self._as_decimal(product.tick_size),
-                min_price=self._as_decimal(product.min_price),
-                max_price=self._as_decimal(product.max_price),
+            price_rules_started_at = time.perf_counter()
+            if order_type == "LIMIT":
+                if order.price is None:
+                    raise ValueError("Order price is required.")
+                price_value = self._as_decimal(order.price) or Decimal("0")
+                price_value = self._apply_price_rules(
+                    price=price_value,
+                    tick_size=self._as_decimal(product.tick_size),
+                    min_price=self._as_decimal(product.min_price),
+                    max_price=self._as_decimal(product.max_price),
+                )
+                time_in_force = self._map_time_in_force_value(order.time_in_force)
+            phase_timings["price_rules_ms"] = round(
+                (time.perf_counter() - price_rules_started_at) * 1000, 3
             )
-            time_in_force = self._map_time_in_force_value(order.time_in_force)
-        sender = self._resolve_signer()
-        subaccount_id, subaccount_name = await self._resolve_subaccount()
-        _ = subaccount_id
-        try:
-            order_payload = await self._client.prepare_order(
-                sender=sender,
-                subaccount=subaccount_name,
-                onchain_id=product.onchain_id,
-                quantity=size,
-                price=price_value,
-                side=0 if order.side == OrderSide.BUY else 1,
-                order_type=order_type,
+
+            signer_started_at = time.perf_counter()
+            sender = self._resolve_signer()
+            phase_timings["signer_resolve_ms"] = round(
+                (time.perf_counter() - signer_started_at) * 1000, 3
+            )
+
+            subaccount_started_at = time.perf_counter()
+            subaccount_id, subaccount_name = await self._resolve_subaccount()
+            _ = subaccount_id
+            phase_timings["subaccount_resolve_ms"] = round(
+                (time.perf_counter() - subaccount_started_at) * 1000, 3
+            )
+
+            prepare_started_at = time.perf_counter()
+            try:
+                order_payload = await self._client.prepare_order(
+                    sender=sender,
+                    subaccount=subaccount_name,
+                    onchain_id=product.onchain_id,
+                    quantity=size,
+                    price=price_value,
+                    side=0 if order.side == OrderSide.BUY else 1,
+                    order_type=order_type,
+                    client_order_id=order.client_order_id,
+                    time_in_force=time_in_force,
+                    post_only=post_only if order_type == "LIMIT" else False,
+                    reduce_only=order.reduce_only,
+                    stop_price=stop_price_value,
+                    stop_type=stop_type_value,
+                    include_signature=True,
+                )
+            except ValueError:
+                reason = "validation_error"
+                error_type = "valueerror"
+                raise
+            phase_timings["prepare_order_ms"] = round(
+                (time.perf_counter() - prepare_started_at) * 1000, 3
+            )
+
+            submit_started_at = time.perf_counter()
+            try:
+                created = await self._client.submit_order(order_payload)
+            except httpx.HTTPStatusError as exc:
+                reason = "exchange_http_error"
+                error_type = exc.__class__.__name__.lower()
+                raise self._map_http_error(exc, context="place order") from exc
+            except httpx.RequestError as exc:
+                reason = "network_error"
+                error_type = exc.__class__.__name__.lower()
+                raise NetworkError(f"Ethereal order network error: {exc}") from exc
+            phase_timings["submit_order_ms"] = round(
+                (time.perf_counter() - submit_started_at) * 1000, 3
+            )
+
+            result_value = getattr(created.result, "value", str(created.result))
+            if result_value != "Ok":
+                reason = "order_rejected"
+                error_type = "orderrejected"
+                raise OrderRejected(f"Ethereal order rejected: {result_value}")
+
+            outcome = "success"
+            reason = "ok"
+            return Order(
+                id=str(created.id),
                 client_order_id=order.client_order_id,
-                time_in_force=time_in_force,
-                post_only=post_only if order_type == "LIMIT" else False,
-                reduce_only=order.reduce_only,
-                stop_price=stop_price_value,
-                stop_type=stop_type_value,
-                include_signature=True,
+                market=order.market,
+                side=order.side,
+                order_type=order.order_type,
+                status=OrderStatus.SUBMITTED,
+                price=price_value if order_type == "LIMIT" else None,
+                size=size,
+                filled_size=self._as_decimal(created.filled),
+                time_in_force=order.time_in_force,
+                raw=created.model_dump(),
             )
-            created = await self._client.submit_order(order_payload)
-        except httpx.HTTPStatusError as exc:
-            raise self._map_http_error(exc, context="place order") from exc
-        except httpx.RequestError as exc:
-            raise NetworkError(f"Ethereal order network error: {exc}") from exc
-        result_value = getattr(created.result, "value", str(created.result))
-        if result_value != "Ok":
-            raise OrderRejected(f"Ethereal order rejected: {result_value}")
-        return Order(
-            id=str(created.id),
-            client_order_id=order.client_order_id,
-            market=order.market,
-            side=order.side,
-            order_type=order.order_type,
-            status=OrderStatus.SUBMITTED,
-            price=price_value if order_type == "LIMIT" else None,
-            size=size,
-            filled_size=self._as_decimal(created.filled),
-            time_in_force=order.time_in_force,
-            raw=created.model_dump(),
-        )
+        except ValueError:
+            if reason is None:
+                reason = "validation_error"
+                error_type = "valueerror"
+            raise
+        finally:
+            logger.log(
+                logging.ERROR if outcome == "error" else logging.INFO,
+                "exchange.place_order",
+                extra={
+                    "event_name": "exchange_place_order",
+                    "exchange_slug": self.name,
+                    "market": order.market,
+                    "side": order.side,
+                    "order_type": order.order_type,
+                    "reduce_only": order.reduce_only,
+                    "post_only": order.post_only,
+                    "outcome": outcome,
+                    "reason": reason,
+                    "error_type": error_type,
+                    "duration_ms": round((time.perf_counter() - started_at) * 1000, 3),
+                    **phase_timings,
+                },
+            )
 
     async def cancel_order(self, order_id: str, *, market: str | None = None) -> None:
         if self._client is None:

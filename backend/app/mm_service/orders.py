@@ -460,96 +460,165 @@ async def get_order_history(
 async def place_order(credential_id: uuid.UUID, order: OrderRequest) -> dict[str, Any]:
     operation = "place_order"
     started_at = time.perf_counter()
-    if settings.MM_BOT_DEBUG:
-        logger.debug(
-            "mm.place_order credential=%s market=%s side=%s type=%s size=%s price=%s",
-            credential_id,
-            order.market,
-            order.side,
-            order.order_type,
-            order.size,
-            order.price,
-        )
-    with Session(engine) as session:
-        credential = session.get(ExchangeCredential, credential_id)
-        if not credential:
-            return _order_failure(
-                operation=operation,
-                started_at=started_at,
-                exchange_slug=None,
-                reason="credential_not_found",
-                payload={"ok": False, "reason": "credential_not_found"},
-            )
-        exchange = session.get(Exchange, credential.exchange_id)
-        if not exchange:
-            return _order_failure(
-                operation=operation,
-                started_at=started_at,
-                exchange_slug=None,
-                reason="exchange_not_found",
-                payload={"ok": False, "reason": "exchange_not_found"},
-            )
-
-    service = ExchangeService()
+    phase_timings: dict[str, float] = {}
+    outcome = "error"
+    reason: str | None = None
+    error_type: str | None = None
+    exchange_slug: str | None = None
+    placed_order_id: str | None = None
     try:
-        async with service.connector_for_credential(exchange.slug, credential) as connector:
-            placed = await connector.place_order(order)
-    except AuthenticationError as exc:
-        # Surface this in local dev logs even if clients only show "invalid_credentials".
-        logger.warning(
-            "mm.place_order auth error credential=%s exchange=%s: %s",
-            credential_id,
-            exchange.slug,
-            exc,
+        if settings.MM_BOT_DEBUG:
+            logger.debug(
+                "mm.place_order credential=%s market=%s side=%s type=%s size=%s price=%s",
+                credential_id,
+                order.market,
+                order.side,
+                order.order_type,
+                order.size,
+                order.price,
+            )
+        db_lookup_started_at = time.perf_counter()
+        with Session(engine) as session:
+            credential = session.get(ExchangeCredential, credential_id)
+            if not credential:
+                reason = "credential_not_found"
+                return _order_failure(
+                    operation=operation,
+                    started_at=started_at,
+                    exchange_slug=None,
+                    reason="credential_not_found",
+                    payload={"ok": False, "reason": "credential_not_found"},
+                )
+            exchange = session.get(Exchange, credential.exchange_id)
+            if not exchange:
+                reason = "exchange_not_found"
+                return _order_failure(
+                    operation=operation,
+                    started_at=started_at,
+                    exchange_slug=None,
+                    reason="exchange_not_found",
+                    payload={"ok": False, "reason": "exchange_not_found"},
+                )
+        phase_timings["db_lookup_ms"] = round(
+            (time.perf_counter() - db_lookup_started_at) * 1000, 3
         )
-        return _order_failure(
-            operation=operation,
-            started_at=started_at,
-            exchange_slug=exchange.slug,
-            reason="invalid_credentials",
-            payload=_auth_error_payload(exc),
-        )
-    except RateLimitError:
-        return _order_failure(
-            operation=operation,
-            started_at=started_at,
-            exchange_slug=exchange.slug,
-            reason="rate_limited",
-            payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
-        )
-    except (ExchangeError, NotImplementedError, ValueError) as exc:
-        return _order_failure(
-            operation=operation,
-            started_at=started_at,
-            exchange_slug=exchange.slug,
-            reason="exchange_error",
-            payload={"ok": False, "reason": str(exc) or "exchange_error"},
-        )
-    except Exception as exc:  # pragma: no cover - runtime guard
-        return _order_failure(
-            operation=operation,
-            started_at=started_at,
-            exchange_slug=exchange.slug,
-            reason="unknown_error",
-            payload={"ok": False, "reason": str(exc) or "unknown_error"},
-        )
+        exchange_slug = exchange.slug
 
-    response = {
-        "ok": True,
-        "exchange_slug": exchange.slug,
-        "order": _serialize(placed),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    await _history_cache_invalidate_credential(credential_id)
-    await trading_stream_client.emit_order_upsert(
-        str(credential_id), _serialize(placed)
-    )
-    return _order_success(
-        operation=operation,
-        started_at=started_at,
-        exchange_slug=exchange.slug,
-        payload=response,
-    )
+        service = ExchangeService()
+        try:
+            connector_acquire_started_at = time.perf_counter()
+            async with service.connector_for_credential(exchange.slug, credential) as connector:
+                phase_timings["connector_acquire_ms"] = round(
+                    (time.perf_counter() - connector_acquire_started_at) * 1000, 3
+                )
+                exchange_place_started_at = time.perf_counter()
+                placed = await connector.place_order(order)
+                phase_timings["exchange_place_ms"] = round(
+                    (time.perf_counter() - exchange_place_started_at) * 1000, 3
+                )
+        except AuthenticationError as exc:
+            # Surface this in local dev logs even if clients only show "invalid_credentials".
+            logger.warning(
+                "mm.place_order auth error credential=%s exchange=%s: %s",
+                credential_id,
+                exchange.slug,
+                exc,
+            )
+            outcome = "client_error"
+            reason = "invalid_credentials"
+            error_type = exc.__class__.__name__.lower()
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=exchange.slug,
+                reason="invalid_credentials",
+                payload=_auth_error_payload(exc),
+            )
+        except RateLimitError:
+            outcome = "client_error"
+            reason = "rate_limited"
+            error_type = "ratelimiterror"
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=exchange.slug,
+                reason="rate_limited",
+                payload={"ok": False, "reason": "rate_limited", "retry_after_seconds": 30},
+            )
+        except (ExchangeError, NotImplementedError, ValueError) as exc:
+            outcome = "client_error"
+            reason = "exchange_error"
+            error_type = exc.__class__.__name__.lower()
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=exchange.slug,
+                reason="exchange_error",
+                payload={"ok": False, "reason": str(exc) or "exchange_error"},
+            )
+        except Exception as exc:  # pragma: no cover - runtime guard
+            reason = "unknown_error"
+            error_type = exc.__class__.__name__.lower()
+            return _order_failure(
+                operation=operation,
+                started_at=started_at,
+                exchange_slug=exchange.slug,
+                reason="unknown_error",
+                payload={"ok": False, "reason": str(exc) or "unknown_error"},
+            )
+
+        response = {
+            "ok": True,
+            "exchange_slug": exchange.slug,
+            "order": _serialize(placed),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        placed_order_id = str(getattr(placed, "id", "") or "") or None
+        cache_invalidate_started_at = time.perf_counter()
+        await _history_cache_invalidate_credential(credential_id)
+        phase_timings["cache_invalidate_ms"] = round(
+            (time.perf_counter() - cache_invalidate_started_at) * 1000, 3
+        )
+        stream_emit_started_at = time.perf_counter()
+        await trading_stream_client.emit_order_upsert(
+            str(credential_id), _serialize(placed)
+        )
+        phase_timings["stream_emit_ms"] = round(
+            (time.perf_counter() - stream_emit_started_at) * 1000, 3
+        )
+        outcome = "success"
+        reason = "ok"
+        return _order_success(
+            operation=operation,
+            started_at=started_at,
+            exchange_slug=exchange.slug,
+            payload=response,
+        )
+    finally:
+        logger.log(
+            logging.ERROR if outcome == "error" else logging.INFO,
+            "mm.order_submit",
+            extra={
+                "event_name": "order_submit",
+                "operation": operation,
+                "credential_id": credential_id,
+                "exchange_slug": exchange_slug,
+                "market": order.market,
+                "side": order.side,
+                "order_type": order.order_type,
+                "time_in_force": order.time_in_force,
+                "size": order.size,
+                "price": order.price,
+                "reduce_only": order.reduce_only,
+                "post_only": order.post_only,
+                "outcome": outcome,
+                "reason": reason,
+                "error_type": error_type,
+                "order_id": placed_order_id,
+                "duration_ms": round((time.perf_counter() - started_at) * 1000, 3),
+                **phase_timings,
+            },
+        )
 
 
 async def cancel_order(credential_id: uuid.UUID, order_id: str) -> dict[str, Any]:

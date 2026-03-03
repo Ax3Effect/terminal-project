@@ -130,4 +130,5 @@ async def get_account_snapshot(credential_id: uuid.UUID) -> dict[str, Any]:
         "positions": positions_data,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    await service.ensure_credential_warm(exchange.slug, credential)
     return response
