@@ -36,6 +36,10 @@ class TradingStreamBroker:
             if not subscribers:
                 self._subscribers.pop(credential_id, None)
 
+    async def clear_snapshot(self, credential_id: str) -> None:
+        async with self._lock:
+            self._snapshots.pop(credential_id, None)
+
     async def publish(self, credential_id: str, event: dict[str, Any]) -> None:
         payload = self._apply_event(credential_id, event)
         await self._broadcast(credential_id, payload)

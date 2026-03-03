@@ -24,6 +24,7 @@ from app.observability import (
     render_prometheus_metrics,
     resolve_route_template,
 )
+from app.streaming.terminal_trading import terminal_trading_stream
 
 logger = logging.getLogger(__name__)
 configure_logging(service_name="backend")
@@ -160,3 +161,8 @@ async def startup_event() -> None:
             await start_run(str(bot.id))
         except MmBotError as exc:
             logger.warning("MM bot unavailable during startup: %s", exc)
+
+
+@app.on_event("shutdown")
+async def shutdown_event() -> None:
+    await terminal_trading_stream.stop()

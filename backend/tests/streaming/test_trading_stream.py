@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from app.streaming.trading import TradingStreamBroker
 
 
@@ -76,8 +78,42 @@ def test_position_upsert_and_close_update_snapshot() -> None:
     assert snapshot["positions"] == []
 
 
+def test_fill_upsert_advances_seq_without_mutating_snapshot() -> None:
+    broker = TradingStreamBroker()
+    broker._apply_event(
+        "cred-fill",
+        {"type": "snapshot", "orders": [{"id": "order-1"}], "positions": []},
+    )
+
+    payload = broker._apply_event(
+        "cred-fill",
+        {
+            "type": "fill.upsert",
+            "fill": {"id": "fill-1", "order_id": "order-1", "market": "BTC-USD"},
+        },
+    )
+
+    assert payload["type"] == "fill.upsert"
+    assert payload["seq"] == 2
+    snapshot = broker.snapshot_payload("cred-fill")
+    assert snapshot["orders"] == [{"id": "order-1"}]
+    assert snapshot["positions"] == []
+
+
 def test_missing_type_returns_error_without_snapshot() -> None:
     broker = TradingStreamBroker()
     payload = broker._apply_event("cred-5", {})
     assert payload["type"] == "error"
     assert broker.snapshot_payload("cred-5") is None
+
+
+def test_clear_snapshot_removes_cached_state() -> None:
+    broker = TradingStreamBroker()
+    broker._apply_event(
+        "cred-clear",
+        {"type": "snapshot", "orders": [{"id": "order-1"}], "positions": []},
+    )
+
+    asyncio.run(broker.clear_snapshot("cred-clear"))
+
+    assert broker.snapshot_payload("cred-clear") is None

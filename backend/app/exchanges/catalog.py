@@ -380,3 +380,13 @@ def get_exchange_seed(slug: str) -> ExchangeSeed | None:
         if exchange["slug"] == slug:
             return exchange
     return None
+
+
+def uses_live_account_stream(slug: str) -> bool:
+    exchange = get_exchange_seed(slug)
+    if exchange is None:
+        return False
+    return bool(
+        exchange["capabilities"].get("supports_ws_account")
+        and not exchange["data_profile"].get("disable_trading_ws")
+    )

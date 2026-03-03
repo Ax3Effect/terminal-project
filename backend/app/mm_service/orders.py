@@ -158,6 +158,10 @@ async def _history_cache_invalidate_credential(credential_id: uuid.UUID) -> None
             _history_cache.pop(key, None)
 
 
+async def invalidate_history_cache_for_credential(credential_id: uuid.UUID) -> None:
+    await _history_cache_invalidate_credential(credential_id)
+
+
 def _normalize_market(market: str) -> str:
     return market.replace("/", "-").replace("_", "-").replace("-PERP", "").replace(
         "PERP", ""

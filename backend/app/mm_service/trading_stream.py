@@ -89,6 +89,15 @@ class TradingStreamClient:
             }
         )
 
+    async def emit_fill_upsert(self, credential_id: str, fill: dict[str, Any]) -> None:
+        await self.emit(
+            {
+                "type": "fill.upsert",
+                "credential_id": credential_id,
+                "fill": fill,
+            }
+        )
+
     async def emit_position_upsert(
         self, credential_id: str, position: dict[str, Any]
     ) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import jwt
-from jwt import PyJWKClient
+from jwt import PyJWKClient, PyJWKClientError
 
 from app.core.config import settings
 
@@ -29,8 +29,8 @@ def decode_privy_jwt(token: str) -> dict[str, Any]:
     issuer = settings.PRIVY_ISSUER or "privy.io"
     if not settings.PRIVY_AUDIENCE:
         raise PrivyTokenError("PRIVY_AUDIENCE is not configured")
-    signing_key = _get_signing_key(token)
     try:
+        signing_key = _get_signing_key(token)
         return jwt.decode(
             token,
             signing_key,
@@ -38,5 +38,5 @@ def decode_privy_jwt(token: str) -> dict[str, Any]:
             issuer=issuer,
             audience=settings.PRIVY_AUDIENCE,
         )
-    except jwt.PyJWTError as exc:
+    except (jwt.PyJWTError, PyJWKClientError) as exc:
         raise PrivyTokenError("Invalid Privy token") from exc

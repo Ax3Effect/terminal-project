@@ -266,6 +266,9 @@ const getInitialCloseConfirmState = (): CloseConfirmState => ({
     limitPrice: '',
 });
 
+const getLiveRefreshInterval = (intervalMs: number) =>
+    Math.max(1000, Math.min(intervalMs, 5000));
+
 const TradeBottomPanel = ({
     activeExchange,
     credentialId,
@@ -561,8 +564,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
-                ? activeExchangeDataProfile.snapshot_poll_interval_ms
-                : (streamConnected ? false : activeExchangeDataProfile.snapshot_poll_interval_ms),
+                ? getLiveRefreshInterval(activeExchangeDataProfile.snapshot_poll_interval_ms)
+                : getLiveRefreshInterval(activeExchangeDataProfile.snapshot_poll_interval_ms),
     });
 
     const marketParamRaw = activeTicker?.pair
@@ -581,8 +584,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
-                ? activeExchangeDataProfile.open_orders_poll_interval_ms
-                : (streamConnected ? false : activeExchangeDataProfile.open_orders_poll_interval_ms),
+                ? getLiveRefreshInterval(activeExchangeDataProfile.open_orders_poll_interval_ms)
+                : getLiveRefreshInterval(activeExchangeDataProfile.open_orders_poll_interval_ms),
     });
 
     // For HL: override query data with direct WS data (memoized to avoid render loops)
@@ -610,8 +613,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
-                ? activeExchangeDataProfile.trade_history_poll_interval_ms
-                : (streamConnected ? false : activeExchangeDataProfile.trade_history_poll_interval_ms),
+                ? getLiveRefreshInterval(activeExchangeDataProfile.trade_history_poll_interval_ms)
+                : getLiveRefreshInterval(activeExchangeDataProfile.trade_history_poll_interval_ms),
     });
 
     const orderHistoryQuery = useQuery<OrdersResponse, Error>({
@@ -624,8 +627,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             activeExchangeDataProfile.disable_trading_ws
-                ? activeExchangeDataProfile.trade_history_poll_interval_ms
-                : (streamConnected ? false : activeExchangeDataProfile.trade_history_poll_interval_ms),
+                ? getLiveRefreshInterval(activeExchangeDataProfile.trade_history_poll_interval_ms)
+                : getLiveRefreshInterval(activeExchangeDataProfile.trade_history_poll_interval_ms),
     });
 
     const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
@@ -691,8 +694,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws
-                ? arbSecondDataProfile.snapshot_poll_interval_ms
-                : (streamConnected ? false : arbSecondDataProfile.snapshot_poll_interval_ms),
+                ? getLiveRefreshInterval(arbSecondDataProfile.snapshot_poll_interval_ms)
+                : getLiveRefreshInterval(arbSecondDataProfile.snapshot_poll_interval_ms),
     });
 
     const arbSecondOrdersQuery = useQuery<OrdersResponse, Error>({
@@ -705,8 +708,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws
-                ? arbSecondDataProfile.open_orders_poll_interval_ms
-                : (streamConnected ? false : arbSecondDataProfile.open_orders_poll_interval_ms),
+                ? getLiveRefreshInterval(arbSecondDataProfile.open_orders_poll_interval_ms)
+                : getLiveRefreshInterval(arbSecondDataProfile.open_orders_poll_interval_ms),
     });
 
     const arbSecondTradesQuery = useQuery<TradesResponse, Error>({
@@ -719,8 +722,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws
-                ? arbSecondDataProfile.trade_history_poll_interval_ms
-                : (streamConnected ? false : arbSecondDataProfile.trade_history_poll_interval_ms),
+                ? getLiveRefreshInterval(arbSecondDataProfile.trade_history_poll_interval_ms)
+                : getLiveRefreshInterval(arbSecondDataProfile.trade_history_poll_interval_ms),
     });
 
     const arbSecondOrderHistoryQuery = useQuery<OrdersResponse, Error>({
@@ -733,8 +736,8 @@ const TradeBottomPanel = ({
         staleTime: 10_000,
         refetchInterval:
             arbSecondDataProfile.disable_trading_ws
-                ? arbSecondDataProfile.trade_history_poll_interval_ms
-                : (streamConnected ? false : arbSecondDataProfile.trade_history_poll_interval_ms),
+                ? getLiveRefreshInterval(arbSecondDataProfile.trade_history_poll_interval_ms)
+                : getLiveRefreshInterval(arbSecondDataProfile.trade_history_poll_interval_ms),
     });
 
     const arbSecondMarketsQuery = useQuery<ExchangeMarketsResponse, Error>({

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session
@@ -7,6 +9,8 @@ from sqlmodel import Session
 from app.api import deps
 from app.core.config import settings
 from app.core.db import engine
+from app.models import ExchangeCredential
+from app.streaming.terminal_trading import terminal_trading_stream
 from app.streaming.trading import trading_stream
 
 router = APIRouter(prefix="/ws", tags=["ws"])
@@ -23,14 +27,34 @@ def _extract_token(websocket: WebSocket) -> str | None:
     return None
 
 
-async def _authenticate_user(token: str, *, referral_code: str | None = None) -> None:
-    def _sync_auth() -> None:
+async def _authenticate_user(token: str, *, referral_code: str | None = None) -> str:
+    def _sync_auth() -> str:
         with Session(engine) as session:
-            deps.resolve_user_from_token(
+            user = deps.resolve_user_from_token(
                 session, token, referral_code=referral_code
             )
+            return str(user.id)
 
-    await run_in_threadpool(_sync_auth)
+    return await run_in_threadpool(_sync_auth)
+
+
+async def _resolve_owned_credential(
+    user_id: str, credential_id: str
+) -> tuple[str | None, str | None]:
+    def _sync_lookup() -> tuple[str | None, str | None]:
+        try:
+            credential_uuid = uuid.UUID(str(credential_id))
+        except Exception:
+            return None, "Invalid credential_id"
+        with Session(engine) as session:
+            credential = session.get(ExchangeCredential, credential_uuid)
+            if credential is None:
+                return None, "Credential not found"
+            if str(credential.user_id) != user_id:
+                return None, "Not enough permissions"
+            return str(credential.id), None
+
+    return await run_in_threadpool(_sync_lookup)
 
 
 @router.websocket("/trading")
@@ -41,7 +65,7 @@ async def trading_ws(websocket: WebSocket) -> None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     try:
-        await _authenticate_user(
+        user_id = await _authenticate_user(
             token,
             referral_code=websocket.headers.get("x-referral-code"),
         )
@@ -65,8 +89,28 @@ async def trading_ws(websocket: WebSocket) -> None:
                         {"type": "error", "message": "Missing credential_id"}
                     )
                     continue
+                owned_credential_id, error = await _resolve_owned_credential(
+                    user_id, credential_id
+                )
+                if error:
+                    await websocket.send_json({"type": "error", "message": error})
+                    continue
+                credential_id = str(owned_credential_id)
+                if active_credential == credential_id:
+                    snapshot = trading_stream.snapshot_payload(credential_id)
+                    if snapshot is not None:
+                        await websocket.send_json(snapshot)
+                    continue
+                try:
+                    await terminal_trading_stream.acquire(credential_id)
+                except Exception:
+                    await websocket.send_json(
+                        {"type": "error", "message": "Trading stream unavailable"}
+                    )
+                    continue
                 if active_credential and active_credential != credential_id:
                     await trading_stream.unsubscribe(active_credential, websocket)
+                    await terminal_trading_stream.release(active_credential)
                 active_credential = credential_id
                 await trading_stream.subscribe(credential_id, websocket)
                 snapshot = trading_stream.snapshot_payload(credential_id)
@@ -80,7 +124,39 @@ async def trading_ws(websocket: WebSocket) -> None:
                         {"type": "error", "message": "Missing credential_id"}
                     )
                     continue
+                owned_credential_id, error = await _resolve_owned_credential(
+                    user_id, credential_id
+                )
+                if error:
+                    await websocket.send_json({"type": "error", "message": error})
+                    continue
+                credential_id = str(owned_credential_id)
                 if not active_credential:
+                    try:
+                        await terminal_trading_stream.acquire(credential_id)
+                    except Exception:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "message": "Trading stream unavailable",
+                            }
+                        )
+                        continue
+                    active_credential = credential_id
+                    await trading_stream.subscribe(credential_id, websocket)
+                elif active_credential != credential_id:
+                    try:
+                        await terminal_trading_stream.acquire(credential_id)
+                    except Exception:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "message": "Trading stream unavailable",
+                            }
+                        )
+                        continue
+                    await trading_stream.unsubscribe(active_credential, websocket)
+                    await terminal_trading_stream.release(active_credential)
                     active_credential = credential_id
                     await trading_stream.subscribe(credential_id, websocket)
                 snapshot = trading_stream.snapshot_payload(credential_id)
@@ -93,6 +169,7 @@ async def trading_ws(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         if active_credential:
             await trading_stream.unsubscribe(active_credential, websocket)
+            await terminal_trading_stream.release(active_credential)
 
 
 @internal_router.websocket("/trading-stream")

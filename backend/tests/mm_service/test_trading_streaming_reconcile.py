@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from app.exchanges.types import OrderSide
 from app.mm_service.trading_streaming import (
+    _is_ws_account,
     _intent_matches_scope,
     _reconcile_open_orders_snapshot,
 )
@@ -150,3 +151,10 @@ def test_reconcile_uses_intent_id_fallback_for_cancel_event() -> None:
 
     assert canceled == [str(orphan.id)]
     assert orphan.status == OrderStatus.CANCELED
+
+
+def test_ws_account_gate_matches_terminal_stream_support() -> None:
+    assert _is_ws_account("extended") is True
+    assert _is_ws_account("hyperliquid") is True
+    assert _is_ws_account("ethereal") is False
+    assert _is_ws_account("variational-omni") is False

@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from app.core.config import settings
 from app.core.db import engine
+from app.exchanges.catalog import uses_live_account_stream
 from app.exchanges.exceptions import AuthenticationError, ExchangeError, RateLimitError
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import Order as ExchangeOrder
@@ -320,7 +321,7 @@ def _update_last_polled_state(
 
 def _is_ws_account(slug: str) -> bool:
     """Return True for exchanges handled by TradingAccountStreamer (not the poller)."""
-    return slug == "hyperliquid"
+    return uses_live_account_stream(slug)
 
 
 class TradingSnapshotPoller:

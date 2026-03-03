@@ -1,9 +1,9 @@
-"""Per-credential WebSocket account streaming for Hyperliquid.
+"""Per-credential WebSocket account streaming for live-stream-capable exchanges.
 
 TradingAccountStreamer replaces REST polling for exchanges that support
-WebSocket account streams (currently: Hyperliquid, slug == "hyperliquid").
+the terminal trading stream end-to-end.
 
-Non-WS exchanges (Extended, Ethereal, etc.) continue to be handled by
+Non-streamed exchanges continue to be handled by
 TradingSnapshotPoller as before.
 """
 from __future__ import annotations
@@ -17,9 +17,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.db import engine
+from app.exchanges.catalog import uses_live_account_stream
 from app.exchanges.service import ExchangeService
 from app.exchanges.types import AccountStreamUpdate
 from app.models import OrderIntent, OrderStatus, Strategy
+from app.mm_service.orders import invalidate_history_cache_for_credential
 from app.mm_service.trading_polling import (
     PollTarget,
     _insert_positions,
@@ -33,7 +35,7 @@ logger = logging.getLogger("app.mm_service.trading_streaming")
 
 
 def _is_ws_account(slug: str) -> bool:
-    return slug == "hyperliquid"
+    return uses_live_account_stream(slug)
 
 
 def _intent_matches_scope(market: str, scope: str | None) -> bool:
@@ -113,7 +115,7 @@ class _AccountCache:
 
 
 class TradingAccountStreamer:
-    """Manages per-credential WS streaming tasks for Hyperliquid accounts."""
+    """Manages per-credential WS streaming tasks for live-stream accounts."""
 
     def __init__(self) -> None:
         self._tasks: dict[str, asyncio.Task] = {}
@@ -243,6 +245,7 @@ async def _process_update(
 ) -> None:
     timestamp = datetime.now(timezone.utc)
     canceled_order_ids: list[str] = []
+    should_invalidate_history = bool(update.orders or update.fills)
 
     with Session(engine) as session:
         if not session.get(Strategy, target.strategy_id):
@@ -291,6 +294,13 @@ async def _process_update(
             )
             return
 
+    if should_invalidate_history:
+        await invalidate_history_cache_for_credential(target.credential.id)
+
+    for fill in update.fills:
+        payload = _serialize(fill)
+        payload["exchange_slug"] = target.exchange.slug
+        await trading_stream_client.emit_fill_upsert(cred_id, payload)
     for o in update.orders:
         await trading_stream_client.emit_order_upsert(cred_id, _serialize(o))
     for order_id in canceled_order_ids:

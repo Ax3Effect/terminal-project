@@ -13,6 +13,7 @@ type TradingEvent = {
   seq?: number;
   orders?: unknown[];
   positions?: unknown[];
+  fill?: Record<string, unknown>;
   order?: Record<string, unknown>;
   order_id?: string;
   position?: Record<string, unknown>;
@@ -36,8 +37,12 @@ export const useTradingStream = (
   credentialId?: string | null,
   exchangeId?: string | null,
 ) => {
-  const { aliasToSlug, configs, getDataProfile } = useExchangeConfigs();
+  const { aliasToSlug, configs, getConfig, getDataProfile } = useExchangeConfigs();
+  const exchangeConfig = getConfig(exchangeId);
   const exchangeDataProfile = getDataProfile(exchangeId);
+  const supportsTerminalTradingStream = Boolean(
+    exchangeConfig?.capabilities.supports_ws_account,
+  );
   const exchangeNameBySlug = useMemo(() => {
     const map = new Map<string, string>();
     configs.forEach((config) => {
@@ -52,6 +57,8 @@ export const useTradingStream = (
   const reconnectAttemptRef = useRef(0);
   const lastSeqRef = useRef<number | null>(null);
   const lastEventAtRef = useRef<number>(Date.now());
+  const lastHistoryRefreshAtRef = useRef<number>(0);
+  const lastSnapshotRefreshAtRef = useRef<number>(0);
   const idleCheckRef = useRef<number | null>(null);
   const emptySnapshotStreakRef = useRef(0);
   const toastedFillIdsRef = useRef<string[]>([]);
@@ -114,8 +121,94 @@ export const useTradingStream = (
     [credentialId, queryClient],
   );
 
+  const refetchQueriesIfIdle = useMemo(
+    () =>
+      (queryKey: readonly unknown[], exact = false) => {
+        const cache = queryClient.getQueryCache().findAll({
+          predicate: (query) => {
+            const key = query.queryKey as unknown[];
+            if (exact) {
+              return key.length === queryKey.length && queryKey.every((part, index) => key[index] === part);
+            }
+            return queryKey.every((part, index) => key[index] === part);
+          },
+        });
+        cache.forEach((query) => {
+          if (query.state.fetchStatus === 'fetching') return;
+          void queryClient.refetchQueries({ queryKey: query.queryKey, exact: true });
+        });
+      },
+    [queryClient],
+  );
+
+  const refreshHistoryIfIdle = useMemo(
+    () =>
+      (force = false) => {
+        if (!credentialId) return;
+        const now = Date.now();
+        if (!force && now - lastHistoryRefreshAtRef.current < 1000) return;
+        lastHistoryRefreshAtRef.current = now;
+        refetchQueriesIfIdle(['terminal', 'trade-history', credentialId]);
+        refetchQueriesIfIdle(['terminal', 'order-history', credentialId]);
+      },
+    [credentialId, refetchQueriesIfIdle],
+  );
+
+  const refreshSnapshotIfIdle = useMemo(
+    () =>
+      () => {
+        if (!credentialId) return;
+        const now = Date.now();
+        if (now - lastSnapshotRefreshAtRef.current < 1000) return;
+        lastSnapshotRefreshAtRef.current = now;
+        refetchQueriesIfIdle(['terminal', 'account-snapshot', credentialId], true);
+      },
+    [credentialId, refetchQueriesIfIdle],
+  );
+
+  const upsertTradeHistory = useMemo(
+    () =>
+      (fill: Record<string, unknown>) => {
+        const fillId = String(fill.id ?? '');
+        if (!fillId) return;
+        const fillMarket = String(fill.market ?? '');
+        const cache = queryClient.getQueryCache().findAll({
+          predicate: (query) => {
+            const key = query.queryKey as unknown[];
+            return (
+              key[0] === 'terminal' &&
+              key[1] === 'trade-history' &&
+              key[2] === credentialId
+            );
+          },
+        });
+        cache.forEach((query) => {
+          const key = query.queryKey as unknown[];
+          const market = typeof key[3] === 'string' ? key[3] : undefined;
+          if (market && fillMarket && market !== fillMarket) return;
+          queryClient.setQueryData(key, (prev) => {
+            const base =
+              typeof prev === 'object' && prev !== null
+                ? (prev as Record<string, unknown>)
+                : {};
+            const items = Array.isArray(base.items) ? [...base.items] : [];
+            const nextItems = items.filter(
+              (item) => String((item as Record<string, unknown>).id ?? '') !== fillId,
+            );
+            nextItems.unshift(fill);
+            return { ...base, ok: true, items: nextItems };
+          });
+        });
+      },
+    [credentialId, queryClient],
+  );
+
   useEffect(() => {
-    if (!credentialId || exchangeDataProfile.disable_trading_ws) {
+    if (
+      !credentialId ||
+      (!supportsTerminalTradingStream &&
+        exchangeDataProfile.disable_trading_ws)
+    ) {
       setStatus('idle');
       return;
     }
@@ -221,6 +314,9 @@ export const useTradingStream = (
         if (hasPositions) {
           setPositions(nextPositions);
         }
+        if (hasOrders || hasPositions) {
+          refreshHistoryIfIdle();
+        }
         if (debugStream) {
           console.log(
             `[useTradingStream] apply snapshot exchange=${exchangeId ?? 'unknown'} cred=${credentialId} ordersApplied=${hasOrders} positionsApplied=${hasPositions} positionsAfter=${hasPositions ? nextPositions.length : prevPositions.length}`,
@@ -253,6 +349,10 @@ export const useTradingStream = (
               exchangeNameBySlug.get(normalizedExchangeSlug) ?? normalizedExchangeSlug;
             showLiveFillToast(order, { exchangeName, toastId });
           }
+        }
+        if (isTerminal) {
+          refreshHistoryIfIdle(true);
+          refreshSnapshotIfIdle();
         }
         const cache = queryClient.getQueryCache().findAll({
           predicate: (query) => {
@@ -318,6 +418,15 @@ export const useTradingStream = (
             return { ...base, ok: true, items };
           });
         });
+        return;
+      }
+      if (eventType === 'fill.upsert' && event.fill) {
+        upsertTradeHistory(event.fill);
+        refreshSnapshotIfIdle();
+        refreshHistoryIfIdle(true);
+        if (seq !== null) {
+          lastSeqRef.current = seq;
+        }
         return;
       }
       if (eventType === 'position.upsert' && event.position) {
@@ -440,11 +549,16 @@ export const useTradingStream = (
     exchangeDataProfile.disable_trading_ws,
     exchangeDataProfile.empty_snapshot_threshold,
     exchangeId,
+    supportsTerminalTradingStream,
     aliasToSlug,
     exchangeNameBySlug,
     queryClient,
+    refreshHistoryIfIdle,
+    refreshSnapshotIfIdle,
+    refetchQueriesIfIdle,
     setOpenOrders,
     setPositions,
+    upsertTradeHistory,
   ]);
 
   return {
