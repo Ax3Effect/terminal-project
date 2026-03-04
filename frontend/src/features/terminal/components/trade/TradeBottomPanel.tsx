@@ -2721,8 +2721,8 @@ const TradeBottomPanel = ({
 
     // Tab configuration for TablePanel
     const tabs: TabConfig[] = [
-        { id: 'strategies', label: 'Strategies', count: currentData.strategies.filter(s => s.status === 'Running').length },
-        { id: 'grids', label: 'Grids', count: currentData.grids.filter(s => s.status === 'Running').length },
+        { id: 'strategies', label: 'Strategies', count: currentData.strategies.length },
+        { id: 'grids', label: 'Grids', count: currentData.grids.length },
         { id: 'positions', label: 'Positions', count: filteredPositionsCount },
         { id: 'open-orders', label: 'Open Orders', count: currentData.openOrders.length },
         { id: 'order-history', label: 'Order History' },
