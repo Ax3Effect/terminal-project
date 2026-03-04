@@ -31,7 +31,11 @@ interface UseTerminalTabsOptions {
 }
 
 export function useTerminalTabs({ disableCredentialsQuery = false }: UseTerminalTabsOptions = {}) {
-    const { configs, isFetched: exchangeConfigsLoaded } = useExchangeConfigs();
+    const {
+        configs,
+        isFetched: exchangeConfigsLoaded,
+        resolveExchangeSlug,
+    } = useExchangeConfigs();
     const exchangeNameBySlug = useMemo(() => {
         const map = new Map<string, string>();
         configs.forEach((config) => {
@@ -73,6 +77,21 @@ export function useTerminalTabs({ disableCredentialsQuery = false }: UseTerminal
         } catch {}
     }, [configs, exchangeConfigsLoaded, tabs.length]);
 
+    useEffect(() => {
+        if (tabs.length === 0) {
+            if (!activeTabId) return;
+            setActiveTabIdRaw('');
+            try { localStorage.setItem(STORAGE_KEYS.activeTab, ''); } catch {}
+            return;
+        }
+        const activeExists = tabs.some((tab) => tab.id === activeTabId);
+        if (activeExists) return;
+        const fallbackId = tabs[0]?.id ?? '';
+        if (fallbackId === activeTabId) return;
+        setActiveTabIdRaw(fallbackId);
+        try { localStorage.setItem(STORAGE_KEYS.activeTab, fallbackId); } catch {}
+    }, [activeTabId, tabs]);
+
     // Persist helpers
     const setTabs = useCallback((next: TerminalTab[] | ((prev: TerminalTab[]) => TerminalTab[])) => {
         setTabsRaw((prev) => {
@@ -112,22 +131,81 @@ export function useTerminalTabs({ disableCredentialsQuery = false }: UseTerminal
     const allCredentials = disableCredentialsQuery ? [] : (credentialsQuery.data ?? []);
     const credentialsLoading = disableCredentialsQuery ? false : credentialsQuery.isLoading;
 
+    useEffect(() => {
+        if (disableCredentialsQuery) return;
+        if (!credentialsQuery.isSuccess) return;
+        setTabs((prev) => {
+            let changed = false;
+            const next = prev.map((tab) => {
+                const exchangeSlug = resolveExchangeSlug(tab.exchangeId) ?? tab.exchangeId;
+                const exchangeName =
+                    exchangeNameBySlug.get(exchangeSlug)
+                    ?? exchangeNameBySlug.get(tab.exchangeId)
+                    ?? (exchangeSlug.charAt(0).toUpperCase() + exchangeSlug.slice(1));
+                const exchangeCredentials = allCredentials.filter(
+                    (credential) => credential.exchange_slug === exchangeSlug,
+                );
+                const hasCurrentCredential =
+                    tab.credentialId !== null &&
+                    exchangeCredentials.some((credential) => credential.id === tab.credentialId);
+                const nextCredentialId = hasCurrentCredential
+                    ? tab.credentialId
+                    : (exchangeCredentials[0]?.id ?? null);
+                const nextCredential = exchangeCredentials.find(
+                    (credential) => credential.id === nextCredentialId,
+                );
+                const credentialLabel =
+                    nextCredential?.label || nextCredential?.api_key_hint || null;
+                const nextLabel = credentialLabel
+                    ? `${exchangeName} · ${credentialLabel}`
+                    : exchangeName;
+                if (
+                    tab.exchangeId === exchangeSlug &&
+                    tab.credentialId === nextCredentialId &&
+                    tab.label === nextLabel
+                ) {
+                    return tab;
+                }
+                changed = true;
+                return {
+                    ...tab,
+                    exchangeId: exchangeSlug,
+                    credentialId: nextCredentialId,
+                    label: nextLabel,
+                };
+            });
+            return changed ? next : prev;
+        });
+    }, [
+        allCredentials,
+        credentialsQuery.isSuccess,
+        disableCredentialsQuery,
+        exchangeNameBySlug,
+        resolveExchangeSlug,
+        setTabs,
+    ]);
+
     // Active tab derived
+    const resolvedActiveTabId = useMemo(() => {
+        if (!tabs.length) return '';
+        return tabs.some((tab) => tab.id === activeTabId) ? activeTabId : tabs[0]?.id ?? '';
+    }, [activeTabId, tabs]);
     const activeTab = useMemo(
-        () => tabs.find((t) => t.id === activeTabId) ?? tabs[0] ?? null,
-        [tabs, activeTabId],
+        () => tabs.find((t) => t.id === resolvedActiveTabId) ?? tabs[0] ?? null,
+        [tabs, resolvedActiveTabId],
     );
     const activeExchangeId = activeTab?.exchangeId ?? null;
     const activeCredentialId = activeTab?.credentialId ?? null;
 
     const setActiveTabCredentialId = useCallback(
         (credentialId: string | null) => {
-            if (!activeTabId) return;
+            const targetTabId = resolvedActiveTabId;
+            if (!targetTabId) return;
             setTabs((prev) => {
                 const cred = allCredentials.find((c) => c.id === credentialId);
                 const credLabel = cred?.label || cred?.api_key_hint || null;
                 return prev.map((t) => {
-                    if (t.id !== activeTabId) return t;
+                    if (t.id !== targetTabId) return t;
                     const exchangeName =
                         exchangeNameBySlug.get(t.exchangeId)
                         ?? (t.exchangeId.charAt(0).toUpperCase() + t.exchangeId.slice(1));
@@ -136,7 +214,7 @@ export function useTerminalTabs({ disableCredentialsQuery = false }: UseTerminal
                 });
             });
         },
-        [activeTabId, allCredentials, exchangeNameBySlug, setTabs],
+        [allCredentials, exchangeNameBySlug, resolvedActiveTabId, setTabs],
     );
 
     const addTab = useCallback(
