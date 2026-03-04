@@ -44,7 +44,7 @@ const AvellanedaConfigurator = ({
     activeTicker,
     activeExchange,
     onClose,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: AvellanedaConfiguratorProps) => {
     const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
@@ -80,7 +80,8 @@ const AvellanedaConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const availableBalance = useMemo(() => {

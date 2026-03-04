@@ -5,9 +5,17 @@ from decimal import Decimal
 
 import pytest
 
+from app.exchanges import hyperliquid as hyperliquid_module
 from app.exchanges.hyperliquid import HyperliquidExchangeConnector
 from app.exchanges.exceptions import OrderRejected
 from app.exchanges.types import HyperliquidExchangeCredentials, OrderRequest, OrderSide, OrderType
+
+
+@pytest.fixture(autouse=True)
+def _reset_hyperliquid_shared_state() -> None:
+    hyperliquid_module._SHARED_INFO_SEMAPHORES.clear()
+    hyperliquid_module._SHARED_BALANCE_CACHE.clear()
+    hyperliquid_module._SHARED_BALANCE_LOCKS.clear()
 
 
 def _connector() -> HyperliquidExchangeConnector:
@@ -183,3 +191,74 @@ def test_get_balances_falls_back_to_perp_when_spot_is_empty() -> None:
     assert balances[0].asset == "USD"
     assert balances[0].total == Decimal("10.5")
     assert balances[0].available == Decimal("0.2")
+
+
+def test_get_balances_uses_short_shared_cache() -> None:
+    connector = _connector()
+    calls = {"count": 0}
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> dict:
+        calls["count"] += 1
+        msg_type = payload.get("type")
+        if msg_type == "clearinghouseState":
+            return {
+                "marginSummary": {"accountValue": "12"},
+                "withdrawable": "3",
+            }
+        if msg_type == "spotClearinghouseState":
+            return {
+                "balances": [{"coin": "USDC", "total": "42", "hold": "2"}],
+            }
+        return {}
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+
+    async def _run() -> tuple[list, list, list]:
+        first = await connector.get_balances()
+        first[0].asset = "MUTATED"
+        second = await connector.get_balances()
+        third = await connector.get_balances()
+        return first, second, third
+
+    first, second, third = asyncio.run(_run())
+
+    assert calls["count"] == 2
+    assert first[0].asset == "MUTATED"
+    assert second[0].asset == "USDC"
+    assert third[0].asset == "USDC"
+
+
+def test_post_info_throttles_concurrent_requests() -> None:
+    connector = _connector()
+
+    class _FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, str]:
+            return {"ok": "true"}
+
+    class _FakeHttp:
+        def __init__(self) -> None:
+            self.current = 0
+            self.max_seen = 0
+
+        async def post(self, _path: str, *, json: dict) -> _FakeResponse:
+            _ = json
+            self.current += 1
+            self.max_seen = max(self.max_seen, self.current)
+            await asyncio.sleep(0.01)
+            self.current -= 1
+            return _FakeResponse()
+
+    fake_http = _FakeHttp()
+    connector._http = fake_http  # type: ignore[assignment]
+
+    async def _run() -> int:
+        await asyncio.gather(
+            *(connector._post_info({"type": "meta"}) for _ in range(10))
+        )
+        return fake_http.max_seen
+
+    max_seen = asyncio.run(_run())
+    assert max_seen <= hyperliquid_module._INFO_CONCURRENCY_LIMIT

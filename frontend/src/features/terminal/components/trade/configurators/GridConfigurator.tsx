@@ -49,7 +49,7 @@ const inputClass =
 
 const pctButtons = [1, 3, 5, 10] as const;
 
-const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef, initialConfig, streamConnected = false }: GridConfiguratorProps) => {
+const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose, onPreviewLines, gridLineMoveRef, initialConfig, streamConnected: _streamConnected = false }: GridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
             ? activeTicker.pair
@@ -189,7 +189,8 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const availableBalance = useMemo(() => {

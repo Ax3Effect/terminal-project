@@ -18,6 +18,9 @@ from app.models import Exchange, ExchangeCredential
 
 logger = logging.getLogger("app.mm_service.accounts")
 
+_IN_FLIGHT_SNAPSHOT_TASKS: dict[uuid.UUID, asyncio.Task[dict[str, Any]]] = {}
+_IN_FLIGHT_SNAPSHOT_LOCK = asyncio.Lock()
+
 
 def _serialize(item: Any) -> dict[str, Any]:
     if hasattr(item, "model_dump"):
@@ -132,6 +135,44 @@ def _get_ws_cache(credential_id: uuid.UUID) -> dict[str, Any] | None:
 
 
 async def get_account_snapshot(credential_id: uuid.UUID) -> dict[str, Any]:
+    """Return an account snapshot, coalescing concurrent calls per credential."""
+    async with _IN_FLIGHT_SNAPSHOT_LOCK:
+        task = _IN_FLIGHT_SNAPSHOT_TASKS.get(credential_id)
+        if task is None or task.done():
+            task = asyncio.create_task(
+                _load_account_snapshot(credential_id),
+                name=f"account-snapshot-{str(credential_id)[:8]}",
+            )
+            _IN_FLIGHT_SNAPSHOT_TASKS[credential_id] = task
+            task.add_done_callback(
+                lambda done_task, cid=credential_id: _schedule_snapshot_cleanup(cid, done_task)
+            )
+    return await asyncio.shield(task)
+
+
+def _schedule_snapshot_cleanup(
+    credential_id: uuid.UUID,
+    task: asyncio.Task[dict[str, Any]],
+) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_clear_in_flight_snapshot_task(credential_id, task))
+    except RuntimeError:
+        # Event loop is closed; process teardown will clean in-memory state.
+        return
+
+
+async def _clear_in_flight_snapshot_task(
+    credential_id: uuid.UUID,
+    task: asyncio.Task[dict[str, Any]],
+) -> None:
+    async with _IN_FLIGHT_SNAPSHOT_LOCK:
+        current = _IN_FLIGHT_SNAPSHOT_TASKS.get(credential_id)
+        if current is task:
+            _IN_FLIGHT_SNAPSHOT_TASKS.pop(credential_id, None)
+
+
+async def _load_account_snapshot(credential_id: uuid.UUID) -> dict[str, Any]:
     with Session(engine) as session:
         credential = session.get(ExchangeCredential, credential_id)
         if not credential:

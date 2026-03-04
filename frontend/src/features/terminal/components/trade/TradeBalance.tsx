@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ExchangeAccount } from '../../types/types';
-import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 import { fetchWithAuth } from '../../utils/requestWithAuth';
 
 interface TradeBalanceProps {
@@ -49,11 +48,9 @@ const TradeBalance = ({
     activeExchange,
     selectedCredentialId,
     onCredentialChange,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
     readOnly = false,
 }: TradeBalanceProps) => {
-    const { getDataProfile } = useExchangeConfigs();
-    const exchangeDataProfile = getDataProfile(activeExchange.id);
     const debugEthereal =
         typeof window !== 'undefined' &&
         window.localStorage.getItem('cent_debug_ethereal') === '1' &&
@@ -122,10 +119,8 @@ const TradeBalance = ({
         },
         enabled: !readOnly && Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval:
-            exchangeDataProfile.disable_trading_ws
-                ? exchangeDataProfile.snapshot_poll_interval_ms
-                : (streamConnected ? false : exchangeDataProfile.snapshot_poll_interval_ms),
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const toNumber = (value: number | string | null | undefined): number => {

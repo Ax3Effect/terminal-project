@@ -131,7 +131,7 @@ const Row = ({
     </div>
 );
 
-const ArbitrageBalance = ({ exchangeA, exchangeB, arbColors, streamConnected = false }: ArbitrageBalanceProps) => {
+const ArbitrageBalance = ({ exchangeA, exchangeB, arbColors, streamConnected: _streamConnected = false }: ArbitrageBalanceProps) => {
     const credentialsQuery = useQuery<ExchangeCredential[], Error>({
         queryKey: ['terminal', 'credentials'],
         queryFn: () => fetchWithAuth('/api/v1/keys'),
@@ -160,7 +160,8 @@ const ArbitrageBalance = ({ exchangeA, exchangeB, arbColors, streamConnected = f
         },
         enabled: Boolean(credA?.id),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const snapshotB = useQuery<AccountSnapshot, Error>({
@@ -176,7 +177,8 @@ const ArbitrageBalance = ({ exchangeA, exchangeB, arbColors, streamConnected = f
         },
         enabled: Boolean(credB?.id),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     return (

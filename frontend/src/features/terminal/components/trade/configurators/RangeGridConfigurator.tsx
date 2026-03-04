@@ -59,7 +59,7 @@ const RangeGridConfigurator = ({
     gridLineMoveRef,
     getVisiblePriceRangeRef,
     initialConfig,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: RangeGridConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -137,7 +137,8 @@ const RangeGridConfigurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const availableBalance = useMemo(() => {

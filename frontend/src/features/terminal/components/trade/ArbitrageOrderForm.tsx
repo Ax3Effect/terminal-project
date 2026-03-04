@@ -137,7 +137,7 @@ const ArbitrageOrderForm = ({
     bestAsk: _bestAsk,
     orderbookPrice,
     arbColors,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: ArbitrageOrderFormProps) => {
     const queryClient = useQueryClient();
     const [, startTransition] = useTransition();
@@ -260,7 +260,8 @@ const ArbitrageOrderForm = ({
         },
         enabled: Boolean(credentialA?.id),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const snapshotQueryB = useQuery<AccountSnapshot, Error>({
@@ -272,7 +273,8 @@ const ArbitrageOrderForm = ({
         },
         enabled: Boolean(credentialB?.id),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     /* ── Market rules for both exchanges ── */

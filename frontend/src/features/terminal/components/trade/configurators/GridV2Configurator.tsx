@@ -55,7 +55,7 @@ const GridV2Configurator = ({
     onClose,
     onPreviewLines,
     gridLineMoveRef,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: GridV2ConfiguratorProps) => {
     const activePair =
         typeof activeTicker?.pair === 'string' && activeTicker.pair.trim()
@@ -133,7 +133,8 @@ const GridV2Configurator = ({
         },
         enabled: Boolean(credentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const availableBalance = useMemo(() => {

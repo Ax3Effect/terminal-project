@@ -95,11 +95,10 @@ const TradeOrderForm = ({
     onScaledPreviewLines,
     scaledLineMoveRef,
     getVisiblePriceRangeRef,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: TradeOrderFormProps) => {
-    const { getDataProfile, getTradeConfig } = useExchangeConfigs();
+    const { getTradeConfig } = useExchangeConfigs();
     const queryClient = useQueryClient();
-    const exchangeDataProfile = getDataProfile(activeExchange?.id ?? null);
     const exchangeTradeConfig = getTradeConfig(activeExchange?.id ?? null);
     const tpSlSupported = exchangeTradeConfig.tp_sl_mode !== 'none';
 
@@ -242,10 +241,8 @@ const TradeOrderForm = ({
         },
         enabled: Boolean(selectedCredentialId),
         staleTime: 10_000,
-        refetchInterval:
-            exchangeDataProfile.disable_trading_ws
-                ? exchangeDataProfile.snapshot_poll_interval_ms
-                : (streamConnected ? false : exchangeDataProfile.snapshot_poll_interval_ms),
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const marketsQuery = useQuery<ExchangeMarketsResponse, Error>({

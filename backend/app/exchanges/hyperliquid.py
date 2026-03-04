@@ -66,6 +66,8 @@ _MAINNET_WS = "wss://api-ui.hyperliquid.xyz/ws"
 _TESTNET_WS = "wss://api-ui.hyperliquid-testnet.xyz/ws"
 
 _RATE_LIMIT_PER_MINUTE = 1200
+_INFO_CONCURRENCY_LIMIT = 4
+_BALANCE_CACHE_TTL_SECONDS = 2.0
 
 # Default fee schedule (bps).  Actual may differ by tier.
 _DEFAULT_MAKER_FEE_BPS = Decimal("0")
@@ -147,6 +149,19 @@ class _SharedMarketData:
 _SHARED_MARKET_CACHE: dict[str, _SharedMarketData] = {}
 # Per-network lock to prevent thundering herd on first load
 _SHARED_MARKET_LOCKS: dict[str, asyncio.Lock] = {}
+# Per-network semaphore to cap concurrent /info requests
+_SHARED_INFO_SEMAPHORES: dict[str, asyncio.Semaphore] = {}
+
+
+@dataclass
+class _SharedBalanceData:
+    cached_at: float
+    balances: list[Balance]
+
+
+# Shared short-lived balances cache: key=(rest_url, user_address_lower)
+_SHARED_BALANCE_CACHE: dict[tuple[str, str], _SharedBalanceData] = {}
+_SHARED_BALANCE_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -390,16 +405,30 @@ class HyperliquidExchangeConnector(ExchangeConnector):
     async def _post_info(self, payload: dict, *, _max_retries: int = 3) -> Any:
         if self._http is None:
             raise RuntimeError("Connector not connected.")
+        semaphore = _SHARED_INFO_SEMAPHORES.setdefault(
+            self._rest_url,
+            asyncio.Semaphore(_INFO_CONCURRENCY_LIMIT),
+        )
+        payload_type = str(payload.get("type", "unknown"))
+        payload_dex = str(payload.get("dex", "base"))
         last_exc: Exception | None = None
         for attempt in range(_max_retries):
             try:
-                resp = await self._http.post("/info", json=payload)
+                async with semaphore:
+                    resp = await self._http.post("/info", json=payload)
                 resp.raise_for_status()
                 return resp.json()
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code == 429 and attempt < _max_retries - 1:
                     wait = 2 ** attempt  # 1s, 2s, 4s
-                    logger.warning("Rate limited on /info (attempt %d/%d), retrying in %ds", attempt + 1, _max_retries, wait)
+                    logger.warning(
+                        "Rate limited on /info (type=%s dex=%s attempt %d/%d), retrying in %ds",
+                        payload_type,
+                        payload_dex,
+                        attempt + 1,
+                        _max_retries,
+                        wait,
+                    )
                     await asyncio.sleep(wait)
                     last_exc = exc
                     continue
@@ -407,7 +436,15 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             except httpx.RequestError as exc:
                 if attempt < _max_retries - 1:
                     wait = 2 ** attempt
-                    logger.warning("Network error on /info (attempt %d/%d), retrying in %ds: %s", attempt + 1, _max_retries, wait, exc)
+                    logger.warning(
+                        "Network error on /info (type=%s dex=%s attempt %d/%d), retrying in %ds: %s",
+                        payload_type,
+                        payload_dex,
+                        attempt + 1,
+                        _max_retries,
+                        wait,
+                        exc,
+                    )
                     await asyncio.sleep(wait)
                     last_exc = exc
                     continue
@@ -824,27 +861,39 @@ class HyperliquidExchangeConnector(ExchangeConnector):
 
     async def get_balances(self) -> list[Balance]:
         user = self._vault_address or self._wallet
+        cache_key = (self._rest_url, user.lower())
+        now = time.monotonic()
+        cached = _SHARED_BALANCE_CACHE.get(cache_key)
+        if cached is not None and now - cached.cached_at < _BALANCE_CACHE_TTL_SECONDS:
+            return [balance.model_copy(deep=True) for balance in cached.balances]
 
+        lock = _SHARED_BALANCE_LOCKS.setdefault(cache_key, asyncio.Lock())
+        async with lock:
+            cached = _SHARED_BALANCE_CACHE.get(cache_key)
+            now = time.monotonic()
+            if cached is not None and now - cached.cached_at < _BALANCE_CACHE_TTL_SECONDS:
+                return [balance.model_copy(deep=True) for balance in cached.balances]
+
+            balances = await self._fetch_balances_uncached(user)
+            _SHARED_BALANCE_CACHE[cache_key] = _SharedBalanceData(
+                cached_at=now,
+                balances=[balance.model_copy(deep=True) for balance in balances],
+            )
+            return balances
+
+    async def _fetch_balances_uncached(self, user: str) -> list[Balance]:
         # Build query list: (dex_param, collateral_label)
         queries: list[tuple[str, str]] = [("", "USD")]  # base perps
         for dex_name in self._dex_names:
-            queries.append(
-                (dex_name, self._dex_to_collateral.get(dex_name, "USD"))
-            )
+            queries.append((dex_name, self._dex_to_collateral.get(dex_name, "USD")))
 
         # Fire all perp clearinghouse + spot queries in parallel
         perp_coros = [
-            self._post_info(
-                {"type": "clearinghouseState", "user": user, "dex": dex}
-            )
+            self._post_info({"type": "clearinghouseState", "user": user, "dex": dex})
             for dex, _ in queries
         ]
-        spot_coro = self._post_info(
-            {"type": "spotClearinghouseState", "user": user}
-        )
-        results = await asyncio.gather(
-            *perp_coros, spot_coro, return_exceptions=True
-        )
+        spot_coro = self._post_info({"type": "spotClearinghouseState", "user": user})
+        results = await asyncio.gather(*perp_coros, spot_coro, return_exceptions=True)
 
         perp_balances: list[Balance] = []
 

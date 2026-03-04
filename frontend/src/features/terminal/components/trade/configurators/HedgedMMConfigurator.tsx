@@ -121,7 +121,7 @@ const HedgedMMConfigurator = ({
     activeTicker,
     activeExchange,
     onClose,
-    streamConnected = false,
+    streamConnected: _streamConnected = false,
 }: HedgedMMConfiguratorProps) => {
     const activePair = typeof activeTicker?.pair === 'string' && activeTicker.pair.trim() ? activeTicker.pair : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
@@ -201,7 +201,8 @@ const HedgedMMConfigurator = ({
         },
         enabled: Boolean(makerCredentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     // Snapshot balance for taker credential
@@ -214,7 +215,8 @@ const HedgedMMConfigurator = ({
         },
         enabled: Boolean(takerCredentialId),
         staleTime: 10_000,
-        refetchInterval: streamConnected ? false : 15_000,
+        // TradeBottomPanel owns periodic snapshot polling to avoid duplicate timers per observer.
+        refetchInterval: false,
     });
 
     const makerBalance = useMemo(() => {
