@@ -15,6 +15,10 @@ import type { MappedFill, MappedOrder, MappedPosition, MappedBalance } from '../
 import type { GridPreviewLine } from './configurators';
 import { formatAdaptivePrice } from '../../utils/format';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import {
+    refreshStrategySummaryQueries,
+    useStrategySummary,
+} from '../../hooks/useStrategySummary';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
 import {
@@ -127,21 +131,6 @@ interface Strategy {
     createdAt?: string | null;
     volume: string;
     cpm: string;
-    strategyType?: string;
-    runtimeState?: Record<string, unknown>;
-    config?: Record<string, unknown>;
-}
-
-interface BackendStrategySummary {
-    id: string;
-    name: string;
-    market: string;
-    status: string;
-    inventory?: { token?: string; symbol?: string; usd?: string };
-    errorMessage?: string | null;
-    pnl?: { value?: string; percent?: string; isPositive?: boolean };
-    uptime?: string;
-    createdAt?: string | null;
     strategyType?: string;
     runtimeState?: Record<string, unknown>;
     config?: Record<string, unknown>;
@@ -631,21 +620,15 @@ const TradeBottomPanel = ({
                 : getLiveRefreshInterval(activeExchangeDataProfile.trade_history_poll_interval_ms),
     });
 
-    const strategiesQuery = useQuery<BackendStrategySummary[], Error>({
-        queryKey: ['terminal', 'strategy-summary', credentialId],
-        queryFn: () =>
-            fetchWithAuth(
-                `/api/v1/strategies/summary${credentialId ? `?credential_id=${credentialId}` : ''}`,
-            ),
+    const strategiesQuery = useStrategySummary({
+        credentialId,
         enabled: !readOnly && Boolean(credentialId),
-        staleTime: 15_000,
-        refetchInterval: 30_000,
     });
 
     // Refetch strategies after successful deploy
     useEffect(() => {
         const handler = () => {
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            refreshStrategySummaryQueries(queryClient);
         };
         window.addEventListener('strategy-deployed', handler);
         return () => window.removeEventListener('strategy-deployed', handler);
@@ -981,7 +964,7 @@ const TradeBottomPanel = ({
         setStrategyError(null);
         try {
             await requestWithAuth(`/api/v1/strategies/${row.id}/stop`, { method: 'POST' });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            refreshStrategySummaryQueries(queryClient);
             showTerminalSuccess(
                 buildTerminalToastTitle('Strategy stopped', activeExchange.name),
                 formatStrategyToastDescription({
@@ -1004,7 +987,7 @@ const TradeBottomPanel = ({
         setStrategyError(null);
         try {
             await requestWithAuth(`/api/v1/strategies/${row.id}/start`, { method: 'POST' });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            refreshStrategySummaryQueries(queryClient);
             showTerminalSuccess(
                 buildTerminalToastTitle('Strategy started', activeExchange.name),
                 formatStrategyToastDescription({
@@ -1043,7 +1026,7 @@ const TradeBottomPanel = ({
                     await requestWithAuth(`/api/v1/strategies/${item.id}`, { method: 'DELETE' });
                 } catch { /* continue */ }
             }
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            refreshStrategySummaryQueries(queryClient);
             showTerminalSuccess(
                 buildTerminalToastTitle('All strategies deleted', activeExchange.name),
                 `${(strategiesQuery.data ?? []).length} strategies removed`,
@@ -1066,7 +1049,7 @@ const TradeBottomPanel = ({
                 await requestWithAuth(`/api/v1/strategies/${row.id}/stop`, { method: 'POST' });
             }
             await requestWithAuth(`/api/v1/strategies/${row.id}`, { method: 'DELETE' });
-            queryClient.invalidateQueries({ queryKey: ['terminal', 'strategy-summary'] });
+            refreshStrategySummaryQueries(queryClient);
             showTerminalSuccess(
                 buildTerminalToastTitle('Strategy deleted', activeExchange.name),
                 formatStrategyToastDescription({
@@ -1086,24 +1069,30 @@ const TradeBottomPanel = ({
 
     const normalizedStrategies = useMemo<Strategy[]>(() => {
         const items = strategiesQuery.data ?? [];
+        const normalizeStatus = (rawStatus: string | undefined): Strategy['status'] => {
+            const normalized = String(rawStatus || '').trim().toLowerCase();
+            if (normalized === 'running') return 'Running';
+            if (normalized === 'stopped') return 'Stopped';
+            return 'Paused';
+        };
         const mapped = items.map((item, index) => ({
             id: item.id ?? `strategy-${index}`,
             name: item.name ?? 'Strategy',
             market: item.market ?? '-',
-            status: (item.status as Strategy['status']) ?? 'Paused',
+            status: normalizeStatus(item.status),
             inventory: {
                 token: item.inventory?.token ?? '0.0000',
                 symbol: item.inventory?.symbol ?? parseSymbol(item.market ?? ''),
                 usd: item.inventory?.usd ?? '$0.00',
             },
-            errorMessage: item.errorMessage ?? null,
+            errorMessage: (item as any).errorMessage ?? (item as any).error_message ?? null,
             pnl: {
                 value: item.pnl?.value ?? '$0.00',
                 percent: item.pnl?.percent ?? '0.00%',
                 isPositive: item.pnl?.isPositive ?? true,
             },
             uptime: item.uptime ?? '—',
-            createdAt: item.createdAt ?? null,
+            createdAt: (item as any).createdAt ?? (item as any).created_at ?? null,
             volume: (() => {
                 const rs = (item as any).runtimeState ?? (item as any).runtime_state;
                 if (!rs || typeof rs !== 'object') return '$0.00';

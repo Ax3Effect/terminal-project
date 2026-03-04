@@ -40,6 +40,7 @@ import StrategyList from './execution/StrategyList';
 import Keys from './Keys';
 import { Strategy, ExchangeAccount } from '../types/types';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
+import { refreshStrategySummaryQueries } from '../hooks/useStrategySummary';
 import { fetchWithAuth } from '../utils/requestWithAuth';
 import { isGuestMode } from '@/hooks/useAuth';
 import {
@@ -292,6 +293,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                     strategyType: showWizard.id,
                 }),
             );
+            refreshStrategySummaryQueries(queryClient);
             setTimeout(() => {
                 setShowWizard(null);
                 setWizardSuccess(null);

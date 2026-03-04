@@ -461,7 +461,10 @@ def _build_delta_neutral_config(config: dict[str, Any]) -> DeltaNeutralConfig | 
 
 async def _heartbeat_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
-        await _update_bot_status(bot_run_id, BotStatus.RUNNING)
+        try:
+            await _update_bot_status(bot_run_id, BotStatus.RUNNING)
+        except Exception as exc:  # pragma: no cover - runtime guard
+            logger.warning("heartbeat update failed for %s: %s", bot_run_id, exc)
         await asyncio.sleep(10)
 
 
@@ -500,7 +503,9 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Missing exchange")
                 return
             credential: ExchangeCredential | None = None
-            requires_strategy_credential = not (strategy_type in ("hedged_mm", "delta_neutral") and has_legs)
+            requires_strategy_credential = not (
+                strategy_type in ("hedged_mm", "delta_neutral") and has_legs
+            )
             if requires_strategy_credential:
                 credential_statement = (
                     select(ExchangeCredential)
@@ -581,6 +586,14 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             if rg_config is None:
                 await _update_bot_status(bot_run_id, BotStatus.ERROR, "Invalid strategy config")
                 return
+            _queue_runtime_state_update(
+                bot_run_id,
+                {
+                    "strategy_type": "range_grid",
+                    "status": "initializing",
+                    "state": "initializing",
+                },
+            )
             heartbeat_task = asyncio.create_task(_heartbeat_loop(bot_run_id, stop_event))
             try:
                 async with exchange_service.connector_for_credential(
@@ -781,8 +794,18 @@ async def _bot_loop(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
             reason="completed",
         )
         await _update_bot_status(bot_run_id, BotStatus.STOPPED)
+    except Exception as exc:  # pragma: no cover - runtime guard
+        logger.error("run loop crashed for %s: %s", bot_run_id, exc, exc_info=True)
+        await _update_bot_status(bot_run_id, BotStatus.ERROR, f"Runner crashed: {exc}")
     finally:
         await _drain_runtime_state_updates(bot_run_id)
+
+
+async def _run_bot_task(bot_run_id: uuid.UUID, stop_event: asyncio.Event) -> None:
+    try:
+        await _bot_loop(bot_run_id, stop_event)
+    finally:
+        _BOT_HANDLES.pop(bot_run_id, None)
 
 
 async def _run_hedged_mm(
@@ -990,10 +1013,16 @@ async def _run_delta_neutral(
 
 
 async def start_run(bot_run_id: uuid.UUID) -> None:
+    existing = _BOT_HANDLES.get(bot_run_id)
+    if existing is not None:
+        if existing.task.done():
+            _BOT_HANDLES.pop(bot_run_id, None)
+        else:
+            return
     if bot_run_id in _BOT_HANDLES:
         return
     stop_event = asyncio.Event()
-    task = asyncio.create_task(_bot_loop(bot_run_id, stop_event))
+    task = asyncio.create_task(_run_bot_task(bot_run_id, stop_event))
     _BOT_HANDLES[bot_run_id] = BotHandle(task=task, stop_event=stop_event)
 
 

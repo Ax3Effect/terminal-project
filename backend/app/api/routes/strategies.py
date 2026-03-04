@@ -147,6 +147,25 @@ def _as_decimal(value: object, field: str) -> Decimal:
         raise HTTPException(status_code=400, detail=f"Invalid {field}") from exc
 
 
+def _effective_market_min_order_size(market_info: Any) -> Decimal | None:
+    candidates: list[Decimal] = []
+    for raw_value in (
+        getattr(market_info, "min_order_size", None),
+        getattr(market_info, "lot_size", None),
+    ):
+        if raw_value is None:
+            continue
+        try:
+            value = Decimal(str(raw_value))
+        except Exception:
+            continue
+        if value > 0:
+            candidates.append(value)
+    if not candidates:
+        return None
+    return max(candidates)
+
+
 def _hedged_validation_reason(detail: str, fallback: str) -> str:
     normalized = detail.strip().lower()
     if "missing maker market" in normalized or "missing taker market" in normalized:
@@ -330,7 +349,8 @@ async def _validate_grid_config(
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
 
-    if market_info.lot_size and order_size < market_info.lot_size:
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and order_size < min_order_size:
         raise HTTPException(
             status_code=400, detail="Order size below market minimum"
         )
@@ -399,7 +419,8 @@ async def _validate_avellaneda_config(
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
 
-    if market_info.lot_size and order_size < market_info.lot_size:
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and order_size < min_order_size:
         raise HTTPException(
             status_code=400, detail="Order size below market minimum"
         )
@@ -493,7 +514,8 @@ async def _validate_range_grid_config(
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
 
-    if market_info.lot_size and order_size < market_info.lot_size:
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and order_size < min_order_size:
         raise HTTPException(
             status_code=400, detail="Order size below market minimum"
         )
@@ -586,7 +608,8 @@ async def _validate_spread_grid_config(
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
 
-    if market_info.lot_size and order_size < market_info.lot_size:
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and order_size < min_order_size:
         raise HTTPException(
             status_code=400, detail="Order size below market minimum"
         )
@@ -744,13 +767,13 @@ async def _validate_scale_config(
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
 
-    # Check per-level qty >= min_order_size
-    if market_info.min_order_size:
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size:
         qty_per_level = total_qty / Decimal(str(num_orders))
-        if qty_per_level < market_info.min_order_size:
+        if qty_per_level < min_order_size:
             raise HTTPException(
                 status_code=400,
-                detail=f"Per-level qty ({qty_per_level}) below market minimum ({market_info.min_order_size})"
+                detail=f"Per-level qty ({qty_per_level}) below market minimum ({min_order_size})"
             )
 
 
@@ -800,6 +823,12 @@ async def _validate_chase_config(
     )
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and total_qty < min_order_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"total_qty ({total_qty}) below market minimum ({min_order_size})",
+        )
 
 
 async def _validate_twap_config(
@@ -825,6 +854,12 @@ async def _validate_twap_config(
         raise HTTPException(status_code=400, detail="Invalid duration_seconds") from exc
     if duration < 60 or duration > 86400:
         raise HTTPException(status_code=400, detail="duration_seconds must be between 60 and 86400")
+    try:
+        num_slices = int(config.get("num_slices", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid num_slices") from exc
+    if num_slices < 0 or num_slices > 500:
+        raise HTTPException(status_code=400, detail="num_slices must be between 0 and 500")
 
     urgency_bps = _as_decimal(config.get("urgency_bps", 0), "urgency_bps")
     if urgency_bps < 0 or urgency_bps > Decimal("200"):
@@ -844,6 +879,33 @@ async def _validate_twap_config(
     )
     if market_info is None:
         raise HTTPException(status_code=400, detail="Unknown market")
+
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and total_qty < min_order_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"total_qty ({total_qty}) below market minimum ({min_order_size})",
+        )
+
+    effective_slices = num_slices if num_slices > 0 else max(int(duration / 30), 2)
+    per_slice_qty = total_qty / Decimal(str(effective_slices))
+    if market_info.lot_size:
+        per_slice_qty = _round_down(per_slice_qty, market_info.lot_size)
+
+    if per_slice_qty <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Per-slice qty rounds to zero; increase total_qty or reduce num_slices",
+        )
+
+    if min_order_size and per_slice_qty < min_order_size:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Per-slice qty ({per_slice_qty}) below market minimum "
+                f"({min_order_size}); increase total_qty or reduce num_slices"
+            ),
+        )
 
 
 async def _validate_vwap_config(
@@ -1251,6 +1313,12 @@ async def quick_start_strategy(
     order_size = _round_down(raw_size, market_info.lot_size if market_info else None)
     if order_size <= 0:
         raise HTTPException(status_code=400, detail="Computed order size is too small")
+    min_order_size = _effective_market_min_order_size(market_info)
+    if min_order_size and order_size < min_order_size:
+        raise HTTPException(
+            status_code=400,
+            detail="Computed order size below market minimum; increase budget or reduce levels",
+        )
 
     strategy_config = {
         "market": normalized_market,

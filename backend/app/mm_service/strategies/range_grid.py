@@ -60,6 +60,7 @@ class RangeGridConfig:
     stop_loss_upper: Decimal | None = None
     # Safety
     margin: Decimal | None = None
+    margin_stop_pct: float = 20.0
     # Mechanics
     tick_size: Decimal = Decimal("0.1")
     min_order_size: Decimal | None = None

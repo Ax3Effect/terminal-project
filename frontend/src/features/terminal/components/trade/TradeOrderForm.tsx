@@ -10,6 +10,7 @@ import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
+import { refreshStrategySummaryQueries } from '../../hooks/useStrategySummary';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -554,6 +555,7 @@ const TradeOrderForm = ({
                 return;
             }
 
+            refreshStrategySummaryQueries(queryClient);
             showTerminalSuccess(
                 buildTerminalToastTitle('PRO strategy started', activeExchange?.name),
                 formatStrategyToastDescription({

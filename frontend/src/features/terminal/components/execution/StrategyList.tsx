@@ -1,7 +1,13 @@
-import React, { useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Play, Pause, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useQueryClient } from '@tanstack/react-query';
 import { fetchWithAuth } from '../../utils/requestWithAuth';
+import {
+    refreshStrategySummaryQueries,
+    useStrategySummary,
+    type StrategySummaryItem,
+} from '../../hooks/useStrategySummary';
 import {
     buildTerminalToastTitle,
     formatStrategyToastDescription,
@@ -9,32 +15,26 @@ import {
     showTerminalSuccess,
 } from '../../utils/terminalToast';
 
-interface StrategySummary {
-    id: string;
-    name: string;
-    exchangeSlug?: string;
-    exchangeName?: string;
-    market: string;
-    status: string;
-    lifecycleStatus?: string;
-    pnl?: { value?: string; percent?: string; isPositive?: boolean };
-    uptime?: string;
-    lastHeartbeatAt?: string | null;
-    isStale?: boolean;
-    errorMessage?: string | null;
-    strategyType?: string;
-    runtimeState?: Record<string, string | number | boolean>;
-}
+type StrategySummary = StrategySummaryItem;
+
+const getRuntimeState = (
+    strategy: StrategySummary,
+): Record<string, string | number | boolean> | null => {
+    const runtime = strategy.runtimeState ?? strategy.runtime_state;
+    if (!runtime || typeof runtime !== 'object') return null;
+    return runtime as Record<string, string | number | boolean>;
+};
 
 // ---------------------------------------------------------------------------
 // Runtime status helpers
 // ---------------------------------------------------------------------------
 
 const getRuntimeStatus = (strategy: StrategySummary) => {
-    const rs = strategy.runtimeState;
+    const rs = getRuntimeState(strategy);
+    const status = String(strategy.status || '').toLowerCase();
     if (!rs || Object.keys(rs).length === 0) {
-        if (strategy.status === 'Running') return { label: 'Starting...', tone: 'text-muted-foreground', pulse: true };
-        if (strategy.status === 'Stopped') return { label: 'Stopped', tone: 'text-muted-foreground', pulse: false };
+        if (status === 'running') return { label: 'Starting...', tone: 'text-muted-foreground', pulse: true };
+        if (status === 'stopped') return { label: 'Stopped', tone: 'text-muted-foreground', pulse: false };
         return { label: strategy.status, tone: 'text-muted-foreground', pulse: false };
     }
 
@@ -70,14 +70,15 @@ const getRuntimeStatus = (strategy: StrategySummary) => {
 };
 
 const getHeartbeatDot = (strategy: StrategySummary) => {
-    if (strategy.isStale) return 'bg-accent-yellow animate-pulse';
-    const rs = strategy.runtimeState;
+    if (strategy.isStale || strategy.is_stale) return 'bg-accent-yellow animate-pulse';
+    const rs = getRuntimeState(strategy);
     const st = rs ? String(rs.status || '') : '';
+    const status = String(strategy.status || '').toLowerCase();
     if (st === 'quoting') return 'bg-primary';
     if (st === 'warming_up') return 'bg-accent-yellow animate-pulse';
     if (st === 'risk_limit' || st.includes('error') || st === 'rejected') return 'bg-red-400';
-    if (strategy.status === 'Running') return 'bg-primary';
-    if (strategy.status === 'Paused') return 'bg-accent-yellow';
+    if (status === 'running') return 'bg-primary';
+    if (status === 'paused') return 'bg-accent-yellow';
     return 'bg-muted-foreground/40';
 };
 
@@ -149,63 +150,44 @@ const AvellanedaRuntimeRow = ({ state }: { state: Record<string, string | number
 // ---------------------------------------------------------------------------
 
 const StrategyList = () => {
-    const [strategies, setStrategies] = useState<StrategySummary[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const queryClient = useQueryClient();
+    const strategiesQuery = useStrategySummary({ enabled: true });
+    const strategies = strategiesQuery.data ?? [];
+    const isLoading = strategiesQuery.isLoading;
     const [actionId, setActionId] = useState<string | null>(null);
-    const [refreshing, setRefreshing] = useState(false);
-
-    const loadStrategies = useCallback(async () => {
-        setRefreshing(true);
-        try {
-            const data = await fetchWithAuth<StrategySummary[]>('/api/v1/strategies/summary');
-            setStrategies(data);
-            setError(null);
-        } catch (err) {
-            const message = err instanceof Error ? err.message : 'Failed to load strategies';
-            setError(message);
-        } finally {
-            setRefreshing(false);
-            setIsLoading(false);
-        }
-    }, []);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const refreshing = strategiesQuery.isFetching;
+    const queryError =
+        strategiesQuery.error instanceof Error ? strategiesQuery.error.message : null;
+    const error = actionError || queryError;
 
     useEffect(() => {
-        loadStrategies();
-        // Poll every 5s for live status updates
-        const interval = setInterval(loadStrategies, 5000);
-
-        // Immediate refresh on deploy
-        const onDeploy = () => {
-            setTimeout(loadStrategies, 500);
-            setTimeout(loadStrategies, 3000);
-        };
+        const onDeploy = () => refreshStrategySummaryQueries(queryClient);
         window.addEventListener('strategy-deployed', onDeploy);
         return () => {
-            clearInterval(interval);
             window.removeEventListener('strategy-deployed', onDeploy);
         };
-    }, [loadStrategies]);
+    }, [queryClient]);
 
     const handleStart = async (strategyId: string) => {
         setActionId(strategyId);
-        setError(null);
+        setActionError(null);
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}/start`, { method: 'POST' });
-            await loadStrategies();
+            refreshStrategySummaryQueries(queryClient);
             const strategy = strategies.find((item) => item.id === strategyId);
             showTerminalSuccess(
-                buildTerminalToastTitle('Strategy started', strategy?.exchangeName),
+                buildTerminalToastTitle('Strategy started', strategy?.exchangeName ?? strategy?.exchange_name),
                 formatStrategyToastDescription({
                     name: strategy?.name,
                     market: strategy?.market,
-                    exchangeName: strategy?.exchangeName,
-                    strategyType: strategy?.strategyType,
+                    exchangeName: strategy?.exchangeName ?? strategy?.exchange_name,
+                    strategyType: strategy?.strategyType ?? strategy?.strategy_type,
                 }),
             );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to start strategy';
-            setError(message);
+            setActionError(message);
             showTerminalError('Failed to start strategy', message);
         } finally {
             setActionId(null);
@@ -214,23 +196,23 @@ const StrategyList = () => {
 
     const handleStop = async (strategyId: string) => {
         setActionId(strategyId);
-        setError(null);
+        setActionError(null);
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}/stop`, { method: 'POST' });
-            await loadStrategies();
+            refreshStrategySummaryQueries(queryClient);
             const strategy = strategies.find((item) => item.id === strategyId);
             showTerminalSuccess(
-                buildTerminalToastTitle('Strategy stopped', strategy?.exchangeName),
+                buildTerminalToastTitle('Strategy stopped', strategy?.exchangeName ?? strategy?.exchange_name),
                 formatStrategyToastDescription({
                     name: strategy?.name,
                     market: strategy?.market,
-                    exchangeName: strategy?.exchangeName,
-                    strategyType: strategy?.strategyType,
+                    exchangeName: strategy?.exchangeName ?? strategy?.exchange_name,
+                    strategyType: strategy?.strategyType ?? strategy?.strategy_type,
                 }),
             );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to stop strategy';
-            setError(message);
+            setActionError(message);
             showTerminalError('Failed to stop strategy', message);
         } finally {
             setActionId(null);
@@ -243,23 +225,23 @@ const StrategyList = () => {
             return;
         }
         setActionId(strategyId);
-        setError(null);
+        setActionError(null);
         try {
             await fetchWithAuth(`/api/v1/strategies/${strategyId}`, { method: 'DELETE' });
-            await loadStrategies();
+            refreshStrategySummaryQueries(queryClient);
             const strategy = strategies.find((item) => item.id === strategyId);
             showTerminalSuccess(
-                buildTerminalToastTitle('Strategy deleted', strategy?.exchangeName),
+                buildTerminalToastTitle('Strategy deleted', strategy?.exchangeName ?? strategy?.exchange_name),
                 formatStrategyToastDescription({
                     name: strategyName,
                     market: strategy?.market,
-                    exchangeName: strategy?.exchangeName,
-                    strategyType: strategy?.strategyType,
+                    exchangeName: strategy?.exchangeName ?? strategy?.exchange_name,
+                    strategyType: strategy?.strategyType ?? strategy?.strategy_type,
                 }),
             );
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to delete strategy';
-            setError(message);
+            setActionError(message);
             showTerminalError('Failed to delete strategy', message);
         } finally {
             setActionId(null);
@@ -278,7 +260,7 @@ const StrategyList = () => {
                     <Button
                         variant="ghost"
                         size="icon-sm"
-                        onClick={loadStrategies}
+                        onClick={() => refreshStrategySummaryQueries(queryClient)}
                         className="p-1.5 text-muted-foreground hover:text-primary"
                         disabled={refreshing}
                         title="Refresh"
@@ -320,22 +302,26 @@ const StrategyList = () => {
                         </thead>
                         <tbody className="divide-y divide-border">
                             {strategies.map((strategy) => {
-                                const isRunning = strategy.status === 'Running';
+                                const isRunning = String(strategy.status || '').toLowerCase() === 'running';
                                 const rtStatus = getRuntimeStatus(strategy);
                                 const dotColor = getHeartbeatDot(strategy);
                                 const pnl = strategy.pnl?.value ?? '—';
                                 const pnlPercent = strategy.pnl?.percent ?? '';
                                 const pnlPositive = strategy.pnl?.isPositive ?? false;
+                                const runtimeState = getRuntimeState(strategy);
+                                const strategyType = strategy.strategyType ?? strategy.strategy_type;
                                 const showRuntime =
-                                    strategy.strategyType === 'avellaneda' &&
-                                    strategy.runtimeState &&
-                                    Object.keys(strategy.runtimeState).length > 0;
+                                    strategyType === 'avellaneda' &&
+                                    runtimeState &&
+                                    Object.keys(runtimeState).length > 0;
                                 return (
                                     <React.Fragment key={strategy.id}>
                                     <tr className="hover:bg-accent/30 transition-colors">
                                         <td className="px-5 py-3">
                                             <div className="text-sm font-semibold text-white truncate" title={strategy.name}>{strategy.name}</div>
-                                            <div className="text-2xs text-muted-foreground">{strategy.exchangeName ?? strategy.exchangeSlug ?? ''}</div>
+                                            <div className="text-2xs text-muted-foreground">
+                                                {strategy.exchangeName ?? strategy.exchange_name ?? strategy.exchangeSlug ?? strategy.exchange_slug ?? ''}
+                                            </div>
                                         </td>
                                         <td className="px-4 py-3 text-sm text-foreground">{strategy.market}</td>
                                         <td className="px-4 py-3">
@@ -345,9 +331,12 @@ const StrategyList = () => {
                                                     {rtStatus.label}
                                                 </span>
                                             </div>
-                                            {strategy.errorMessage && (
-                                                <div className="text-2xs text-red-400/80 mt-0.5 truncate pl-4" title={strategy.errorMessage}>
-                                                    {strategy.errorMessage}
+                                            {(strategy.errorMessage ?? strategy.error_message) && (
+                                                <div
+                                                    className="text-2xs text-red-400/80 mt-0.5 truncate pl-4"
+                                                    title={strategy.errorMessage ?? strategy.error_message ?? ''}
+                                                >
+                                                    {strategy.errorMessage ?? strategy.error_message}
                                                 </div>
                                             )}
                                         </td>
@@ -375,7 +364,10 @@ const StrategyList = () => {
                                                     <>
                                                         <Button
                                                             onClick={() => handleStart(strategy.id)}
-                                                            disabled={actionId === strategy.id || strategy.lifecycleStatus === 'archived'}
+                                                            disabled={
+                                                                actionId === strategy.id ||
+                                                                (strategy.lifecycleStatus ?? strategy.lifecycle_status) === 'archived'
+                                                            }
                                                             className="px-3 py-1.5 text-xs bg-primary text-black hover:bg-primary/80"
                                                         >
                                                             <Play className="w-3.5 h-3.5 mr-1" />
@@ -395,7 +387,7 @@ const StrategyList = () => {
                                             </div>
                                         </td>
                                     </tr>
-                                    {showRuntime && <AvellanedaRuntimeRow state={strategy.runtimeState!} />}
+                                    {showRuntime && runtimeState && <AvellanedaRuntimeRow state={runtimeState} />}
                                     </React.Fragment>
                                 );
                             })}
