@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { resolveQuoteBalanceFromSnapshot } from '../../utils/balanceGroups';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -73,14 +74,6 @@ type ArbMode = 'TAKER_TAKER' | 'LIMIT_TAKER';
 type OrderType = 'limit' | 'market';
 
 /* ── Helpers ── */
-
-const toNumber = (value: number | string | null | undefined): number => {
-    if (value === undefined || value === null) return 0;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-    const cleaned = value.replace(/[$,]/g, '');
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) ? parsed : 0;
-};
 
 const formatInput = (val: string) => {
     const clean = val.replace(/[^0-9.]/g, '');
@@ -311,12 +304,9 @@ const ArbitrageOrderForm = ({
         quoteSymbol: string,
     ) => {
         if (!credId) return 0;
-        const balances = snapshot?.ok ? snapshot.balances || [] : [];
-        // Filter by market quote asset for the specific leg.
-        const quoteBalances = balances.filter((bal) => bal.asset.toUpperCase() === quoteSymbol);
-        const available = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.available ?? bal.total), 0);
-        const total = quoteBalances.reduce((acc, bal) => acc + toNumber(bal.total), 0);
-        if (snapshot?.ok) return available > 0 ? available : total;
+        if (snapshot?.ok) {
+            return resolveQuoteBalanceFromSnapshot(snapshot, quoteSymbol).balance;
+        }
         return parseFloat((exchange.balance || '$0').replace(/,/g, '').replace('$', ''));
     };
 

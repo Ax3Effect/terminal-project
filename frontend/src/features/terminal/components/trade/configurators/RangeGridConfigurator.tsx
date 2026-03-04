@@ -8,6 +8,7 @@ import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
 import type { ExchangeMarketsResponse } from '../../../types/market';
+import { resolveQuoteBalanceFromSnapshot } from '../../../utils/balanceGroups';
 import { getMarketRules, findMarketBySymbol, normalizeSymbolKey } from '../../../utils/marketMeta';
 import { fetchWithAuth, requestWithAuth } from '../../../utils/requestWithAuth';
 import type { GridPreviewLine } from './GridConfigurator';
@@ -140,11 +141,8 @@ const RangeGridConfigurator = ({
     });
 
     const availableBalance = useMemo(() => {
-        const balances = snapshotQuery.data?.balances;
-        if (!balances) return null;
-        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
-        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
-        return total > 0 ? total : null;
+        const resolved = resolveQuoteBalanceFromSnapshot(snapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
     }, [snapshotQuery.data, quoteAsset]);
 
     // ── State ──────────────────────────────────────────────────────────

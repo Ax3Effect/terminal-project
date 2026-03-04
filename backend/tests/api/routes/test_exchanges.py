@@ -26,10 +26,19 @@ def test_exchange_config_catalog(client: TestClient) -> None:
     assert extended["data_profile"]["margin_model"] == "none"
     assert any(alias.lower() == "extended" for alias in extended["aliases"])
     assert extended["credential_form"]["fields"]
+    assert extended["collateral_groups"]
+    assert extended["collateral_groups"][0]["group_id"] == "USD_STABLE"
 
     ethereal = next((item for item in payload if item["slug"] == "ethereal"), None)
     assert ethereal is not None
     assert ethereal["data_profile"]["margin_model"] == "cross_with_dynamic_mmr"
+
+    hyperliquid = next((item for item in payload if item["slug"] == "hyperliquid"), None)
+    assert hyperliquid is not None
+    stable_assets = {
+        asset.upper() for asset in hyperliquid["collateral_groups"][0]["assets"]
+    }
+    assert {"USD", "USDC", "USDT", "USDH"}.issubset(stable_assets)
 
 
 def test_exchange_markets(client: TestClient, monkeypatch) -> None:

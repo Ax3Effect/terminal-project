@@ -7,6 +7,7 @@ import { Slider } from '@/components/ui/slider';
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
+import { resolveQuoteBalanceFromSnapshot } from '../../../utils/balanceGroups';
 import { fetchWithAuth } from '../../../utils/requestWithAuth';
 
 export interface GridPreviewLine {
@@ -54,6 +55,8 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
             ? activeTicker.pair
             : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const quoteAsset = ((pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()) || 'USD';
     const fallbackPrice = activeTicker?.lastPrice ?? 0;
 
     // Real-time orderbook mid price
@@ -190,13 +193,9 @@ const GridConfigurator = ({ credentialId, activeTicker, activeExchange, onClose,
     });
 
     const availableBalance = useMemo(() => {
-        const balances = snapshotQuery.data?.balances;
-        if (!balances) return null;
-        const usd = balances.find(
-            (b) => b.asset === 'USD' || b.asset === 'USDT' || b.asset === 'USDC'
-        );
-        return usd ? parseFloat(String(usd.available ?? usd.total)) : null;
-    }, [snapshotQuery.data]);
+        const resolved = resolveQuoteBalanceFromSnapshot(snapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
+    }, [snapshotQuery.data, quoteAsset]);
 
     // Margin / notional
     const margin = parseFloat(totalAmount) || 0;

@@ -60,6 +60,13 @@ class ExchangeCredentialFormSeed(TypedDict):
     flow: Literal["standard", "ethereal_wallet_export"]
 
 
+class ExchangeCollateralGroupSeed(TypedDict, total=False):
+    group_id: str
+    label: str
+    assets: list[str]
+    multipliers: dict[str, float]
+
+
 class ExchangeSeed(TypedDict):
     slug: str
     name: str
@@ -74,7 +81,12 @@ class ExchangeSeed(TypedDict):
     data_profile: ExchangeDataProfileSeed
     trade: ExchangeTradeSeed
     credential_form: ExchangeCredentialFormSeed
+    collateral_groups: list[ExchangeCollateralGroupSeed]
     strategy_types: list[str]
+
+
+_USD_STABLE_ASSETS = ["USD", "USDC", "USDT", "USDH", "USDE", "USDT0"]
+_USD_STABLE_MULTIPLIERS = {asset: 1.0 for asset in _USD_STABLE_ASSETS}
 
 
 SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
@@ -160,6 +172,14 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
+        "collateral_groups": [
+            {
+                "group_id": "USD_STABLE",
+                "label": "USD Stable",
+                "assets": _USD_STABLE_ASSETS,
+                "multipliers": _USD_STABLE_MULTIPLIERS,
+            }
+        ],
         "strategy_types": ["grid", "range_grid", "avellaneda", "funding_arbitrage", "hedged_mm", "spread_grid"],
     },
     {
@@ -222,6 +242,14 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "standard",
         },
+        "collateral_groups": [
+            {
+                "group_id": "USD_STABLE",
+                "label": "USD Stable",
+                "assets": _USD_STABLE_ASSETS,
+                "multipliers": _USD_STABLE_MULTIPLIERS,
+            }
+        ],
         "strategy_types": ["grid", "range_grid", "funding_arbitrage", "hedged_mm"],
     },
     {
@@ -288,6 +316,14 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": None,
             "flow": "ethereal_wallet_export",
         },
+        "collateral_groups": [
+            {
+                "group_id": "USD_STABLE",
+                "label": "USD Stable",
+                "assets": _USD_STABLE_ASSETS,
+                "multipliers": _USD_STABLE_MULTIPLIERS,
+            }
+        ],
         "strategy_types": ["grid", "range_grid", "funding_arbitrage"],
     },
     {
@@ -363,6 +399,14 @@ SUPPORTED_EXCHANGES: list[ExchangeSeed] = [
             "docs_url": "https://hyperliquid.gitbook.io/hyperliquid-docs",
             "flow": "standard",
         },
+        "collateral_groups": [
+            {
+                "group_id": "USD_STABLE",
+                "label": "USD Stable",
+                "assets": _USD_STABLE_ASSETS,
+                "multipliers": _USD_STABLE_MULTIPLIERS,
+            }
+        ],
         "strategy_types": [
             "grid",
             "range_grid",

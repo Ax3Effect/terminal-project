@@ -846,7 +846,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             *perp_coros, spot_coro, return_exceptions=True
         )
 
-        balances: list[Balance] = []
+        perp_balances: list[Balance] = []
 
         # Per-DEX perp margin balances
         for i, (dex_name, collateral) in enumerate(queries):
@@ -856,7 +856,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 total_val = Decimal(str(margin.get("accountValue", "0")))
                 withdrawable = Decimal(str(perp_data.get("withdrawable", "0")))
                 if total_val:
-                    balances.append(
+                    perp_balances.append(
                         Balance(
                             asset=collateral,
                             total=total_val,
@@ -866,6 +866,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                     )
 
         # Spot balances (unified account)
+        spot_balances: list[Balance] = []
         spot_data = results[-1]
         if isinstance(spot_data, dict):
             for item in spot_data.get("balances") or []:
@@ -874,7 +875,7 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                 total = Decimal(str(item.get("total", "0")))
                 hold = Decimal(str(item.get("hold", "0")))
                 if total:
-                    balances.append(
+                    spot_balances.append(
                         Balance(
                             asset=display_coin,
                             total=total,
@@ -883,7 +884,25 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                         )
                     )
 
-        return balances
+        if not spot_balances:
+            return perp_balances
+
+        # Avoid double-counting for unified-account users:
+        # `clearinghouseState.marginSummary.accountValue` (often "USD") can overlap
+        # with spot collateral balances (USDC/USDT/...). Prefer spot balances and only
+        # keep perp balances when they are clearly non-overlapping assets.
+        spot_assets = {balance.asset.upper() for balance in spot_balances}
+        has_spot_stables = bool(spot_assets & {"USDC", "USDT", "USDE", "USDH", "USDT0"})
+        merged = list(spot_balances)
+        for balance in perp_balances:
+            perp_asset = balance.asset.upper()
+            if perp_asset in spot_assets:
+                continue
+            if perp_asset == "USD" and has_spot_stables:
+                continue
+            merged.append(balance)
+
+        return merged
 
     async def get_positions(self) -> list[Position]:
         user = self._vault_address or self._wallet

@@ -14,6 +14,7 @@ import {
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import { EXCHANGE_ACCOUNTS } from '../../../data/constants';
 import type { ExchangeAccount } from '../../../types/types';
+import { resolveQuoteBalanceFromSnapshot } from '../../../utils/balanceGroups';
 import { requestWithAuth, fetchWithAuth } from '../../../utils/requestWithAuth';
 
 interface HedgedMMConfiguratorProps {
@@ -217,19 +218,13 @@ const HedgedMMConfigurator = ({
     });
 
     const makerBalance = useMemo(() => {
-        const balances = makerSnapshotQuery.data?.balances;
-        if (!balances) return null;
-        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
-        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
-        return total > 0 ? total : null;
+        const resolved = resolveQuoteBalanceFromSnapshot(makerSnapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
     }, [makerSnapshotQuery.data, quoteAsset]);
 
     const takerBalance = useMemo(() => {
-        const balances = takerSnapshotQuery.data?.balances;
-        if (!balances) return null;
-        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
-        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
-        return total > 0 ? total : null;
+        const resolved = resolveQuoteBalanceFromSnapshot(takerSnapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
     }, [takerSnapshotQuery.data, quoteAsset]);
 
     // Derived values

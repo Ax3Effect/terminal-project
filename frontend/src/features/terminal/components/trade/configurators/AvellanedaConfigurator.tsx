@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { ExchangeAccount } from '../../../types/types';
+import { resolveQuoteBalanceFromSnapshot } from '../../../utils/balanceGroups';
 import { requestWithAuth, fetchWithAuth } from '../../../utils/requestWithAuth';
 
 interface SnapshotBalance {
@@ -83,11 +84,8 @@ const AvellanedaConfigurator = ({
     });
 
     const availableBalance = useMemo(() => {
-        const balances = snapshotQuery.data?.balances;
-        if (!balances) return null;
-        const matching = balances.filter(b => b.asset.toUpperCase() === quoteAsset);
-        const total = matching.reduce((acc, b) => acc + parseFloat(String(b.available ?? b.total)), 0);
-        return total > 0 ? total : null;
+        const resolved = resolveQuoteBalanceFromSnapshot(snapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
     }, [snapshotQuery.data, quoteAsset]);
 
     const budgetNum = parseFloat(budget) || 0;

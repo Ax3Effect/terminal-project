@@ -8,6 +8,7 @@ from app.bots.mm_client import MmBotError, get_account_snapshot
 from app.core.encryption import decrypt_secret
 from app.exchanges.catalog import SUPPORTED_EXCHANGES, get_exchange_seed
 from app.exchanges.config_models import (
+    ExchangeCollateralGroupPublic,
     ExchangeConfigPublic,
     ExchangeCredentialFieldPublic,
     ExchangeCredentialFormPublic,
@@ -227,6 +228,10 @@ async def list_exchange_configs(session: SessionDep) -> list[ExchangeConfigPubli
                     docs_url=seed["credential_form"]["docs_url"],
                     flow=seed["credential_form"]["flow"],
                 ),
+                collateral_groups=[
+                    ExchangeCollateralGroupPublic(**group)
+                    for group in seed.get("collateral_groups", [])
+                ],
                 strategy_types=seed["strategy_types"],
             )
         )

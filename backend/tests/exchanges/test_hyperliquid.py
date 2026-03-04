@@ -131,3 +131,55 @@ def test_batch_place_limit_requires_price() -> None:
                 ]
             )
         )
+
+
+def test_get_balances_prefers_spot_over_overlapping_perp_usd() -> None:
+    connector = _connector()
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> dict:
+        msg_type = payload.get("type")
+        if msg_type == "clearinghouseState":
+            return {
+                "marginSummary": {"accountValue": "10.5"},
+                "withdrawable": "0.2",
+            }
+        if msg_type == "spotClearinghouseState":
+            return {
+                "balances": [
+                    {"coin": "USDC", "total": "40", "hold": "10"},
+                    {"coin": "USDT", "total": "70", "hold": "0"},
+                ]
+            }
+        return {}
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+    balances = asyncio.run(connector.get_balances())
+
+    assert [balance.asset for balance in balances] == ["USDC", "USDT"]
+    assert balances[0].total == Decimal("40")
+    assert balances[0].available == Decimal("30")
+    assert balances[1].total == Decimal("70")
+    assert balances[1].available == Decimal("70")
+
+
+def test_get_balances_falls_back_to_perp_when_spot_is_empty() -> None:
+    connector = _connector()
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> dict:
+        msg_type = payload.get("type")
+        if msg_type == "clearinghouseState":
+            return {
+                "marginSummary": {"accountValue": "10.5"},
+                "withdrawable": "0.2",
+            }
+        if msg_type == "spotClearinghouseState":
+            return {"balances": []}
+        return {}
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+    balances = asyncio.run(connector.get_balances())
+
+    assert len(balances) == 1
+    assert balances[0].asset == "USD"
+    assert balances[0].total == Decimal("10.5")
+    assert balances[0].available == Decimal("0.2")

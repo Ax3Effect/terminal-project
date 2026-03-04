@@ -8,6 +8,7 @@ import { ExtendedDatafeed } from '../../../datafeed/Datafeed';
 import type { Orderbook } from '../../../datafeed/types';
 import type { ExchangeAccount } from '../../../types/types';
 import type { ExchangeMarketsResponse } from '../../../types/market';
+import { resolveQuoteBalanceFromSnapshot } from '../../../utils/balanceGroups';
 import { getMarketRules, findMarketBySymbol, normalizeSymbolKey } from '../../../utils/marketMeta';
 import { fetchWithAuth, requestWithAuth } from '../../../utils/requestWithAuth';
 import type { GridPreviewLine } from './GridConfigurator';
@@ -61,6 +62,8 @@ const GridV2Configurator = ({
             ? activeTicker.pair
             : 'BTC-USD';
     const asset = (activePair.includes('/') ? activePair.split('/')[0] : activePair.split('-')[0]) || 'BTC';
+    const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
+    const quoteAsset = ((pairParts[1] || 'USD').replace(/PERP$/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()) || 'USD';
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
     const fallbackPrice = activeTicker?.lastPrice ?? 0;
 
@@ -134,11 +137,9 @@ const GridV2Configurator = ({
     });
 
     const availableBalance = useMemo(() => {
-        const balances = snapshotQuery.data?.balances;
-        if (!balances) return null;
-        const usd = balances.find(b => b.asset === 'USD' || b.asset === 'USDT' || b.asset === 'USDC');
-        return usd ? parseFloat(String(usd.available ?? usd.total)) : null;
-    }, [snapshotQuery.data]);
+        const resolved = resolveQuoteBalanceFromSnapshot(snapshotQuery.data, quoteAsset);
+        return resolved.balance > 0 ? resolved.balance : null;
+    }, [snapshotQuery.data, quoteAsset]);
 
     // ── State ──────────────────────────────────────────────────────────
     const [mode, setMode] = useState<Mode>('bps');

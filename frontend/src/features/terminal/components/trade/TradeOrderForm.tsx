@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Button } from '@/components/ui/button';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 import { refreshStrategySummaryQueries } from '../../hooks/useStrategySummary';
+import { resolveQuoteBalanceFromSnapshot } from '../../utils/balanceGroups';
 import { fetchWithAuth, requestWithAuth } from '../../utils/requestWithAuth';
 import type { ExchangeMarketsResponse } from '../../types/market';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -266,14 +267,6 @@ const TradeOrderForm = ({
             ? activeTicker.pair
             : 'BTC-USD';
 
-    const toNumber = (value: number | string | null | undefined): number => {
-        if (value === undefined || value === null) return 0;
-        if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-        const cleaned = value.replace(/[$,]/g, '');
-        const parsed = Number(cleaned);
-        return Number.isFinite(parsed) ? parsed : 0;
-    };
-
     // Derived Data
     // Extract base asset from pair like "BTC/USD-PERP" -> "BTC"
     const pairParts = activePair.includes('/') ? activePair.split('/') : activePair.split('-');
@@ -285,25 +278,16 @@ const TradeOrderForm = ({
     const fallbackBalance = selectedCredentialId
         ? parseFloat((activeExchange.balance || '$0').replace(/,/g, '').replace('$', ''))
         : 0;
-    const snapshotBalances = snapshotQuery.data?.ok ? snapshotQuery.data.balances || [] : [];
-    // Filter balances by the current market's quote asset (USD, USDT, USDe, etc.)
-    const quoteBalances = snapshotBalances.filter(
-        (bal) => bal.asset.toUpperCase() === quoteAsset,
-    );
-    const availableBalance = quoteBalances.reduce(
-        (acc, bal) => acc + toNumber(bal.available ?? bal.total),
-        0,
-    );
-    const totalBalance = quoteBalances.reduce(
-        (acc, bal) => acc + toNumber(bal.total),
-        0,
+    const quoteBalance = resolveQuoteBalanceFromSnapshot(
+        snapshotQuery.data?.ok ? snapshotQuery.data : undefined,
+        quoteAsset,
     );
     const balance =
         snapshotQuery.data?.ok
-            ? (availableBalance > 0 ? availableBalance : totalBalance)
+            ? quoteBalance.balance
             : fallbackBalance;
 
-    const isUsdLike = quoteAsset === 'USD' || quoteAsset === 'USDC';
+    const isUsdLike = ['USD', 'USDC', 'USDT', 'USDE', 'USDH', 'USDT0'].includes(quoteAsset);
     const balanceCurrencySymbol = isUsdLike ? '$' : '';
     const displayQuote = quoteAsset === 'USDE' ? 'USDe' : quoteAsset;
     const balanceCurrencySuffix = !isUsdLike ? ` ${displayQuote}` : '';

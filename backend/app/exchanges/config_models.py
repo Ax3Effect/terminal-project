@@ -61,6 +61,15 @@ class ExchangeTradePublic(BaseModel):
     ] = "none"
 
 
+class ExchangeCollateralGroupPublic(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    group_id: str
+    label: str | None = None
+    assets: list[str]
+    multipliers: dict[str, float] = {}
+
+
 class ExchangeConfigPublic(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -77,4 +86,5 @@ class ExchangeConfigPublic(BaseModel):
     data_profile: ExchangeDataProfilePublic
     trade: ExchangeTradePublic
     credential_form: ExchangeCredentialFormPublic
+    collateral_groups: list[ExchangeCollateralGroupPublic] = []
     strategy_types: list[str]
