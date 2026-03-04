@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
     Check,
     ChevronRight,
@@ -89,6 +90,7 @@ interface DashboardProps {
 
 const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, routePair }: DashboardProps) => {
     const isGuest = isGuestMode();
+    const queryClient = useQueryClient();
     const effectiveActiveTab = isGuest && !GUEST_ALLOWED_TABS.has(activeTab) ? 'trade' : activeTab;
     const { configs: exchangeConfigs, resolveExchangeSlug } = useExchangeConfigs();
     const { exchangeAccounts, activePositions, strategies } = useTerminalData({ enabled: !isGuest });
@@ -153,6 +155,12 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
         }, 1000);
         return () => clearInterval(interval);
     }, []);
+
+    useEffect(() => {
+        if (isGuest) return;
+        void queryClient.invalidateQueries({ queryKey: ['terminal', 'credentials'] });
+        void queryClient.invalidateQueries({ queryKey: ['terminal', 'exchange-accounts'] });
+    }, [isGuest, queryClient]);
 
     useEffect(() => {
         if (!showWizard) return;

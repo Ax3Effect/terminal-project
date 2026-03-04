@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
     Key,
     Plus,
@@ -86,6 +87,7 @@ const toFiniteBalance = (value: number | string | null | undefined): number | nu
 
 const Keys = () => {
     const { configs } = useExchangeConfigs();
+    const queryClient = useQueryClient();
     const exchanges = useMemo<ExchangeInfo[]>(
         () =>
             configs
@@ -163,11 +165,30 @@ const Keys = () => {
         }
     }, [selectedExchange, exchanges]);
 
+    const syncCredentials = useCallback(
+        (
+            next:
+                | ExchangeCredential[]
+                | ((prev: ExchangeCredential[]) => ExchangeCredential[]),
+            options?: { refreshLinked?: boolean },
+        ) => {
+            setCredentials((prev) => {
+                const value = typeof next === 'function' ? next(prev) : next;
+                queryClient.setQueryData(['terminal', 'credentials'], value);
+                return value;
+            });
+            if (options?.refreshLinked) {
+                void queryClient.invalidateQueries({ queryKey: ['terminal', 'exchange-accounts'] });
+            }
+        },
+        [queryClient],
+    );
+
     const fetchCredentials = async () => {
         setIsLoading(true);
         try {
             const data = await fetchWithAuth<ExchangeCredential[]>('/api/v1/keys');
-            setCredentials(data);
+            syncCredentials(data, { refreshLinked: true });
         } catch (_err) {
             console.error('Failed to fetch credentials');
         } finally {
@@ -224,7 +245,7 @@ const Keys = () => {
                 method: 'POST',
                 body: JSON.stringify(payload),
             });
-            setCredentials(prev => [...prev, created]);
+            syncCredentials((prev) => [...prev, created], { refreshLinked: true });
             resetForm();
             setSuccessMessage(`API key for ${selectedExchange.name} added successfully!`);
             showTerminalSuccess('API key added', `${selectedExchange.name} credential saved.`);
@@ -254,9 +275,11 @@ const Keys = () => {
                 method: 'POST',
             });
             if (result.credential) {
-                setCredentials(prev => prev.map(c =>
+                syncCredentials(prev => prev.map(c =>
                     c.id === id ? { ...c, ...result.credential } : c
-                ));
+                ), { refreshLinked: true });
+            } else {
+                void queryClient.invalidateQueries({ queryKey: ['terminal', 'exchange-accounts'] });
             }
             if (!result.ok) {
                 const missing = result.missing?.length ? `Missing: ${result.missing.join(', ')}` : null;
@@ -283,7 +306,7 @@ const Keys = () => {
         setDeletingId(id);
         try {
             await fetchWithAuth(`/api/v1/keys/${id}`, { method: 'DELETE' });
-            setCredentials(prev => prev.filter(c => c.id !== id));
+            syncCredentials((prev) => prev.filter(c => c.id !== id), { refreshLinked: true });
             showTerminalSuccess('API key deleted');
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Delete failed';
@@ -305,7 +328,7 @@ const Keys = () => {
                 method: 'PATCH',
                 body: JSON.stringify({ label: editingLabel || null }),
             });
-            setCredentials(prev => prev.map(c => (c.id === id ? { ...c, ...updated } : c)));
+            syncCredentials((prev) => prev.map(c => (c.id === id ? { ...c, ...updated } : c)));
             setEditingId(null);
             setEditingLabel('');
             showTerminalSuccess('Credential label updated');
