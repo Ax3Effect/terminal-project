@@ -20,6 +20,14 @@ import {
     X
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { useExchangeConfigs } from '../hooks/useExchangeConfigs';
 import { fetchWithAuth } from '../utils/requestWithAuth';
 import { showTerminalError, showTerminalSuccess } from '../utils/terminalToast';
@@ -128,6 +136,7 @@ const Keys = () => {
     const [selectedExchange, setSelectedExchange] = useState<ExchangeInfo | null>(null);
     const [validatingId, setValidatingId] = useState<string | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'list' | 'add'>('list');
     const [collapsedExchanges, setCollapsedExchanges] = useState<Set<string>>(new Set());
 
@@ -301,12 +310,11 @@ const Keys = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (!confirm('Are you sure you want to delete this API key?')) return;
-
         setDeletingId(id);
         try {
             await fetchWithAuth(`/api/v1/keys/${id}`, { method: 'DELETE' });
             syncCredentials((prev) => prev.filter(c => c.id !== id), { refreshLinked: true });
+            setDeleteConfirmId(null);
             showTerminalSuccess('API key deleted');
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Delete failed';
@@ -393,6 +401,9 @@ const Keys = () => {
         if (!known.length) return undefined;
         return known.reduce((sum, value) => sum + value, 0);
     };
+    const deleteConfirmCredential = deleteConfirmId
+        ? credentials.find((credential) => credential.id === deleteConfirmId) ?? null
+        : null;
 
     const getValidationMeta = (cred: ExchangeCredential) => {
         const rawStatus = (cred.validation_status ?? (cred.last_validated_at ? 'valid' : 'pending')).toLowerCase();
@@ -609,7 +620,7 @@ const Keys = () => {
                                                                                 <RefreshCw className={`w-3.5 h-3.5 ${validatingId === cred.id ? 'animate-spin' : ''}`} />
                                                                             </Button>
                                                                             <Button
-                                                                                onClick={() => handleDelete(cred.id)}
+                                                                                onClick={() => setDeleteConfirmId(cred.id)}
                                                                                 disabled={deletingId === cred.id}
                                                                                 className="p-1.5 rounded bg-input hover:bg-red-900/20 text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50"
                                                                                 title="Delete"
@@ -884,6 +895,43 @@ const Keys = () => {
                     </div>
                 )}
             </div>
+            <Dialog
+                open={Boolean(deleteConfirmId)}
+                onOpenChange={(open) => {
+                    if (!open && !deletingId) setDeleteConfirmId(null);
+                }}
+            >
+                <DialogContent className="max-w-sm bg-card border border-border rounded-xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">Delete API key</DialogTitle>
+                        <DialogDescription className="text-muted-foreground text-xs">
+                            {`Are you sure you want to delete the API key${
+                                deleteConfirmCredential?.label ? ` "${deleteConfirmCredential.label}"` : ''
+                            }? This action cannot be undone.`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="flex gap-2 pt-2">
+                        <Button
+                            variant="outline"
+                            onClick={() => setDeleteConfirmId(null)}
+                            disabled={Boolean(deletingId)}
+                            className="h-8 px-3 rounded-lg"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            onClick={() => {
+                                if (deleteConfirmId) void handleDelete(deleteConfirmId);
+                            }}
+                            disabled={!deleteConfirmId || Boolean(deletingId)}
+                            className="h-8 px-3 rounded-lg"
+                        >
+                            {deletingId ? 'Deleting...' : 'Delete'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 };
