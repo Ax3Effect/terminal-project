@@ -675,6 +675,7 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         // navigations to other pages (e.g. /funding) that may update location
         // before this component unmounts.
         if (!normalizedPath.startsWith('/trade')) return;
+        if (!nextRouteExchange || !nextRoutePair) return;
         const targetPath = `/trade/${nextRouteExchange}/${nextRoutePair}`.toLowerCase();
         if (normalizedPath === targetPath) return;
         void navigate({
