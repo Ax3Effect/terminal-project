@@ -262,3 +262,59 @@ def test_post_info_throttles_concurrent_requests() -> None:
 
     max_seen = asyncio.run(_run())
     assert max_seen <= hyperliquid_module._INFO_CONCURRENCY_LIMIT
+
+
+def test_list_markets_converts_open_interest_to_notional_for_base_and_dex() -> None:
+    connector = _connector()
+    connector._http = object()  # type: ignore[assignment]
+
+    async def _fake_post_info(payload: dict, **_kwargs: object) -> object:
+        msg_type = payload.get("type")
+        dex = payload.get("dex")
+
+        if msg_type == "spotMeta":
+            return {"tokens": [{"index": 7, "name": "USDC"}]}
+
+        if msg_type == "metaAndAssetCtxs" and not dex:
+            return [
+                {"universe": [{"name": "PUMP", "szDecimals": 0, "maxLeverage": 10}]},
+                [
+                    {
+                        "midPx": "0.5",
+                        "openInterest": "1000",
+                        "dayNtlVlm": "200",
+                        "funding": "0.0001",
+                        "prevDayPx": "0.49",
+                    }
+                ],
+            ]
+
+        if msg_type == "perpDexs":
+            return [{"name": "root"}, {"name": "cash"}]
+
+        if msg_type == "metaAndAssetCtxs" and dex == "cash":
+            return [
+                {
+                    "universe": [{"name": "cash:ABC", "szDecimals": 0, "maxLeverage": 5}],
+                    "collateralToken": 7,
+                },
+                [
+                    {
+                        "midPx": "2",
+                        "openInterest": "300",
+                        "dayNtlVlm": "10",
+                        "funding": "0",
+                        "prevDayPx": "1.9",
+                    }
+                ],
+            ]
+
+        raise AssertionError(f"unexpected payload: {payload}")
+
+    connector._post_info = _fake_post_info  # type: ignore[method-assign]
+
+    markets = asyncio.run(connector.list_markets())
+    by_symbol = {market.symbol: market for market in markets}
+
+    assert by_symbol["PUMP-USD"].open_interest == Decimal("500")
+    assert by_symbol["cash:ABC-USDC"].open_interest == Decimal("600")

@@ -595,7 +595,9 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                     max_leverage=Decimal(str(asset_info.get("maxLeverage", 50))),
                     last_price=self._as_decimal(ctx.get("midPx")),
                     volume_24h=self._as_decimal(ctx.get("dayNtlVlm")),
-                    open_interest=self._as_decimal(ctx.get("openInterest")),
+                    # Hyperliquid reports openInterest in base-asset units.
+                    # Convert to USD notional so UI metrics are comparable across exchanges.
+                    open_interest=self._open_interest_notional(ctx),
                     funding_rate=self._as_decimal(ctx.get("funding")),
                     prev_day_price=self._as_decimal(ctx.get("prevDayPx")),
                     raw=asset_info,
@@ -696,7 +698,9 @@ class HyperliquidExchangeConnector(ExchangeConnector):
                         ),
                         last_price=self._as_decimal(dex_ctx.get("midPx")),
                         volume_24h=self._as_decimal(dex_ctx.get("dayNtlVlm")),
-                        open_interest=self._as_decimal(dex_ctx.get("openInterest")),
+                        # Hyperliquid reports openInterest in base-asset units.
+                        # Convert to quote-collateral notional.
+                        open_interest=self._open_interest_notional(dex_ctx),
                         funding_rate=self._as_decimal(dex_ctx.get("funding")),
                         prev_day_price=self._as_decimal(dex_ctx.get("prevDayPx")),
                         raw=asset_info,
@@ -1998,6 +2002,22 @@ class HyperliquidExchangeConnector(ExchangeConnector):
             return Decimal(str(value))
         except Exception:
             return None
+
+    @classmethod
+    def _open_interest_notional(cls, ctx: dict[str, Any]) -> Decimal | None:
+        open_interest = cls._as_decimal(ctx.get("openInterest"))
+        if open_interest is None:
+            return None
+        # Prefer current tradable price fields; fall back to previous day price.
+        price = (
+            cls._as_decimal(ctx.get("midPx"))
+            or cls._as_decimal(ctx.get("markPx"))
+            or cls._as_decimal(ctx.get("oraclePx"))
+            or cls._as_decimal(ctx.get("prevDayPx"))
+        )
+        if price is None or price <= 0:
+            return open_interest
+        return open_interest * price
 
     @staticmethod
     def _round_down(value: Decimal, step: Decimal | None) -> Decimal:
