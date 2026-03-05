@@ -109,3 +109,30 @@ def test_place_order(
     assert payload["ok"] is True
     assert payload["order"]["id"] == "order-1"
 
+
+def test_close_position(
+    client: TestClient,
+    db: Session,
+    normal_user_token_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = _create_credential(db, "ethereal")
+
+    async def fake_close_position(
+        credential_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        assert UUID(credential_id) == credential.id
+        assert payload["market"] == "BTC-USD"
+        return {"ok": True, "order": {"id": "close-1"}}
+
+    monkeypatch.setattr("app.api.routes.accounts.close_position", fake_close_position)
+
+    response = client.post(
+        f"{settings.API_V1_STR}/accounts/{credential.id}/positions/close",
+        headers=normal_user_token_headers,
+        json={"market": "BTC-USD"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ok"] is True
+    assert payload["order"]["id"] == "close-1"

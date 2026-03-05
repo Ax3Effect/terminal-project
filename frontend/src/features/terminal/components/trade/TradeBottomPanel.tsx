@@ -1871,6 +1871,7 @@ const TradeBottomPanel = ({
             {
                 header: 'Strategy Name',
                 accessor: 'name',
+                width: 'minmax(240px, 1.75fr)',
                 className: 'text-foreground font-medium',
                 render: (row: Strategy) => {
                     const st = row.strategyType;
@@ -1891,6 +1892,7 @@ const TradeBottomPanel = ({
             {
                 header: 'Status',
                 accessor: 'status',
+                width: 'minmax(110px, 0.75fr)',
                 render: (row: Strategy) => {
                     const isRunning = row.status === 'Running' && !row.errorMessage;
                     const isError = !!row.errorMessage;
@@ -1943,9 +1945,26 @@ const TradeBottomPanel = ({
                     const algoTypes = ['twap', 'vwap', 'chase', 'scale', 'delta_neutral'];
                     if (!algoTypes.includes(st)) return <span className="text-foreground">{row.volume}</span>;
 
-                    const fillPct = parseFloat(String(rs.fill_pct ?? '0'));
-                    const filledQty = String(rs.filled_qty ?? '0');
-                    const totalQty = String(rs.total_qty ?? '0');
+                    const safeNumber = (value: unknown): number => {
+                        const n = typeof value === 'number' ? value : parseFloat(String(value ?? '0'));
+                        return Number.isFinite(n) ? n : 0;
+                    };
+                    const clampPct = (value: number) => Math.max(0, Math.min(100, value));
+
+                    const reportedFillPct = safeNumber(rs.fill_pct);
+                    const filledQtyNum = safeNumber(rs.filled_qty);
+                    const totalQtyNum = safeNumber(rs.total_qty);
+                    const qtyFillPct = totalQtyNum > 0 ? (filledQtyNum / totalQtyNum) * 100 : 0;
+
+                    const currentSlice = safeNumber(rs.current_slice);
+                    const totalSlices = safeNumber(rs.total_slices);
+                    const slicePct = totalSlices > 0 ? (currentSlice / totalSlices) * 100 : 0;
+
+                    // TWAP/VWAP completion should track schedule progress (slice count),
+                    // while still showing real filled amount beside it.
+                    const displayPct = st === 'twap' || st === 'vwap'
+                        ? clampPct(Math.max(slicePct, reportedFillPct, qtyFillPct))
+                        : clampPct(Math.max(reportedFillPct, qtyFillPct));
 
                     // Progress bar + percentage
                     const label = st === 'twap' || st === 'vwap'
@@ -1961,13 +1980,13 @@ const TradeBottomPanel = ({
                     return (
                         <div className="flex flex-col gap-1 min-w-[100px]">
                             <div className="flex items-center justify-between text-2xs">
-                                <span className="text-foreground font-medium">{fillPct.toFixed(1)}%</span>
-                                <span className="text-muted-foreground">{parseFloat(filledQty).toFixed(4)}/{parseFloat(totalQty).toFixed(4)}</span>
+                                <span className="text-foreground font-medium">{displayPct.toFixed(1)}%</span>
+                                <span className="text-muted-foreground">{filledQtyNum.toFixed(4)}/{totalQtyNum.toFixed(4)}</span>
                             </div>
                             <div className="w-full h-1.5 bg-border rounded-full overflow-hidden">
                                 <div
                                     className="h-full bg-primary rounded-full transition-all duration-300"
-                                    style={{ width: `${Math.min(100, fillPct)}%` }}
+                                    style={{ width: `${displayPct}%` }}
                                 />
                             </div>
                             <span className="text-3xs text-muted-foreground">{label}</span>
@@ -1975,7 +1994,7 @@ const TradeBottomPanel = ({
                     );
                 },
             },
-            { header: 'CPM', accessor: 'cpm', className: 'text-foreground' },
+            { header: 'CPM', accessor: 'cpm', className: 'text-foreground', width: 'minmax(72px, 0.55fr)' },
             {
                 header: 'Uptime / Info',
                 accessor: 'uptime',

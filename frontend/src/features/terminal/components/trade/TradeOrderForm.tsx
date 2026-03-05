@@ -1725,52 +1725,52 @@ const TradeOrderForm = ({
                                         <span>Price</span>
                                         <div className="flex gap-2 items-center">
                                             <div className="flex items-center gap-0.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={toggleAutoBid}
-                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
-                                                />
-                                                <Button
-                                                    type="button"
-                                                    variant="link"
-                                                    size="sm"
-                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
-                                                    onClick={handleSetBidPrice}
-                                                >
-                                                    Bid
-                                                </Button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={toggleAutoBid}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="link"
+                                                        size="sm"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                        onClick={handleSetBidPrice}
+                                                    >
+                                                        Bid
+                                                    </Button>
                                             </div>
                                             <div className="flex items-center gap-0.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={toggleAutoAsk}
-                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
-                                                />
-                                                <Button
-                                                    type="button"
-                                                    variant="link"
-                                                    size="sm"
-                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
-                                                    onClick={handleSetAskPrice}
-                                                >
-                                                    Ask
-                                                </Button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={toggleAutoAsk}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="link"
+                                                        size="sm"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                        onClick={handleSetAskPrice}
+                                                    >
+                                                        Ask
+                                                    </Button>
                                             </div>
                                             <div className="flex items-center gap-0.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={toggleAutoMid}
-                                                    className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
-                                                />
-                                                <Button
-                                                    type="button"
-                                                    variant="link"
-                                                    size="sm"
-                                                    className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
-                                                    onClick={handleSetMidPrice}
-                                                >
-                                                    Mid
-                                                </Button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={toggleAutoMid}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="link"
+                                                        size="sm"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                        onClick={handleSetMidPrice}
+                                                    >
+                                                        Mid
+                                                    </Button>
                                             </div>
                                         </div>
                                     </div>

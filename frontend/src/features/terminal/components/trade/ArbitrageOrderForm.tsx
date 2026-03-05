@@ -738,49 +738,43 @@ const ArbitrageOrderForm = ({
 
         setIsSubmitting(true);
         try {
-            // Send market reduce_only orders to close — try both sides since we don't know
-            // which side each exchange has. The exchange will reject the wrong side.
+            const isAlreadyFlat = (response: OrderSubmitResponse | null | undefined) => {
+                const reason = String(response?.reason ?? '').toLowerCase();
+                const detail = String(response?.detail ?? '').toLowerCase();
+                return reason === 'position_not_found'
+                    || detail.includes('position_not_found')
+                    || detail.includes('no position');
+            };
+
+            const closeLeg = async (credentialId: string, market: string) => {
+                return requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialId}/positions/close`, {
+                    method: 'POST',
+                    body: { market },
+                }).catch(() => null);
+            };
+
             const [resA, resB] = await Promise.allSettled([
-                requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialA.id}/orders`, {
-                    method: 'POST',
-                    body: { market: marketSymbol, side: 'buy', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
-                }).catch(() => null).then(async (r) => {
-                    // Also try sell side
-                    const r2 = await requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialA.id}/orders`, {
-                        method: 'POST',
-                        body: { market: marketSymbol, side: 'sell', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
-                    }).catch(() => null);
-                    return r?.ok ? r : r2?.ok ? r2 : r ?? r2;
-                }),
-                requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialB.id}/orders`, {
-                    method: 'POST',
-                    body: { market: marketSymbolB, side: 'buy', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
-                }).catch(() => null).then(async (r) => {
-                    const r2 = await requestWithAuth<OrderSubmitResponse>(`/api/v1/accounts/${credentialB.id}/orders`, {
-                        method: 'POST',
-                        body: { market: marketSymbolB, side: 'sell', order_type: 'market', size: 0, time_in_force: 'ioc', reduce_only: true },
-                    }).catch(() => null);
-                    return r?.ok ? r : r2?.ok ? r2 : r ?? r2;
-                }),
+                closeLeg(credentialA.id, marketSymbol),
+                closeLeg(credentialB.id, marketSymbolB),
             ]);
 
-            if (resA.status === 'fulfilled' && resA.value) {
-                setResultA({ ok: Boolean(resA.value.ok), msg: resA.value.ok ? 'Closed' : (resA.value as any)?.detail || 'No position' });
-            } else {
-                setResultA({ ok: false, msg: 'Failed' });
-            }
-            if (resB.status === 'fulfilled' && resB.value) {
-                setResultB({ ok: Boolean(resB.value.ok), msg: resB.value.ok ? 'Closed' : (resB.value as any)?.detail || 'No position' });
-            } else {
-                setResultB({ ok: false, msg: 'Failed' });
-            }
+            const responseA = resA.status === 'fulfilled' ? resA.value : null;
+            const responseB = resB.status === 'fulfilled' ? resB.value : null;
+            const closedA = Boolean(responseA?.ok || isAlreadyFlat(responseA));
+            const closedB = Boolean(responseB?.ok || isAlreadyFlat(responseB));
+
+            setResultA({
+                ok: closedA,
+                msg: responseA?.ok ? 'Closed' : isAlreadyFlat(responseA) ? 'Already flat' : responseA?.detail || responseA?.reason || 'Failed',
+            });
+            setResultB({
+                ok: closedB,
+                msg: responseB?.ok ? 'Closed' : isAlreadyFlat(responseB) ? 'Already flat' : responseB?.detail || responseB?.reason || 'Failed',
+            });
 
             refreshAfterTrade(credentialA.id);
             refreshAfterTrade(credentialB.id);
-            if (
-                resA.status === 'fulfilled' && resA.value?.ok &&
-                resB.status === 'fulfilled' && resB.value?.ok
-            ) {
+            if (closedA && closedB) {
                 showTerminalSuccess(
                     buildTerminalToastTitle(
                         'Arbitrage positions closed',
@@ -894,13 +888,13 @@ const ArbitrageOrderForm = ({
                                                     <button
                                                         type="button"
                                                         onClick={toggleAutoBid}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
                                                     />
                                                     <Button
                                                         type="button"
                                                         variant="link"
                                                         size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
                                                         onClick={() => {
                                                             if (_bestBid != null) setP(formatInput(_bestBid.toString()));
                                                             setAutoBid(false); setAutoAsk(false); setAutoMid(false);
@@ -913,13 +907,13 @@ const ArbitrageOrderForm = ({
                                                     <button
                                                         type="button"
                                                         onClick={toggleAutoAsk}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
                                                     />
                                                     <Button
                                                         type="button"
                                                         variant="link"
                                                         size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
                                                         onClick={() => {
                                                             if (_bestAsk != null) setP(formatInput(_bestAsk.toString()));
                                                             setAutoBid(false); setAutoAsk(false); setAutoMid(false);
@@ -932,13 +926,13 @@ const ArbitrageOrderForm = ({
                                                     <button
                                                         type="button"
                                                         onClick={toggleAutoMid}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-primary border-primary' : 'border-muted-foreground/50 hover:border-primary'}`}
+                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
                                                     />
                                                     <Button
                                                         type="button"
                                                         variant="link"
                                                         size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground hover:text-primary"
+                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
                                                         onClick={() => {
                                                             if (_bestBid != null && _bestAsk != null) setP(formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString()));
                                                             setAutoBid(false); setAutoAsk(false); setAutoMid(false);

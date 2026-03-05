@@ -1,9 +1,11 @@
+from decimal import Decimal
 from typing import Any
 
 import uuid
 
 from fastapi import APIRouter, HTTPException
 from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel
 from sqlmodel import select
 
 from app.api.deps import CurrentPrivyUser, SessionDep
@@ -15,6 +17,7 @@ from app.bots.mm_client import (
     get_order_history,
     get_open_orders,
     get_trade_history,
+    close_position,
     place_order,
 )
 from app.exchanges.catalog import get_exchange_seed
@@ -22,6 +25,14 @@ from app.exchanges.types import OrderRequest
 from app.models import Exchange, ExchangeCredential
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
+
+
+class ClosePositionRequest(BaseModel):
+    market: str
+    side: str | None = None
+    size: Decimal | None = None
+    order_type: str | None = None
+    price: Decimal | None = None
 
 
 @router.get("", response_model=list[dict[str, Any]])
@@ -171,6 +182,32 @@ async def place_order_for_credential(
     try:
         payload = jsonable_encoder(order)
         return await place_order(str(credential.id), payload)
+    except MmBotError as exc:
+        if exc.args and str(exc.args[0]) == "MM bot timeout":
+            return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
+        if exc.status_code == 401:
+            return {"ok": False, "reason": "mm_bot_unauthorized", "is_temporary": False}
+        detail = getattr(exc, "detail", None)
+        if detail and len(detail) > 200:
+            detail = detail[:200]
+        return {"ok": False, "reason": "mm_bot_unavailable", "detail": detail, "is_temporary": True}
+
+
+@router.post("/{credential_id}/positions/close")
+async def close_position_for_credential(
+    credential_id: uuid.UUID,
+    payload: ClosePositionRequest,
+    session: SessionDep,
+    current_user: CurrentPrivyUser,
+) -> dict[str, Any]:
+    credential = session.get(ExchangeCredential, credential_id)
+    if not credential:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if credential.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        request_payload = jsonable_encoder(payload)
+        return await close_position(str(credential.id), request_payload)
     except MmBotError as exc:
         if exc.args and str(exc.args[0]) == "MM bot timeout":
             return {"ok": False, "reason": "mm_bot_timeout", "is_temporary": True}
