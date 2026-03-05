@@ -154,7 +154,13 @@ const TradeOrderForm = ({
     // State
     const [marginMode, setMarginMode] = useState<'CROSS' | 'ISOLATED'>('CROSS');
     const [leverage, setLeverage] = useState(20);
-    const [orderType, setOrderType] = useState('LIMIT');
+    const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET' | 'PRO'>(() => {
+        const saved = localStorage.getItem('trade-order-type');
+        if (saved === 'MARKET' || saved === 'PRO' || saved === 'LIMIT') {
+            return saved;
+        }
+        return 'LIMIT';
+    });
     const [amountMode, setAmountMode] = useState<'USD' | 'ASSET'>(() => {
         const saved = localStorage.getItem('trade-amount-mode');
         return saved === 'USD' ? 'USD' : 'ASSET';
@@ -225,6 +231,7 @@ const TradeOrderForm = ({
     ]);
 
     useEffect(() => { localStorage.setItem('trade-amount-mode', amountMode); }, [amountMode]);
+    useEffect(() => { localStorage.setItem('trade-order-type', orderType); }, [orderType]);
 
     const snapshotQuery = useQuery<AccountSnapshot, Error>({
         queryKey: ['terminal', 'account-snapshot', selectedCredentialId],
@@ -1146,32 +1153,14 @@ const TradeOrderForm = ({
                         </div>
                         {/* 1. Order Type Selector (Top) */}
                         <div className="flex bg-card border border-border rounded-xl p-1">
-                            {['LIMIT', 'MARKET', 'PRO'].map(type => (
-                                type === 'PRO' ? (
-                                    <TooltipProvider key={type} delayDuration={200}>
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <button
-                                                    onClick={() => setOrderType(type)}
-                                                    className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-muted-foreground shadow-sm' : 'text-muted-foreground/50 hover:text-muted-foreground'}`}
-                                                >
-                                                    {type}
-                                                </button>
-                                            </TooltipTrigger>
-                                            <TooltipContent side="bottom" className="text-2xs">
-                                                Planned to release soon
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    </TooltipProvider>
-                                ) : (
-                                    <button
-                                        key={type}
-                                        onClick={() => setOrderType(type)}
-                                        className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                                    >
-                                        {type}
-                                    </button>
-                                )
+                            {(['LIMIT', 'MARKET', 'PRO'] as const).map(type => (
+                                <button
+                                    key={type}
+                                    onClick={() => setOrderType(type)}
+                                    className={`flex-1 py-1 text-2xs font-bold rounded-xl transition-colors ${orderType === type ? 'bg-secondary text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                >
+                                    {type}
+                                </button>
                             ))}
                         </div>
                         {/* 3. Available Balance */}

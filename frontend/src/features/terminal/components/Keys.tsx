@@ -437,6 +437,10 @@ const Keys = () => {
 
     const isVariational = selectedExchange?.slug === 'variational-omni';
     const isEthereal = selectedExchange?.flow === 'ethereal_wallet_export';
+    const isHyperliquid = selectedExchange?.slug === 'hyperliquid';
+    const credentialsDocsUrl = isHyperliquid
+        ? 'https://app.hyperliquid.xyz/API'
+        : (selectedExchange?.docUrl ?? '');
     const parsedEtherealWallet = isEthereal ? parseEtherealWalletExport(etherealWalletText) : null;
     const apiKeyFieldMeta = selectedExchange?.fieldMeta.api_key;
     const apiSecretFieldMeta = selectedExchange?.fieldMeta.api_secret;
@@ -715,8 +719,8 @@ const Keys = () => {
                                                     </p>
                                                 </div>
                                             </div>
-                                            {!isVariational && !isEthereal && selectedExchange.docUrl && (
-                                                <a href={selectedExchange.docUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-primary hover:text-brand-300">
+                                            {!isVariational && !isEthereal && credentialsDocsUrl && (
+                                                <a href={credentialsDocsUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-primary hover:text-brand-300">
                                                     <ExternalLink className="w-3.5 h-3.5" />
                                                     How to get API keys
                                                 </a>
@@ -825,17 +829,18 @@ const Keys = () => {
                                                     {apiKeyFieldMeta?.label || 'API Key'} <span className="text-red-400">*</span>
                                                 </label>
                                                 <input
-                                                    type={
-                                                        showSecrets
-                                                            ? 'text'
-                                                            : (apiKeyFieldMeta?.inputType === 'text' ? 'text' : 'password')
-                                                    }
+                                                    type="text"
                                                     value={formData.api_key}
                                                     onChange={e => setFormData(prev => ({ ...prev, api_key: e.target.value }))}
                                                     placeholder={apiKeyFieldMeta?.placeholder || 'Enter your API key'}
                                                     required={apiKeyFieldMeta?.required ?? true}
                                                     className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono"
                                                 />
+                                                {isHyperliquid && (
+                                                    <div className="text-2xs text-muted-foreground mt-2">
+                                                        For Hyperliquid, this is your wallet address (owner address that starts with 0x), not the API agent address.
+                                                    </div>
+                                                )}
                                                 </div>
                                             )}
 
@@ -860,7 +865,28 @@ const Keys = () => {
                                                     <label className="block text-xs font-medium text-foreground uppercase tracking-wide mb-2">
                                                         {privateKeyFieldMeta?.label || 'Private Key'} <span className="text-red-400">*</span>
                                                     </label>
-                                                    <textarea value={formData.private_key} onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))} placeholder={privateKeyFieldMeta?.placeholder || 'Enter your private key'} required={privateKeyFieldMeta?.required ?? true} rows={privateKeyFieldMeta?.inputType === 'textarea' ? 3 : 1} className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono resize-none" />
+                                                    <input
+                                                        type={showSecrets ? 'text' : 'password'}
+                                                        value={formData.private_key}
+                                                        onChange={e => setFormData(prev => ({ ...prev, private_key: e.target.value }))}
+                                                        placeholder={privateKeyFieldMeta?.placeholder || 'Enter your private key'}
+                                                        required={privateKeyFieldMeta?.required ?? true}
+                                                        className="w-full px-4 py-3 bg-input border border-border rounded-xl text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-colors font-mono"
+                                                    />
+                                                    {isHyperliquid && (
+                                                        <div className="text-2xs text-muted-foreground mt-2">
+                                                            Use the private key of the API wallet created at{' '}
+                                                            <a
+                                                                href="https://app.hyperliquid.xyz/API"
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="text-primary hover:underline"
+                                                            >
+                                                                https://app.hyperliquid.xyz/API
+                                                            </a>
+                                                            .
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
 
