@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -29,6 +30,7 @@ from app.observability import record_exchange_request, set_exchange_health
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
 service = ExchangeService()
+LINKED_SNAPSHOT_TIMEOUT_SECONDS = 6.0
 
 MOCK_EXCHANGE_STATS: dict[str, dict[str, object]] = {
     "extended": {
@@ -134,7 +136,18 @@ async def list_exchanges(session: SessionDep) -> list[ExchangePublic]:
 async def list_linked_exchanges(
     session: SessionDep, current_user: CurrentPrivyUser
 ) -> list[ExchangeAccountPublic]:
-    response: list[ExchangeAccountPublic] = []
+    async def _load_snapshot(credential_id: str) -> dict[str, object] | None:
+        try:
+            return await asyncio.wait_for(
+                get_account_snapshot(credential_id),
+                timeout=LINKED_SNAPSHOT_TIMEOUT_SECONDS,
+            )
+        except (MmBotError, asyncio.TimeoutError):
+            return None
+
+    linked_items: list[dict[str, object]] = []
+    snapshot_tasks: dict[str, asyncio.Task[dict[str, object] | None]] = {}
+
     for seed in SUPPORTED_EXCHANGES:
         exchange = _ensure_exchange(session, seed["slug"])
         credential = session.exec(
@@ -150,8 +163,14 @@ async def list_linked_exchanges(
                 is_validated = True
         connected = bool(is_validated)
         api_key_hint = None
+        credential_id = str(credential.id) if credential else None
         if credential:
             api_key_hint = _mask_secret(decrypt_secret(credential.api_key_encrypted))
+            if connected and credential_id:
+                snapshot_tasks[credential_id] = asyncio.create_task(
+                    _load_snapshot(credential_id),
+                    name=f"linked-snapshot-{credential_id[:8]}",
+                )
         mock = MOCK_EXCHANGE_STATS.get(
             seed["slug"],
             {
@@ -163,15 +182,36 @@ async def list_linked_exchanges(
                 "bias": None,
             },
         )
+        linked_items.append(
+            {
+                "seed": seed,
+                "connected": connected,
+                "api_key_hint": api_key_hint,
+                "credential_id": credential_id,
+                "mock": mock,
+            }
+        )
+
+    snapshot_results: dict[str, dict[str, object] | None] = {}
+    for credential_id, task in snapshot_tasks.items():
+        try:
+            snapshot_results[credential_id] = await task
+        except Exception:
+            snapshot_results[credential_id] = None
+
+    response: list[ExchangeAccountPublic] = []
+    for item in linked_items:
+        seed = item["seed"]
+        connected = bool(item["connected"])
+        api_key_hint = item["api_key_hint"]
+        credential_id = item["credential_id"]
+        mock = item["mock"]
         equity = float(mock["equity"])
         u_pnl = float(mock["u_pnl"])
         r_pnl = float(mock["r_pnl"])
         balance_display = str(mock["balance"])
-        if credential and connected:
-            try:
-                snapshot = await get_account_snapshot(str(credential.id))
-            except MmBotError:
-                snapshot = None
+        if connected and credential_id:
+            snapshot = snapshot_results.get(credential_id)
             if snapshot and snapshot.get("ok"):
                 balances = snapshot.get("balances", [])
                 total_balance = sum(

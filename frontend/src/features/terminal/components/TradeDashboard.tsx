@@ -152,21 +152,6 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         try { return localStorage.getItem('cent_arbitrage_mode') === 'true'; } catch { return false; }
     });
     const [arbitrageExchanges, setArbitrageExchanges] = useState<ExchangeAccount[]>([]);
-    // Check if we have saved arb exchange IDs — used to avoid flashing normal layout while exchanges load
-    const savedArbIdsRef = useRef<string[] | null>(
-        arbitrageMode ? (() => {
-            try {
-                const ids = JSON.parse(localStorage.getItem('cent_arb_exchange_ids') ?? '[]');
-                return Array.isArray(ids) && ids.length >= 2 ? ids as string[] : null;
-            } catch { return null; }
-        })() : null
-    );
-    // Clear the ref once we can attempt restore (or restore is already complete),
-    // so the placeholder never blocks indefinitely.
-    if (savedArbIdsRef.current && (arbitrageExchanges.length >= 2 || exchangeAccounts.length > 0)) {
-        savedArbIdsRef.current = null;
-    }
-    const arbPendingRestore = !isGuest && arbitrageMode && savedArbIdsRef.current !== null && exchangeAccounts.length === 0;
     const [fundingMode, setFundingModeRaw] = useState(() => {
         try { return localStorage.getItem('cent_funding_mode') === 'true'; } catch { return false; }
     });
@@ -728,11 +713,6 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         queryClient.clear();
         navigate({ to: '/login' });
     }, [navigate, queryClient]);
-
-    // Arbitrage mode is saved but exchanges haven't loaded yet — show empty container to prevent layout flash
-    if (arbPendingRestore) {
-        return <div className="h-full bg-background" />;
-    }
 
     return (
         <div className="h-full p-1 flex gap-1 animate-in fade-in duration-500 overflow-hidden bg-background">
