@@ -1,4 +1,6 @@
 import { toast } from 'sonner';
+import { playNotificationTick } from './notificationSound';
+import { getTerminalNotificationPreferences } from './notificationPreferences';
 
 const DEFAULT_SUCCESS_DURATION_MS = 3500;
 const DEFAULT_ERROR_DURATION_MS = 5000;
@@ -129,25 +131,52 @@ export const showTerminalSuccess = (
     description?: string,
     options?: { duration?: number; id?: string | number },
 ) => {
+    const preferences = getTerminalNotificationPreferences();
+    if (!preferences.notificationsEnabled) {
+        return;
+    }
+
     toast.success(title, {
         description,
         duration: options?.duration ?? DEFAULT_SUCCESS_DURATION_MS,
         id: options?.id,
     });
+
+    if (preferences.soundEnabled) {
+        void playNotificationTick();
+    }
 };
 
 export const showTerminalError = (title: string, description?: string) => {
+    const preferences = getTerminalNotificationPreferences();
+    if (!preferences.notificationsEnabled) {
+        return;
+    }
+
     toast.error(title, {
         description,
         duration: DEFAULT_ERROR_DURATION_MS,
     });
+
+    if (preferences.soundEnabled) {
+        void playNotificationTick();
+    }
 };
 
 export const showTerminalInfo = (title: string, description?: string) => {
+    const preferences = getTerminalNotificationPreferences();
+    if (!preferences.notificationsEnabled) {
+        return;
+    }
+
     toast.info(title, {
         description,
         duration: DEFAULT_INFO_DURATION_MS,
     });
+
+    if (preferences.soundEnabled) {
+        void playNotificationTick();
+    }
 };
 
 export const showLiveFillToast = (
