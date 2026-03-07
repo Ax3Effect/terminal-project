@@ -94,7 +94,7 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
     const queryClient = useQueryClient();
     const effectiveActiveTab = isGuest && !GUEST_ALLOWED_TABS.has(activeTab) ? 'trade' : activeTab;
     const { configs: exchangeConfigs, resolveExchangeSlug } = useExchangeConfigs();
-    const { exchangeAccounts, activePositions, strategies } = useTerminalData({ enabled: !isGuest });
+    const { exchangeAccounts, strategies } = useTerminalData({ enabled: !isGuest });
     const preferredExchangeSlug = useMemo(() => {
         const byPriority = [...exchangeConfigs].sort(
             (a, b) => a.routing.landing_priority - b.routing.landing_priority,
@@ -147,8 +147,6 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
     const totalEquity = connectedExchanges.reduce((acc, ex) => acc + ex.equity, 0);
     const totalUnrealized = connectedExchanges.reduce((acc, ex) => acc + ex.uPnl, 0);
     const totalRealized = connectedExchanges.reduce((acc, ex) => acc + ex.rPnl, 0);
-    const activeBotsCount = activePositions.filter(p => p.status === 'Running').length;
-
     // Simulate live delta fluctuation
     useEffect(() => {
         const interval = setInterval(() => {
@@ -337,7 +335,6 @@ const Dashboard = ({ onLogout, userLabel, activeTab = 'trade', routeExchangeId, 
                         totalEquity={totalEquity}
                         totalRealized={totalRealized}
                         totalUnrealized={totalUnrealized}
-                        activeBotsCount={activeBotsCount}
                         deltaMeter={deltaMeter}
                         connectedExchangesCount={connectedExchanges.length}
                         setConnectModal={setConnectModal}

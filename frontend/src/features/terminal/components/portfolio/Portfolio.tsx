@@ -4,7 +4,7 @@ import {
     Bar, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer,
     Cell,
 } from 'recharts';
-import { useQuery, useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import PortfolioTable from './PortfolioTable';
 import type { ExchangeAccount, ExchangeCredential } from '../../types/types';
 import { fetchWithAuth } from '../../utils/requestWithAuth';
@@ -13,7 +13,6 @@ interface PortfolioProps {
     totalEquity: number;
     totalUnrealized: number;
     totalRealized?: number;
-    activeBotsCount?: number;
     deltaMeter?: number;
     connectedExchangesCount?: number;
     setConnectModal?: Dispatch<SetStateAction<ExchangeAccount | null>>;
@@ -32,6 +31,23 @@ interface ChartPoint {
     volume: number | null;
     isEmpty?: boolean;
 }
+
+interface DashboardSummaryResponse {
+    totalEquity: number;
+    totalUnrealized: number;
+    totalRealized: number;
+    activeBots: number;
+    volume24h: number;
+}
+
+const toSummaryNumber = (value: unknown): number => {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    if (typeof value === 'string') {
+        const parsed = Number(value.replace(/[$,]/g, ''));
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+};
 
 interface SnapshotPosition {
     market: string;
@@ -148,6 +164,14 @@ function formatCompact(v: number): string {
     if (abs >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
     if (abs >= 1_000) return `$${(v / 1_000).toFixed(1)}k`;
     return `$${v.toFixed(0)}`;
+}
+
+function formatSummaryCurrency(v: number): string {
+    const abs = Math.abs(v);
+    if (abs >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(1)}B`;
+    if (abs >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+    if (abs >= 1_000) return `$${(v / 1_000).toFixed(1)}k`;
+    return `$${v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
 
 const ChartTooltip = ({ active, payload, label }: any) => {
@@ -347,6 +371,14 @@ const toNum = (v: number | string | null | undefined): number => {
     return Number.isFinite(parsed) ? parsed : 0;
 };
 
+const normalizeDashboardSummary = (payload: Record<string, unknown>): DashboardSummaryResponse => ({
+    totalEquity: toSummaryNumber(payload.totalEquity ?? payload.total_equity),
+    totalUnrealized: toSummaryNumber(payload.totalUnrealized ?? payload.total_unrealized),
+    totalRealized: toSummaryNumber(payload.totalRealized ?? payload.total_realized),
+    activeBots: toSummaryNumber(payload.activeBots ?? payload.active_bots),
+    volume24h: toSummaryNumber(payload.volume24h ?? payload.volume_24h),
+});
+
 const fmtUsd = (v: number) =>
     `$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
@@ -451,8 +483,18 @@ const ExposureMonitor = () => {
 const Portfolio = ({
     totalEquity,
     totalUnrealized,
-    activeBotsCount,
 }: PortfolioProps) => {
+    const summaryQuery = useQuery<DashboardSummaryResponse, Error>({
+        queryKey: ['terminal', 'dashboard-summary'],
+        queryFn: async () => {
+            const payload = await fetchWithAuth<Record<string, unknown>>('/api/v1/dashboard/summary');
+            return normalizeDashboardSummary(payload);
+        },
+        staleTime: 30_000,
+    });
+    const volume24h = summaryQuery.data?.volume24h ?? 0;
+    const activeStrategies = summaryQuery.data?.activeBots ?? 0;
+
     return (
         <div className="page-container-padded custom-scrollbar">
             <div className="max-w-5xl mx-auto">
@@ -479,15 +521,11 @@ const Portfolio = ({
                     />
                     <StatCard
                         label="24h Volume"
-                        value="$12.4M"
-                        change="+18.2%"
-                        changeType="positive"
-
+                        value={formatSummaryCurrency(volume24h)}
                     />
                     <StatCard
                         label="Active Strategies"
-                        value={`${activeBotsCount ?? 0}/12`}
-
+                        value={String(activeStrategies)}
                     />
                 </div>
 

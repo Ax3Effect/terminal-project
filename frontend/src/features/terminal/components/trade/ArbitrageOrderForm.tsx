@@ -92,6 +92,15 @@ const formatCurrency = (v: number, quote = 'USD') => {
 };
 const formatUsd = (v: number) => formatCurrency(v);
 
+const getArbitrageLegLabel = (pair: string, exchangeName: string) => {
+    const rawPair = pair.trim();
+    if (rawPair.includes(':')) {
+        const [prefix] = rawPair.split(':');
+        if (prefix.trim()) return prefix.trim().toUpperCase();
+    }
+    return exchangeName.slice(0, 3).toUpperCase();
+};
+
 /* ── Market rules extraction ── */
 function extractMarketRules(marketsData: ExchangeMarketsResponse | undefined, marketSymbolKey: string, asset: string, quoteAsset: string) {
     const items = marketsData?.items || [];
@@ -234,6 +243,8 @@ const ArbitrageOrderForm = ({
     const marketSymbol = activePair.replace('/', '-').replace('-PERP', '');
     const marketSymbolB = activePairB.replace('/', '-').replace('-PERP', '');
     const marketSymbolKey = normalizeSymbolKey(marketSymbol);
+    const legLabelA = getArbitrageLegLabel(activePair, exchangeA.name);
+    const legLabelB = getArbitrageLegLabel(activePairB, exchangeB.name);
 
     /* ── Credentials auto-resolve ── */
     const credentialsQuery = useQuery<ExchangeCredential[], Error>({
@@ -1154,8 +1165,8 @@ const ArbitrageOrderForm = ({
                                 >
                                     {isSubmitting ? '...' : (
                                         <span className="flex items-center justify-between w-full px-2.5">
-                                            <span>LONG {exchangeA.name.slice(0, 3).toUpperCase()}</span>
-                                            <span>SHORT {exchangeB.name.slice(0, 3).toUpperCase()}</span>
+                                            <span>LONG {legLabelA}</span>
+                                            <span>SHORT {legLabelB}</span>
                                         </span>
                                     )}
                                 </Button>
@@ -1167,8 +1178,8 @@ const ArbitrageOrderForm = ({
                                 >
                                     {isSubmitting ? '...' : (
                                         <span className="flex items-center justify-between w-full px-2.5">
-                                            <span>SHORT {exchangeA.name.slice(0, 3).toUpperCase()}</span>
-                                            <span>LONG {exchangeB.name.slice(0, 3).toUpperCase()}</span>
+                                            <span>SHORT {legLabelA}</span>
+                                            <span>LONG {legLabelB}</span>
                                         </span>
                                     )}
                                 </Button>

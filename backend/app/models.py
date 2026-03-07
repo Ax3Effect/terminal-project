@@ -640,12 +640,13 @@ class ActivePositionPublic(SQLModel):
 
 
 class DashboardSummary(SQLModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     total_equity: float = Field(alias="totalEquity")
     total_unrealized: float = Field(alias="totalUnrealized")
     total_realized: float = Field(alias="totalRealized")
     active_bots: int = Field(alias="activeBots")
+    volume_24h: float = Field(alias="volume24h")
 
 
 class PerformancePoint(SQLModel):
