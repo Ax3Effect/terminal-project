@@ -15,6 +15,13 @@ const DEFAULT_PREFERENCES: TerminalNotificationPreferences = {
 const listeners = new Set<() => void>();
 let hasStorageListener = false;
 
+const arePreferencesEqual = (
+    left: TerminalNotificationPreferences,
+    right: TerminalNotificationPreferences,
+) =>
+    left.notificationsEnabled === right.notificationsEnabled &&
+    left.soundEnabled === right.soundEnabled;
+
 const normalizePreferences = (
     value: Partial<TerminalNotificationPreferences> | null | undefined,
 ): TerminalNotificationPreferences => ({
@@ -55,7 +62,10 @@ const notifySubscribers = () => {
 };
 
 const syncFromStorage = () => {
-    currentPreferences = readStoredPreferences();
+    const nextPreferences = readStoredPreferences();
+    if (!arePreferencesEqual(currentPreferences, nextPreferences)) {
+        currentPreferences = nextPreferences;
+    }
 };
 
 const ensureStorageListener = () => {
@@ -84,7 +94,11 @@ export const updateTerminalNotificationPreferences = (
         | ((current: TerminalNotificationPreferences) => Partial<TerminalNotificationPreferences>),
 ) => {
     const nextUpdates = typeof updates === 'function' ? updates(currentPreferences) : updates;
-    currentPreferences = normalizePreferences({ ...currentPreferences, ...nextUpdates });
+    const nextPreferences = normalizePreferences({ ...currentPreferences, ...nextUpdates });
+    if (arePreferencesEqual(currentPreferences, nextPreferences)) {
+        return;
+    }
+    currentPreferences = nextPreferences;
     persistPreferences();
     notifySubscribers();
 };
