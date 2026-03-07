@@ -455,6 +455,28 @@ const ArbitrageOrderForm = ({
         return () => clearInterval(interval);
     }, [autoBid, autoAsk, autoMid, _bestBid, _bestAsk, orderTypeA, orderTypeB]);
 
+    useEffect(() => {
+        if (!chaseEnabled) {
+            setAutoMid(false);
+            return;
+        }
+
+        setAutoBid(false);
+        setAutoAsk(false);
+        setAutoMid(true);
+
+        const chasePrice =
+            _bestBid != null && _bestAsk != null
+                ? formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString())
+                : currentPrice > 0
+                    ? formatInput(currentPrice.toString())
+                    : '';
+
+        if (!chasePrice) return;
+        if (orderTypeA === 'limit') setPriceA(chasePrice);
+        if (orderTypeB === 'limit') setPriceB(chasePrice);
+    }, [chaseEnabled, _bestBid, _bestAsk, currentPrice, orderTypeA, orderTypeB]);
+
     /* ── Submit via delta_neutral strategy ── */
     const handleStrategySubmit = async (directionA: 'buy' | 'sell') => {
         setSubmitError(null);
@@ -862,7 +884,10 @@ const ArbitrageOrderForm = ({
                         {[
                             { ex: exchangeA, cred: credentialA, snapshot: snapshotQueryA.data, balance: balanceA, orderType: orderTypeA, price: priceA, setPrice: setPriceA, label: 'A', result: resultA, labelColor: arbColors?.colorA ?? exchangeA.color },
                             { ex: exchangeB, cred: credentialB, snapshot: snapshotQueryB.data, balance: balanceB, orderType: orderTypeB, price: priceB, setPrice: setPriceB, label: 'B', result: resultB, labelColor: arbColors?.colorB ?? exchangeB.color },
-                        ].map(({ ex, cred, balance, orderType: ot, price: p, setPrice: setP, label, result, labelColor }) => (
+                        ].map(({ ex, cred, balance, orderType: ot, price: p, setPrice: setP, label, result, labelColor }) => {
+                            const isChasePriceField = chaseEnabled && arbMode === 'LIMIT_TAKER' && ot === 'limit';
+
+                            return (
                             <div key={label} className="bg-secondary/50 rounded-xl p-2.5 space-y-2 border border-border">
                                 {/* Header */}
                                 <div className="flex items-center justify-between">
@@ -893,77 +918,90 @@ const ArbitrageOrderForm = ({
                                 {ot === 'limit' && (
                                     <div className="space-y-1">
                                         <div className="flex justify-between text-2xs text-muted-foreground px-1">
-                                            <span>Price</span>
-                                            <div className="flex gap-2 items-center">
-                                                <div className="flex items-center gap-0.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={toggleAutoBid}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
-                                                    />
-                                                    <Button
-                                                        type="button"
-                                                        variant="link"
-                                                        size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
-                                                        onClick={() => {
-                                                            if (_bestBid != null) setP(formatInput(_bestBid.toString()));
-                                                            setAutoBid(false); setAutoAsk(false); setAutoMid(false);
-                                                        }}
-                                                    >
-                                                        Bid
-                                                    </Button>
+                                            <span>{isChasePriceField ? 'Chase' : 'Price'}</span>
+                                            {!isChasePriceField && (
+                                                <div className="flex gap-2 items-center">
+                                                    <div className="flex items-center gap-0.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={toggleAutoBid}
+                                                            className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoBid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            variant="link"
+                                                            size="sm"
+                                                            className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                            onClick={() => {
+                                                                if (_bestBid != null) setP(formatInput(_bestBid.toString()));
+                                                                setAutoBid(false); setAutoAsk(false); setAutoMid(false);
+                                                            }}
+                                                        >
+                                                            Bid
+                                                        </Button>
+                                                    </div>
+                                                    <div className="flex items-center gap-0.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={toggleAutoAsk}
+                                                            className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            variant="link"
+                                                            size="sm"
+                                                            className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                            onClick={() => {
+                                                                if (_bestAsk != null) setP(formatInput(_bestAsk.toString()));
+                                                                setAutoBid(false); setAutoAsk(false); setAutoMid(false);
+                                                            }}
+                                                        >
+                                                            Ask
+                                                        </Button>
+                                                    </div>
+                                                    <div className="flex items-center gap-0.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={toggleAutoMid}
+                                                            className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            variant="link"
+                                                            size="sm"
+                                                            className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
+                                                            onClick={() => {
+                                                                if (_bestBid != null && _bestAsk != null) setP(formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString()));
+                                                                setAutoBid(false); setAutoAsk(false); setAutoMid(false);
+                                                            }}
+                                                        >
+                                                            Mid
+                                                        </Button>
+                                                    </div>
                                                 </div>
-                                                <div className="flex items-center gap-0.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={toggleAutoAsk}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoAsk ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
-                                                    />
-                                                    <Button
-                                                        type="button"
-                                                        variant="link"
-                                                        size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
-                                                        onClick={() => {
-                                                            if (_bestAsk != null) setP(formatInput(_bestAsk.toString()));
-                                                            setAutoBid(false); setAutoAsk(false); setAutoMid(false);
-                                                        }}
-                                                    >
-                                                        Ask
-                                                    </Button>
+                                            )}
+                                        </div>
+                                        {isChasePriceField ? (
+                                            <div className="relative">
+                                                <div className="w-full border border-input rounded-xl px-3 py-2 text-right font-bold text-xs text-primary bg-background/40 select-none">
+                                                    Enabled
                                                 </div>
-                                                <div className="flex items-center gap-0.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={toggleAutoMid}
-                                                        className={`w-2.5 h-2.5 rounded-[2px] border transition-colors ${autoMid ? 'bg-muted-foreground/35 border-muted-foreground/60' : 'border-muted-foreground/35 hover:border-muted-foreground/55'}`}
-                                                    />
-                                                    <Button
-                                                        type="button"
-                                                        variant="link"
-                                                        size="sm"
-                                                        className="h-auto px-0 text-2xs font-medium text-muted-foreground/80 hover:text-muted-foreground"
-                                                        onClick={() => {
-                                                            if (_bestBid != null && _bestAsk != null) setP(formatInput(parseFloat(((_bestBid + _bestAsk) / 2).toPrecision(12)).toString()));
-                                                            setAutoBid(false); setAutoAsk(false); setAutoMid(false);
-                                                        }}
-                                                    >
-                                                        Mid
-                                                    </Button>
-                                                </div>
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold uppercase">
+                                                    Chase
+                                                </span>
                                             </div>
-                                        </div>
-                                        <div className="relative group">
-                                            <Input
-                                                type="text"
-                                                value={p}
-                                                onChange={(e) => setP(formatInput(e.target.value))}
-                                                className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
-                                                placeholder="0.00"
-                                            />
-                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">USD</span>
-                                        </div>
+                                        ) : (
+                                            <div className="relative group">
+                                                <Input
+                                                    type="text"
+                                                    value={p}
+                                                    onChange={(e) => setP(formatInput(e.target.value))}
+                                                    className="w-full border border-input group-hover:border-white/20 rounded-xl px-3 py-2 text-right font-bold text-xs text-white focus-visible:ring-0 focus-visible:border-primary transition-colors"
+                                                    placeholder="0.00"
+                                                />
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xs text-muted-foreground font-bold">USD</span>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
@@ -974,7 +1012,7 @@ const ArbitrageOrderForm = ({
                                     </div>
                                 )}
                             </div>
-                        ))}
+                        )})}
 
                         {/* ── Leverage ── */}
                         <div className="flex items-center justify-between">
