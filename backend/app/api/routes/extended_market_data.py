@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
 from x10.perpetual.candles import CandleModel
 from x10.perpetual.configuration import MAINNET_CONFIG, TESTNET_CONFIG, EndpointConfig
@@ -98,6 +99,30 @@ async def get_market_orderbook(market: str) -> dict[str, Any]:
         async with _markets_module() as module:
             response = await module.get_orderbook_snapshot(market_name=market)
         return response.model_dump(mode="json", by_alias=True)
+    except Exception as exc:  # pragma: no cover - upstream errors
+        _raise_upstream_error(exc)
+
+
+@router.get("/info/{market}/funding")
+async def get_market_funding(
+    market: str,
+    start_time: int | None = Query(default=None, alias="startTime"),
+    end_time: int | None = Query(default=None, alias="endTime"),
+) -> dict[str, Any]:
+    try:
+        config = _get_endpoint_config()
+        url = get_url(
+            f"{config.api_base_url}/info/<market>/funding",
+            market=market,
+            query={
+                "startTime": start_time,
+                "endTime": end_time,
+            },
+        )
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+        return response.json()
     except Exception as exc:  # pragma: no cover - upstream errors
         _raise_upstream_error(exc)
 

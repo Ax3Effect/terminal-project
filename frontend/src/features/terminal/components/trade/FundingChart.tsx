@@ -17,8 +17,8 @@ import { OpenAPI } from '@/client';
 import { useExchangeConfigs } from '../../hooks/useExchangeConfigs';
 import { getMarketRules } from '../../utils/marketMeta';
 
-const EXTENDED_API = '/api/proxy/extended';
 const API_BASE = OpenAPI.BASE || '';
+const EXTENDED_API = `${API_BASE}/api/v1/extended`;
 
 /** Cached product-id map with TTL (5 minutes) */
 let _etherealProductCache: Record<string, Record<string, string>> | null = null;
@@ -70,6 +70,11 @@ interface FundingPoint {
   delta?: number;
 }
 
+interface FundingSeriesPoint {
+  time: number;
+  rate: number;
+}
+
 interface FundingChartProps {
   market: string;
   exchangeA: { id: string; name: string };
@@ -79,6 +84,7 @@ interface FundingChartProps {
 async function fetchExtendedFunding(market: string, start: number, end: number) {
   const url = `${EXTENDED_API}/info/${market}/funding?startTime=${start}&endTime=${end}`;
   const res = await fetch(url);
+  if (!res.ok) return [];
   const json = await res.json();
   if (json.status !== 'OK' || !Array.isArray(json.data)) return [];
   return json.data.map((d: { T: number; f: string }) => ({
@@ -123,13 +129,53 @@ function calcStats(data: { rate: number }[]) {
   return { avg1h, apr, totalAccrued };
 }
 
+function findClosestFundingPoint(data: FundingSeriesPoint[], targetTime: number): FundingSeriesPoint | null {
+  if (!data.length) return null;
+
+  let closest = data[0];
+  let minDiff = Math.abs(data[0].time - targetTime);
+
+  for (let idx = 1; idx < data.length; idx += 1) {
+    const point = data[idx];
+    const diff = Math.abs(point.time - targetTime);
+    if (diff < minDiff) {
+      closest = point;
+      minDiff = diff;
+    }
+  }
+
+  return minDiff <= 90 * 60 * 1000 ? closest : null;
+}
+
+function formatFundingValue(ratePercent?: number) {
+  if (ratePercent === undefined) return 'No data';
+  return `${ratePercent.toFixed(6)}% (${(ratePercent * 24 * 365).toFixed(2)}% APR)`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const FundingTooltip = ({ active, payload }: any) => {
+const FundingTooltip = ({
+  active,
+  payload,
+  exchangeAName,
+  exchangeBName,
+  dataA,
+  dataB,
+}: any) => {
   if (!active || !payload?.length) return null;
   const point: FundingPoint = payload[0]?.payload;
   if (!point) return null;
-  const delta = point.delta ?? 0;
-  const deltaColor = delta >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT;
+
+  const hoveredTime = point.time;
+  const hoveredA = findClosestFundingPoint(dataA, hoveredTime);
+  const hoveredB = findClosestFundingPoint(dataB, hoveredTime);
+  const exchangeARate = hoveredA ? hoveredA.rate * 100 : undefined;
+  const exchangeBRate = hoveredB ? hoveredB.rate * 100 : undefined;
+  const delta =
+    exchangeARate !== undefined && exchangeBRate !== undefined
+      ? exchangeARate - exchangeBRate
+      : undefined;
+  const deltaColor = (delta ?? 0) >= 0 ? colors.long.DEFAULT : colors.short.DEFAULT;
+
   return (
     <div
       style={{
@@ -142,22 +188,20 @@ const FundingTooltip = ({ active, payload }: any) => {
       }}
     >
       <div style={{ color: colors.text.muted, marginBottom: 4 }}>{point.label}</div>
-      {point.exchangeA !== undefined && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-          <span style={{ color: colors.long.DEFAULT }}>A</span>
-          <span style={{ color: colors.text.muted }}>{point.exchangeA.toFixed(6)}% ({(point.exchangeA * 24 * 365).toFixed(2)}% APR)</span>
-        </div>
-      )}
-      {point.exchangeB !== undefined && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-          <span style={{ color: colors.accent.yellow }}>B</span>
-          <span style={{ color: colors.text.muted }}>{point.exchangeB.toFixed(6)}% ({(point.exchangeB * 24 * 365).toFixed(2)}% APR)</span>
-        </div>
-      )}
-      <div style={{ borderTop: `1px solid ${colors.border.DEFAULT}`, marginTop: 4, paddingTop: 4, display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-        <span style={{ color: deltaColor, fontWeight: 600 }}>Delta</span>
-        <span style={{ color: deltaColor, fontWeight: 600 }}>{delta >= 0 ? '+' : ''}{delta.toFixed(6)}% ({(delta * 24 * 365).toFixed(2)}% APR)</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+        <span style={{ color: colors.long.DEFAULT }}>{exchangeAName}</span>
+        <span style={{ color: colors.text.muted }}>{formatFundingValue(exchangeARate)}</span>
       </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+        <span style={{ color: colors.accent.yellow }}>{exchangeBName}</span>
+        <span style={{ color: colors.text.muted }}>{formatFundingValue(exchangeBRate)}</span>
+      </div>
+      {delta !== undefined && (
+        <div style={{ borderTop: `1px solid ${colors.border.DEFAULT}`, marginTop: 4, paddingTop: 4, display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+          <span style={{ color: deltaColor, fontWeight: 600 }}>Delta</span>
+          <span style={{ color: deltaColor, fontWeight: 600 }}>{delta >= 0 ? '+' : ''}{delta.toFixed(6)}% ({(delta * 24 * 365).toFixed(2)}% APR)</span>
+        </div>
+      )}
     </div>
   );
 };
@@ -246,7 +290,10 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
     }
 
     for (const pt of map.values()) {
-      pt.delta = (pt.exchangeA ?? 0) - (pt.exchangeB ?? 0);
+      pt.delta =
+        pt.exchangeA !== undefined && pt.exchangeB !== undefined
+          ? pt.exchangeA - pt.exchangeB
+          : undefined;
     }
 
     return [...map.values()].sort((a, b) => a.time - b.time);
@@ -355,7 +402,16 @@ const FundingChart = ({ market, exchangeA, exchangeB }: FundingChartProps) => {
                       tickFormatter={(v: number) => `${v.toFixed(4)}%`}
                       width={70}
                     />
-                    <Tooltip content={<FundingTooltip />} />
+                    <Tooltip
+                      content={
+                        <FundingTooltip
+                          exchangeAName={exchangeA.name}
+                          exchangeBName={exchangeB.name}
+                          dataA={dataA}
+                          dataB={dataB}
+                        />
+                      }
+                    />
                     <Line
                       type="monotone"
                       dataKey="exchangeA"
