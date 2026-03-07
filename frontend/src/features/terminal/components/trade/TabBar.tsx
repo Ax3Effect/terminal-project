@@ -80,6 +80,7 @@ const TabBar = ({
     arbColors,
     onArbColorsChange,
 }: TabBarProps) => {
+    const showFundingToggle = false;
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [popoverStep, setPopoverStep] = useState<'exchange' | 'credential'>('exchange');
     const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
@@ -499,7 +500,7 @@ const TabBar = ({
             {/* Right side: FUNDING + ARBITRAGE + Settings */}
             <div className="flex items-center h-full">
                 {/* Funding toggle - only when arbitrage is on */}
-                {arbitrageMode && (
+                {showFundingToggle && arbitrageMode && (
                     <div className="flex items-center h-full border-l border-border px-3">
                         <label className="flex items-center gap-2 cursor-pointer group select-none">
                             <Checkbox

@@ -175,6 +175,12 @@ const TradeDashboard = ({ exchangeAccounts, routeExchangeId, routePair, isGuest 
         }
     }, [isGuest, arbitrageMode, fundingMode, setArbitrageMode, setFundingMode]);
 
+    useEffect(() => {
+        if (fundingMode) {
+            setFundingMode(false);
+        }
+    }, [fundingMode, setFundingMode]);
+
     // Arb A/B colors
     const [arbColors, setArbColorsRaw] = useState<ArbColors | null>(() => {
         try {
