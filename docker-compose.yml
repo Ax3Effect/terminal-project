@@ -150,6 +150,7 @@ services:
   mm-bot:
     image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
     restart: always
+    stop_grace_period: 20s
     networks:
       - default
     depends_on:

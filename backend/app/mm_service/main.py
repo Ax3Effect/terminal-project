@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -32,7 +33,13 @@ from app.mm_service.orders import (
     close_position,
     place_order,
 )
-from app.mm_service.runner import recover_runs, start_run, stop_run
+from app.mm_service.runner import (
+    mark_process_started,
+    prepare_for_shutdown,
+    recover_runs,
+    start_run,
+    stop_run,
+)
 from app.mm_service.security import require_mm_token
 from app.mm_service.trading_polling import trading_snapshot_poller
 from app.mm_service.trading_stream import trading_stream_client
@@ -46,6 +53,18 @@ logger = logging.getLogger(__name__)
 configure_logging(service_name="mm-bot")
 
 app = FastAPI(title="terminal MM Bot")
+_recovery_task: asyncio.Task[None] | None = None
+
+
+async def _recovery_loop(interval_seconds: float = 10.0) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await recover_runs()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - runtime guard
+            logger.warning("run recovery loop failed: %s", exc)
 
 
 @app.middleware("http")
@@ -122,13 +141,25 @@ async def observe_mm_http_requests(
 
 @app.on_event("startup")
 async def _recover_runs_on_startup() -> None:
+    global _recovery_task
+    mark_process_started()
     await recover_runs()
+    _recovery_task = asyncio.create_task(_recovery_loop(), name="mm-bot-recovery-loop")
     await trading_stream_client.start()
     await trading_snapshot_poller.start()
 
 
 @app.on_event("shutdown")
 async def _shutdown_streaming() -> None:
+    global _recovery_task
+    if _recovery_task is not None and not _recovery_task.done():
+        _recovery_task.cancel()
+        try:
+            await _recovery_task
+        except asyncio.CancelledError:
+            pass
+    _recovery_task = None
+    await prepare_for_shutdown()
     await trading_snapshot_poller.stop()
     await trading_account_streamer.stop()
     await trading_stream_client.stop()

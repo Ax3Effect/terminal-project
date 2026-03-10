@@ -62,6 +62,7 @@ class BotHandle:
 _BOT_HANDLES: dict[uuid.UUID, BotHandle] = {}
 _WORKER_ID = os.getenv("MM_BOT_WORKER_ID") or socket.gethostname()
 _RUNTIME_STATE_DEBOUNCE_SECONDS = 0.25
+_PROCESS_SHUTTING_DOWN = False
 
 
 @dataclass
@@ -84,6 +85,8 @@ _RUNTIME_STATE_ACCUMULATORS: dict[uuid.UUID, RuntimeStateAccumulator] = {}
 def _update_bot_status_sync(
     bot_run_id: uuid.UUID, status: BotStatus, error: str | None = None
 ) -> None:
+    if _PROCESS_SHUTTING_DOWN and status in (BotStatus.STOPPED, BotStatus.ERROR):
+        return
     with Session(engine) as session:
         bot_run = session.get(BotRun, bot_run_id)
         if not bot_run:
@@ -181,6 +184,38 @@ async def _drain_runtime_state_updates(bot_run_id: uuid.UUID) -> None:
             await accumulator.worker_task
         except asyncio.CancelledError:
             pass
+
+
+def mark_process_started() -> None:
+    global _PROCESS_SHUTTING_DOWN
+    _PROCESS_SHUTTING_DOWN = False
+
+
+async def prepare_for_shutdown(grace_timeout_seconds: float = 10.0) -> None:
+    global _PROCESS_SHUTTING_DOWN
+    _PROCESS_SHUTTING_DOWN = True
+
+    handles = list(_BOT_HANDLES.items())
+    if not handles:
+        return
+
+    for _, handle in handles:
+        handle.stop_event.set()
+
+    tasks = [handle.task for _, handle in handles]
+    done, pending = await asyncio.wait(tasks, timeout=grace_timeout_seconds)
+
+    for task in pending:
+        task.cancel()
+    for task in pending:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    for bot_run_id, handle in handles:
+        if handle.task.done():
+            _BOT_HANDLES.pop(bot_run_id, None)
 
 
 def _to_decimal(value: Any) -> Decimal | None:
