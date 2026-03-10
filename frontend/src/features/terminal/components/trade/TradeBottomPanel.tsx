@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+﻿import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, ChevronUp, Inbox, Loader2, Trash2, Repeat2 } from 'lucide-react';
 import { ExtendedDatafeed } from '../../datafeed/Datafeed';
@@ -346,7 +346,6 @@ const TradeBottomPanel = ({
         { id: 'spread_grid', label: 'Spread Grid' },
         { id: 'range_grid', label: 'Range Grid' },
         { id: 'hedged_mm', label: 'Hedged MM' },
-        { id: 'funding', label: 'Funding' },
     ];
 
     const handleRepeat = (row: Strategy) => {
@@ -548,7 +547,7 @@ const TradeBottomPanel = ({
             }
             return data;
         },
-        // Hyperliquid: never REST — data comes from direct WS via useHyperliquidAccount
+        // Hyperliquid: never REST вЂ” data comes from direct WS via useHyperliquidAccount
         enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
@@ -568,7 +567,7 @@ const TradeBottomPanel = ({
             fetchWithAuth(
                 `/api/v1/accounts/${credentialId}/orders/open${marketParam ? `?market=${marketParam}` : ''}`,
             ),
-        // Hyperliquid: never REST — open orders come from direct WS
+        // Hyperliquid: never REST вЂ” open orders come from direct WS
         enabled: !readOnly && Boolean(credentialId) && activeExchange.id !== 'hyperliquid',
         staleTime: 10_000,
         refetchInterval:
@@ -1091,7 +1090,7 @@ const TradeBottomPanel = ({
                 percent: item.pnl?.percent ?? '0.00%',
                 isPositive: item.pnl?.isPositive ?? true,
             },
-            uptime: item.uptime ?? '—',
+            uptime: item.uptime ?? 'вЂ”',
             createdAt: (item as any).createdAt ?? (item as any).created_at ?? null,
             volume: (() => {
                 const rs = (item as any).runtimeState ?? (item as any).runtime_state;
@@ -1103,9 +1102,9 @@ const TradeBottomPanel = ({
             })(),
             cpm: (() => {
                 const rs = (item as any).runtimeState ?? (item as any).runtime_state;
-                if (!rs || typeof rs !== 'object') return '—';
+                if (!rs || typeof rs !== 'object') return 'вЂ”';
                 const vol = parseFloat(String(rs.total_volume ?? rs.volume ?? rs.volume_done ?? '0'));
-                if (!Number.isFinite(vol) || vol <= 0) return '—';
+                if (!Number.isFinite(vol) || vol <= 0) return 'вЂ”';
                 const fees = parseFloat(String(rs.total_fees ?? rs.total_cost ?? '0'));
                 const pnl = parseFloat(String(rs.session_pnl ?? rs.total_pnl ?? '0'));
                 const netCost = (Number.isFinite(fees) ? fees : 0) - (Number.isFinite(pnl) ? pnl : 0);
@@ -2021,7 +2020,7 @@ const TradeBottomPanel = ({
                     if (st === 'chase') {
                         const devBps = parseFloat(String(rs.deviation_bps ?? '0'));
                         const maxDevBps = parseFloat(String(rs.max_deviation_bps ?? '0'));
-                        const orderPrice = String(rs.current_order_price ?? '—');
+                        const orderPrice = String(rs.current_order_price ?? 'вЂ”');
                         return (
                             <div className="flex flex-col">
                                 <span className="text-muted-foreground">{row.uptime}</span>
@@ -2143,7 +2142,7 @@ const TradeBottomPanel = ({
                     const cfg = row.config || {};
                     const low = cfg.lower_price;
                     const high = cfg.upper_price;
-                    if (!low && !high) return <span className="text-muted-foreground">—</span>;
+                    if (!low && !high) return <span className="text-muted-foreground">вЂ”</span>;
                     return (
                         <div className="flex flex-col">
                             <span className="text-foreground text-2xs">${Number(low).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
@@ -2160,7 +2159,7 @@ const TradeBottomPanel = ({
                     const slLow = cfg.stop_loss_lower;
                     const slHigh = cfg.stop_loss_upper;
                     const sessionSl = cfg.session_stop_loss_usd;
-                    if (!slLow && !slHigh && !sessionSl) return <span className="text-muted-foreground">—</span>;
+                    if (!slLow && !slHigh && !sessionSl) return <span className="text-muted-foreground">вЂ”</span>;
                     if (sessionSl && !slLow && !slHigh) {
                         return <span className="text-short">-${Number(sessionSl).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
                     }
@@ -2178,7 +2177,7 @@ const TradeBottomPanel = ({
                 render: (row: Strategy) => {
                     const cfg = row.config || {};
                     const margin = cfg.margin ?? cfg.margin_budget;
-                    if (!margin) return <span className="text-muted-foreground">—</span>;
+                    if (!margin) return <span className="text-muted-foreground">вЂ”</span>;
                     return <span className="text-foreground">${Number(margin).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
                 },
             },
@@ -2188,7 +2187,7 @@ const TradeBottomPanel = ({
                 render: (row: Strategy) => {
                     const cfg = row.config || {};
                     const lev = cfg.leverage;
-                    if (!lev) return <span className="text-muted-foreground">—</span>;
+                    if (!lev) return <span className="text-muted-foreground">вЂ”</span>;
                     return <span className="text-foreground">{Number(lev)}x</span>;
                 },
             },
@@ -2211,7 +2210,7 @@ const TradeBottomPanel = ({
                     const rs = row.runtimeState || {};
                     const pos = Number(rs.position ?? rs.net_position ?? 0);
                     const entry = Number(rs.avg_entry ?? rs.avg_entry_price ?? 0);
-                    if (!pos) return <span className="text-muted-foreground">—</span>;
+                    if (!pos) return <span className="text-muted-foreground">вЂ”</span>;
                     const isLong = pos > 0;
                     const notional = Math.abs(pos) * (entry || 1);
                     return (
@@ -2228,7 +2227,7 @@ const TradeBottomPanel = ({
                 render: (row: Strategy) => {
                     const rs = row.runtimeState || {};
                     const fees = Number(rs.total_fees ?? 0);
-                    if (!fees) return <span className="text-muted-foreground">—</span>;
+                    if (!fees) return <span className="text-muted-foreground">вЂ”</span>;
                     return <span className="text-short">-${fees.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>;
                 },
             },
@@ -2912,7 +2911,7 @@ const TradeBottomPanel = ({
                         <DialogTitle className="text-white">Set TP/SL</DialogTitle>
                         {tpSlModal.position && (
                             <DialogDescription className="text-muted-foreground text-xs">
-                                {tpSlModal.position.market} • {tpSlModal.position.size.token} {tpSlModal.position.size.symbol}
+                                {tpSlModal.position.market} вЂў {tpSlModal.position.size.token} {tpSlModal.position.size.symbol}
                             </DialogDescription>
                         )}
                     </DialogHeader>
@@ -3152,3 +3151,4 @@ const TradeBottomPanel = ({
 };
 
 export default TradeBottomPanel;
+

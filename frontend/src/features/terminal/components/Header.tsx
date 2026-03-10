@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -37,9 +37,9 @@ const TAB_PATHS: Record<string, string> = {
 const Header = ({ activeTab, onLogout, userLabel: _userLabel, isGuest = false }: HeaderProps) => {
     const [showSettingsDialog, setShowSettingsDialog] = useState(false);
     const { preferences, setNotificationsEnabled, setSoundEnabled } = useTerminalNotificationPreferences();
-    const visibleNavItems = isGuest
+    const visibleNavItems = (isGuest
         ? NAV_ITEMS.filter((item) => item.id === 'trade' || item.id === 'funding')
-        : NAV_ITEMS;
+        : NAV_ITEMS).filter((item) => item.id !== 'factory');
 
     useEffect(() => {
         setupNotificationSoundUnlock();
@@ -184,3 +184,4 @@ const Header = ({ activeTab, onLogout, userLabel: _userLabel, isGuest = false }:
 };
 
 export default Header;
+
