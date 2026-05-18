@@ -1,9 +1,10 @@
 # terminal
 
+<img width="1791" height="955" alt="Screenshot 2026-06-26 at 04 43 39" src="https://github.com/user-attachments/assets/ff8f5863-328e-4278-91c5-56f6f1e282a8" />
+
 terminal is a multi-exchange crypto terminal that runs market-maker bots and
 automated buy/sell strategies to farm future activity points on supported
-exchanges. Initial exchange targets: Extended and Variational Omni
-Exchange.
+exchanges. Initial exchange targets: Extended, Variational Omni Exchange, Ethereal and Hyperliquid.
 
 ## What this repo includes
 - FastAPI backend with JWT auth and a PostgreSQL database.
@@ -87,7 +88,7 @@ mm-bot metrics.
 - `observability/grafana/dashboards/terminal-observability.json`
 
 ## Domain model (high level)
-- Exchanges: Extended, Variational
+- Exchanges: Extended, Variational, Ethereal, Hyperliquid
 - Strategies: per-exchange market maker settings (pairs, spreads, limits)
 - Bots: execute strategies and emit order intents
 - Orders: tracked asynchronously with exchange IDs

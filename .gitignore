@@ -5,7 +5,16 @@ node_modules/
 /blob-report/
 /hyperliquid-python-sdk/
 /playwright/.cache/
+# Local environment files
 .env
+.env.*
+*.env
+**/.env
+**/.env.*
+**/*.env
+*env copy*
+!.env.example
+!**/.env.example
 backend/.venv/
 frontend/dist/
 backend/__pycache__/
