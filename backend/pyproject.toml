@@ -23,7 +23,7 @@ dependencies = [
     "prometheus-client<1.0.0,>=0.20.0",
     "pyjwt<3.0.0,>=2.8.0",
     "cryptography<43.0.0,>=42.0.0",
-    "x10-python-trading-starknet==0.0.17",
+    "x10-python-trading-starknet==2.3.0",
     "ethereal-sdk==0.1.0",
     "eth-account>=0.10.0",
     "eth-utils>=2.3.0",
