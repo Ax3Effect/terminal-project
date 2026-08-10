@@ -218,7 +218,7 @@ services:
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
   loki:
-    image: grafana/loki:3.0.0
+    image: grafana/loki:3.7.6
     restart: always
     command:
       - -config.file=/etc/loki/loki-config.yml
